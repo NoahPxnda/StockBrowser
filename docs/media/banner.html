@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaVinci Stock Browser banner</title>
+<style>
+@font-face {
+  font-family: Inter;
+  src: url(../../plugin/fonts/Inter.ttf) format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  color: #e8e4de;
+  background: #111215;
+  font: 16px/1.62 Inter, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.banner { max-width: 930px; margin: auto; }
+.banner {
+  --marker: #ff9a66;
+  --track-label: #7d7a80;
+  overflow: hidden;
+  position: relative;
+  min-height: 340px;
+  padding: clamp(26px, 5vw, 52px);
+  border: 1px solid #37343a;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 86% 32%, #312722 0%, #211e20 36%, #1a1b1e 74%);
+  color: #fff3e9;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  align-items: center;
+  gap: clamp(18px, 4vw, 42px);
+}
+.product { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 685; }
+.search-icon { position: relative; display: inline-block; flex: 0 0 20px; height: 20px; color: var(--marker); }
+.search-icon::before { content: ""; position: absolute; left: 1px; top: 1px; width: 10px; height: 10px; border: 2px solid currentColor; border-radius: 50%; }
+.search-icon::after { content: ""; position: absolute; top: 13px; left: 12px; width: 7px; height: 2px; border-radius: 1px; background: currentColor; transform: rotate(45deg); transform-origin: left center; }
+.banner h1 { font-size: clamp(46px, 7vw, 76px); line-height: .96; letter-spacing: -.067em; margin: 18px 0; font-weight: 760; }
+.edit-diagram { position: relative; margin-top: 21px; }
+.range-labels { position: relative; height: 23px; color: var(--marker); font: 700 11px/1 Inter, sans-serif; }
+.range-labels span { position: absolute; transform: translateX(-50%); }
+.range-labels span:first-child { left: 22%; }
+.range-labels span:last-child { left: 68%; }
+.film { position: relative; display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; height: clamp(52px, 8vw, 77px); padding: 5px 0; }
+.film i {
+  background: linear-gradient(151deg, #464048 35%, #272930 35.5% 62%, #39383e 62.5%);
+  border: 1px solid #4e4951;
+  border-radius: 2px;
+}
+.film i:nth-child(3n + 1) { background: linear-gradient(127deg, #51454b 16%, #302d35 17% 72%, #423e45 73%); }
+.film i:nth-child(3n + 2) { background: linear-gradient(161deg, #333841 26%, #423a41 27% 59%, #2c2d35 60%); }
+.range { position: absolute; inset: 0 32% 0 22%; border: 2px solid var(--marker); border-radius: 3px; background: #ff9a662b; box-shadow: 0 0 24px #ff9a661e; }
+.range::before, .range::after { position: absolute; content: ""; top: 0; bottom: 0; width: 3px; background: var(--marker); }
+.range::before { left: 0; }
+.range::after { right: 0; }
+.insert { color: var(--marker); margin-left: 43%; font-size: 22px; line-height: 35px; }
+.timeline { position: relative; height: 71px; border: 1px solid #53484b; border-radius: 5px; background: #18181c; overflow: hidden; }
+.ruler { height: 17px; margin-left: 31px; border-bottom: 1px solid #403a42; background: repeating-linear-gradient(90deg, #6e6369 0 1px, transparent 1px 13px) 0 100% / 100% 5px no-repeat; }
+.track { position: absolute; inset: 17px auto 0 0; display: grid; place-items: center; width: 32px; border-right: 1px solid #403a42; color: var(--track-label); font: 650 10px Inter, sans-serif; }
+.piece { position: absolute; top: 26px; height: 35px; border-radius: 3px; border: 1px solid #8e7c84; background: repeating-linear-gradient(135deg, #615662 0 12px, #514b55 12px 24px); }
+.before { left: 11%; width: 31%; }
+.after { left: 77%; width: 22%; }
+.selection { left: 43%; width: 33%; background: repeating-linear-gradient(135deg, #e98650 0 12px, #f49861 12px 24px); border-color: #ffad79; }
+.playhead { position: absolute; top: 0; bottom: 0; left: 43%; width: 1px; background: #ffdec6; box-shadow: 0 0 7px #ffdec6aa; }
+.playhead::before { content: ""; position: absolute; top: 3px; left: -4px; border: 5px solid transparent; border-top-color: #ffdec6; }
+@media (max-width: 640px) {
+  .banner { grid-template-columns: 1fr; gap: 17px; }
+  .banner h1 { letter-spacing: -.055em; }
+  .edit-diagram { margin-top: 4px; }
+}
+</style>
+</head>
+<body>
+<header class="banner">
+    <div class="hero-copy">
+      <span class="product"><span class="search-icon" aria-hidden="true"></span> DaVinci Stock Browser</span>
+      <h1>Add B-roll<br>in one click.</h1>
+
+    </div>
+    <div class="edit-diagram" role="img" aria-label="In and Out marks select a short range from a longer video. That range appears at the playhead on the timeline below.">
+      <div class="range-labels" aria-hidden="true"><span>In</span><span>Out</span></div>
+      <div class="film" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <span class="range"></span>
+      </div>
+      <div class="insert" aria-hidden="true">↓</div>
+      <div class="timeline" aria-hidden="true">
+        <div class="ruler"></div>
+        <div class="track"><span>V1</span></div>
+        <i class="piece before"></i><i class="piece selection"></i><i class="piece after"></i>
+        <i class="playhead"></i>
+      </div>
+    </div>
+  </header>
+</body>
+</html>

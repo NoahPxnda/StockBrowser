@@ -1,4 +1,4 @@
-// Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
+// DaVinci Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
 (() => {
     let api = window.stockAPI;
     // Register before renderer startup so initialization failures retain a safe stack.
@@ -6791,7 +6791,7 @@
             mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
             mi('Copy path', () => api.copyText(dir).then(() => toast('Path copied'), () => toast('Could not copy'))),
             root ? h('div', { class: 'msep' }) : null,
-            root ? mi('Remove from Stock Browser', async () => {
+            root ? mi('Remove from DaVinci Stock Browser', async () => {
                 try {
                     const types = { ...(state.settings.folderTypes || {}) };
                     delete types[root];
@@ -7739,7 +7739,7 @@
         try {
             const r = await api.timelineCredits();
             creditList = r.list;
-            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
+            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from DaVinci Stock Browser yet.' })); return; }
             const onTimeline = r.list.some(c => c.onTimeline);
             const shown = onTimeline ? r.list.filter(c => c.onTimeline) : r.list;
             // Nothing of the library on the timeline (or no Resolve): the list is the whole library, and says so.
@@ -7783,7 +7783,7 @@
 
     function paintUpdateNotice(info) {
         if (!info) { notices.set('update', null); return; }
-        notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
+        notices.set('update', { title: 'Update ready', text: `DaVinci Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
             action: { label: 'Update', dismiss: false, run: async () => {
                 try {
                     const r = await api.installUpdate();

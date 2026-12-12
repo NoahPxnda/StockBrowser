@@ -1,5 +1,5 @@
 const T0 = performance.now(); // start-up timings: see "startup" in the dev log
-// Stock Browser: Electron main process.
+// DaVinci Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
 const { app, BrowserWindow, ipcMain, Menu, shell, dialog, nativeImage, clipboard, session, screen, nativeTheme } = require('electron');
@@ -971,7 +971,7 @@ function registerHandlers() {
 
     let resetting = false;
     const resetToDefaults = wrap(async (options, browserSession) => {
-        if (resetting || restarting) throw new Error('Stock Browser is already restarting.');
+        if (resetting || restarting) throw new Error('DaVinci Stock Browser is already restarting.');
         if (cancels.size) {
             throw new Error('Wait for active downloads to finish before resetting.');
         }
@@ -983,12 +983,12 @@ function registerHandlers() {
     });
     ipcMain.handle('stock:resetToDefaults', (event, options) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
-            return { ok: false, error: 'Reset can only be started from Stock Browser Settings.' };
+            return { ok: false, error: 'Reset can only be started from DaVinci Stock Browser Settings.' };
         }
         return resetToDefaults(event, options, event.sender.session);
     });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
-        if (resetting) throw new Error('Stock Browser is restarting.');
+        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
         patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders'), linkedPaths: settings.get('linkedPaths'), linkSkip: settings.get('linkSkip') });
         delete patch.updateFeed; // only the installer sets the feed
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
@@ -1385,24 +1385,24 @@ function registerHandlers() {
         const r = await installYtdlp({ dir: appDir(), detect: async () => { ytdlp.bin = null; try { await ytdlp.find(); return { version: ytdlp.version, path: ytdlp.bin }; } catch { return null; } } });
         ytdlp.bin = null;
         let now = await ytdlp.status();
-        if (!now.ok) throw new Error('Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
+        if (!now.ok) throw new Error('DaVinci Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
         if (!now.needsDeno) return r;
         await installDeno({ dir: appDir(), detect: async () => ytdlp.runtime });
         ytdlp.bin = null;
         now = await ytdlp.status();
-        if (now.needsDeno) throw new Error('Stock Browser could not set up Deno, which YouTube needs. Install it with: winget install DenoLand.Deno');
+        if (now.needsDeno) throw new Error('DaVinci Stock Browser could not set up Deno, which YouTube needs. Install it with: winget install DenoLand.Deno');
         return { ...r, deno: true };
     }));
 
     ipcMain.handle('stock:importCookies', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import cookies.txt', properties: ['openFile'], filters: [{ name: 'Cookies file', extensions: ['txt'] }] });
         if (r.canceled || !r.filePaths[0]) return settings.all();
-        if (resetting) throw new Error('Stock Browser is restarting.');
+        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
         saveCookies(r.filePaths[0]);
         return settings.update({ ytdlpCookies: 'file' });
     }));
     ipcMain.handle('stock:removeCookies', wrap(() => {
-        if (resetting) throw new Error('Stock Browser is restarting.');
+        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
         fs.rmSync(cookiesFile(), { force: true });
         return settings.update({ ytdlpCookies: '' });
     }));
@@ -1432,7 +1432,7 @@ function registerHandlers() {
         const exe = uninstall.findUninstaller(__dirname);
         if (!exe) throw new Error('This copy was not installed with the installer, so there is nothing to uninstall.');
         const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Uninstall', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
-            title: 'Uninstall Stock Browser', message: 'Uninstall Stock Browser?',
+            title: 'Uninstall DaVinci Stock Browser', message: 'Uninstall DaVinci Stock Browser?',
             detail: uninstall.uninstallMessage({ libraryDir: settings.get('libraryDir'), dataDir: path.dirname(settings.file) }) });
         if (response !== 0) return false;
         devlog.info('app', 'uninstall started', { event: 'app.uninstall' });
@@ -1533,7 +1533,7 @@ function createWindow() {
     const init = initialSize(display.workArea);
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
-        useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
+        useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'DaVinci Stock Browser',
         // The top bar is the title bar; the page draws the window buttons (js/winctl.js). Edge snapping and Alt+Space stay.
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
         icon: nativeImage.createFromPath(path.join(__dirname, 'img', 'app.ico')),

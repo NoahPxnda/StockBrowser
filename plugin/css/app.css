@@ -1633,8 +1633,8 @@ main#scroller[data-disk] { padding: 18px 20px; }
 .flist .fr .pin { height: 22px; background: none; }
 .ft:hover .pin, .ft:focus-within .pin, .flist .fr:focus-within .pin, .ft .pin.is, .flist .fr:hover .pin, .flist .fr .pin.is { display: grid; }
 .ft .pin:hover, .ft .pin.is, .flist .fr .pin:hover, .flist .fr .pin.is { color: var(--accent); }
-.flist { display: flex; flex-direction: column; margin-bottom: 22px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
-.flist .fr { display: grid; grid-template-columns: 28px 1fr 90px 90px 110px 28px; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.flist { display: flex; flex-direction: column; margin-bottom: 22px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; container: folder-list / inline-size; }
+.flist .fr { display: grid; grid-template-columns: 28px minmax(0, 1fr) 90px 90px 110px 28px; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); cursor: pointer; }
 .flist .fr:first-child { border-top: 0; }
 .flist .fr.h { height: 28px; background: var(--surface); font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); cursor: default; }
 .flist .fr:not(.h):hover { background: var(--surface); }
@@ -1644,6 +1644,19 @@ main#scroller[data-disk] { padding: 18px 20px; }
 .flist .fr .num.l { text-align: left; }
 .flist .fr .th { width: 24px; height: 24px; overflow: hidden; border-radius: 4px; background: var(--raised); }
 .flist .fr .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.flist .fr .th img.pending { visibility: hidden; }
+@container folder-list (max-width: 640px) {
+    .flist .fr { grid-template-columns: 28px minmax(0, 1fr) 80px 80px 28px; }
+    .flist .fr > :nth-child(5) { display: none; }
+}
+@container folder-list (max-width: 460px) {
+    .flist .fr { grid-template-columns: 28px minmax(0, 1fr) 64px 22px; }
+    .flist .fr > :nth-child(3) { display: none; }
+}
+@container folder-list (max-width: 320px) {
+    .flist .fr { grid-template-columns: 28px minmax(0, 1fr) 22px; }
+    .flist .fr > :nth-child(4) { display: none; }
+}
 .filters[hidden] { display: none; }
 
 /* Chunk 222: modal dialogs and their backdrops start below the title bar, so its close X stays reachable. */

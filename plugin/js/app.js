@@ -6000,7 +6000,7 @@
             return card;
         }
         card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
-            h('div', { class: 's', text: n ? trackWord(n) : '' })));
+            h('div', { class: 's', text: n ? (item.kind === 'image' ? plural(n, 'image') : countText(item)) : '' })));
         if (card.dataset.hidden) card.append(h('span', { class: 'hid-badge', title: 'Hidden while browsing' }, icon('eyeoff')));
         return card;
     }

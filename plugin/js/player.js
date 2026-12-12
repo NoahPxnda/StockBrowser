@@ -663,7 +663,10 @@ window.StockPlayer = function createPlayer(ctx) {
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
         const file = fileFact(item);
         // License: the dot and words say what the card's dot says; the title is the license itself.
-        const lic = item.nc ? ['var(--danger)', 'Not for commercial use'] : item.rightsUnknown ? ['var(--warn)', 'Check the rights yourself'] : ['var(--ok)', 'Commercial OK'];
+        // Folders supplies placeholder terms for files without license metadata.
+        const unknownLocalTerms = item.source === 'folders' && (!item.license || item.license === 'Your file');
+        const lic = item.nc ? ['var(--danger)', 'Not for commercial use'] : item.rightsUnknown || unknownLocalTerms ? ['var(--warn)', 'Check the rights yourself'] : ['var(--ok)', 'Commercial OK'];
+        const credit = item.credit ? 'Required' : unknownLocalTerms || typeof item.credit !== 'boolean' ? 'Unknown' : 'Not required';
         const inLibrary = !!item.downloaded;
         const status = [inLibrary ? h('span', { class: 'chip ok', text: 'In library' }) : null, item.inProject && state.resolve.connected && !item.playlist ? h('span', { class: 'chip', text: 'In this project' }) : null].filter(Boolean);
         const rows = [
@@ -672,7 +675,7 @@ window.StockPlayer = function createPlayer(ctx) {
             item.kind === 'video' && item.fps ? ['Rate', h('span', { class: 'mono', text: `${item.fps} fps` })] : null,
             file ? ['File', h('span', { class: 'mono', text: file })] : null,
             ['License', h('span', { title: item.license || '' }, h('span', { class: 'lic', style: `background: ${lic[0]}` }), lic[1])],
-            ['Credit', h('span', { text: item.credit ? 'Required' : 'Not required' })],
+            ['Credit', h('span', { text: credit })],
             item.playlist ? null : ['Status', status.length ? h('span', { class: 'row pstatus' }, ...status) : h('span', { text: 'Not downloaded' })],
             item.show ? ['Show', h('span', { text: `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}` })] : null,
             item.summary ? ['About', h('span', {}, h('span', { class: 'about' }, item.summary), ' ', item.attribution ? h('a', { text: `from ${item.attribution.label}`, onclick: () => api.openExternal(item.infoUrl || item.attribution.url) }) : 'from TVmaze')] : null,

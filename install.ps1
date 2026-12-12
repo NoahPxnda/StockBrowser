@@ -1,5 +1,5 @@
-# Installs Stock Browser as a DaVinci Resolve Studio Workflow Integration plugin.
-# Afterwards (re)start Resolve and open it from Workspace > Workflow Integrations > Stock Browser.
+# Installs DaVinci Stock Browser as a DaVinci Resolve Studio Workflow Integration plugin.
+# Afterwards (re)start Resolve and open it from Workspace > Workflow Integrations > DaVinci Stock Browser.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1            copy the plugin
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Dev       link it instead, so edits here show up after a Resolve restart
@@ -18,7 +18,7 @@ if ($existing -and ($Uninstall -or $Dev -or $existing.LinkType)) {
     if ($existing.LinkType) { $existing.Delete() } else { Remove-Item $target -Recurse -Force }
 }
 if ($Uninstall) {
-    Write-Host 'Stock Browser removed. Your downloaded library was left untouched.'
+    Write-Host 'DaVinci Stock Browser removed. Your downloaded library was left untouched.'
     exit 0
 }
 
@@ -48,4 +48,4 @@ if ($Dev) {
     Write-Host "Installed to $target"
     Write-Host 'If the panel is open, close it and open it again to load the new version.'
 }
-Write-Host 'Restart DaVinci Resolve, then open Workspace > Workflow Integrations > Stock Browser.'
+Write-Host 'Restart DaVinci Resolve, then open Workspace > Workflow Integrations > DaVinci Stock Browser.'

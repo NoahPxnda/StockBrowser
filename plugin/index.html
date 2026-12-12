@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy"
           content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
-    <title>Stock Browser</title>
+    <title>DaVinci Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/settings.css">
     <link rel="stylesheet" href="css/welcome.css">
@@ -67,7 +67,7 @@
         <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>Stock Browser</span></div>
+    <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>DaVinci Stock Browser</span></div>
     <!-- Window buttons: a popover so js/winctl.js can keep them clickable above modal dialogs. Not tabbable, like the Windows ones. -->
     <div id="winctl" popover="manual">
         <button type="button" tabindex="-1" data-win="minimize" aria-label="Minimize" title="Minimize"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h8"/></svg></button>
@@ -75,7 +75,7 @@
         <button type="button" tabindex="-1" data-win="close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
     </div>
     <header class="top">
-        <h1 class="visually-hidden">Stock Browser</h1>
+        <h1 class="visually-hidden">DaVinci Stock Browser</h1>
         <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
             <button type="button" data-scope="online" title="Search the sites"><svg width="14" height="14" aria-hidden="true"><use href="#g-globe"/></svg>Online</button>
             <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project."><svg width="14" height="14" aria-hidden="true"><use href="#g-library"/></svg>Library</button>
@@ -338,7 +338,7 @@
                         <section class="set-card">
                             <div class="head"><div><h3>About and updates</h3></div></div>
                             <div class="rows">
-                                <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
+                                <div class="row" data-setting="DaVinci Stock Browser"><div class="label lbl">DaVinci Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
                                 <div class="row" data-setting="Check for updates automatically"><label class="lbl" for="setting-updateChecks">Check for updates automatically</label><input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks"></div>
                                 <div class="row" data-setting="Sources and licensing"><div class="label lbl">Sources and licensing<small class="default-hint">How you may use files from each site.</small></div><button type="button" id="helpBtn">Open</button></div>
                                 <div class="row" data-setting="Welcome page"><div class="label lbl">Welcome page<small class="default-hint">Folder, download tools and site keys on one page.</small></div><button type="button" id="welcomeReplay">Show the welcome page</button></div>
@@ -759,7 +759,7 @@
         <form>
             <header class="dlg-h" id="devResetTitle">Reset to default</header>
             <div class="dev-reset-body">
-                <p id="devResetDescription">Choose what to keep. Stock Browser will restart with default settings.</p>
+                <p id="devResetDescription">Choose what to keep. DaVinci Stock Browser will restart with default settings.</p>
                 <label><input id="devResetKeepKeys" type="checkbox" checked> API keys and sign-ins</label>
                 <label><input id="devResetKeepLibrary" type="checkbox"> Library folders, collections, tags, and edits</label>
                 <p class="t3">Media files stay on disk. If you clear library data, existing downloads may disappear from the Library view.</p>
@@ -818,7 +818,7 @@
         <main class="wl" aria-labelledby="wlTitle">
             <header class="wl-hero">
                 <img src="img/app.png" alt="">
-                <h1 id="wlTitle">Welcome to Stock Browser</h1>
+                <h1 id="wlTitle">Welcome to DaVinci Stock Browser</h1>
                 <p>Find free footage, music, sound and images, and add them straight to Resolve.</p>
             </header>
             <div class="wl-offline" id="wlOffline" hidden><b>You're offline.</b> Your Library still works.</div>

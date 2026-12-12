@@ -17,7 +17,7 @@ function buildSetup(all, { keys = false } = {}) {
 function readSetup(text) {
     let data;
     try { data = JSON.parse(text); } catch { throw new Error('That file is not a valid setup file.'); }
-    if (!data || data.app !== 'StockBrowser' || typeof data.settings !== 'object' || !data.settings) throw new Error('That file is not a Stock Browser setup file.');
+    if (!data || data.app !== 'StockBrowser' || typeof data.settings !== 'object' || !data.settings) throw new Error('That file is not a DaVinci Stock Browser setup file.');
     const patch = {};
     for (const [k, v] of Object.entries(data.settings)) if (k in DEFAULTS && !ALWAYS_DROPPED.has(k) && !LOCAL_ONLY.has(k)) patch[k] = v;
     return patch;

@@ -1,4 +1,4 @@
-; Stock Browser installer (Inno Setup 6). Built by installer\build.ps1, which passes:
+; DaVinci Stock Browser installer (Inno Setup 6). Built by installer\build.ps1, which passes:
 ;   /DAppVersion=1.1.0  /DSourceDir=<staged plugin folder>  /DOutputDir=<dist folder>
 ;
 ; What it does:
@@ -21,9 +21,9 @@
 
 [Setup]
 AppId={{7E1F2C2A-4C1B-4C5E-9F0A-5B2D3C9E8A11}
-AppName=Stock Browser for DaVinci Resolve
+AppName=DaVinci Stock Browser
 AppVersion={#AppVersion}
-AppVerName=Stock Browser {#AppVersion}
+AppVerName=DaVinci Stock Browser {#AppVersion}
 AppPublisher=noahp
 DefaultDirName={commonappdata}\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.noahp.stockbrowser
 DisableDirPage=yes
@@ -35,14 +35,14 @@ OutputBaseFilename=StockBrowser-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayName=Stock Browser for DaVinci Resolve
+UninstallDisplayName=DaVinci Stock Browser
 SetupIconFile={#SourceDir}\img\app.ico
 UninstallDisplayIcon={app}\img\app.ico
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This installs Stock Browser, a panel for DaVinci Resolve Studio to search, preview and add free stock videos, images, GIFs, sound effects and music.%n%nIf Resolve is open, close it first.
-FinishedLabel=Done. Start DaVinci Resolve and open Workspace > Workflow Integrations > Stock Browser.%n%nIn the panel's Settings, add the free API keys for the sites you want (each site has a "get one" link).
+WelcomeLabel2=This installs DaVinci Stock Browser, a panel for DaVinci Resolve Studio to search, preview and add free stock videos, images, GIFs, sound effects and music.%n%nIf Resolve is open, close it first.
+FinishedLabel=Done. Start DaVinci Resolve and open Workspace > Workflow Integrations > DaVinci Stock Browser.%n%nIn the panel's Settings, add the free API keys for the sites you want (each site has a "get one" link).
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "mock-api.js"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -79,7 +79,7 @@ begin
   Result := FileExists(WIPath);
   if not Result then
     MsgBox('DaVinci Resolve Studio wasn''t found on this PC.' + #13#10#13#10 +
-      'Stock Browser is a panel for DaVinci Resolve Studio (Workflow Integrations are a Studio feature). ' +
+      'DaVinci Stock Browser is a panel for DaVinci Resolve Studio (Workflow Integrations are a Studio feature). ' +
       'Install Resolve Studio first, then run this installer again.', mbError, MB_OK);
 end;
 

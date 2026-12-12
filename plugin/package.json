@@ -1,6 +1,6 @@
 {
     "name": "stock-browser",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Free stock media browser for DaVinci Resolve",
     "main": "main.js",
     "private": true

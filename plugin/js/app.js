@@ -1202,6 +1202,7 @@
         if (reset) {
             state.filteredPages = 0;
             state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+            if (state.site === 'collections') syncAddAll();
             state.dupeCount = 0; state.hiddenCount = 0;
             const view = libViewKey();
             if (view !== state.libView) { state.libView = view; state.libCounts = null; }
@@ -1450,6 +1451,7 @@
     });
 
     function updateResultInfo(result) {
+        if (state.site === 'collections') syncAddAll();
         const n = state.items.filter(i => !i.inlineOf).length;
         // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
         const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
@@ -7640,6 +7642,12 @@
     }
 
     let addAllRunning = false;
+    const collectionClip = item => !item.playlist;
+
+    function syncAddAll() {
+        const button = $('#collActions .primary');
+        if (button) button.disabled = addAllRunning || !state.resolve.connected || !state.items.some(collectionClip);
+    }
 
     function paintCollBar() {
         const chip = c => h('button', { role: 'tab', 'data-coll': c.id, 'aria-selected': String(c.id === state.collection), title: 'Double-click to rename' },
@@ -7650,11 +7658,12 @@
         const connected = state.resolve.connected;
         $('#collActions').replaceChildren(...(cur ? [
             h('button', {
-                class: 'btn primary', type: 'button', disabled: !cur.keys.length || !connected || addAllRunning, onclick: addAllToTimeline,
+                class: 'btn primary', type: 'button', onclick: addAllToTimeline,
                 title: !connected ? 'Open this panel from Resolve to add to the timeline' : 'Places the clips shown here one after another from the playhead (sound effects go on their own track)',
             }, icon('plus'), addAllRunning ? 'Adding…' : 'Add all to timeline'),
             h('button', { class: 'btn icon ghost', type: 'button', title: 'Rename or delete this collection', 'aria-label': 'Collection options', onclick: e => openCollMenu(e, cur) }, icon('more')),
         ] : []));
+        syncAddAll();
     }
 
     function startNewCollection(btn) {
@@ -7713,8 +7722,9 @@
         if (!state.collections.length) {
             showEmpty('No collections yet', 'Right-click a result and choose Add to collections to save it here.',
                 h('button', { class: 'btn primary', text: 'New collection', onclick: () => startNewCollection($('#collList .new')) }));
-        } else if (state.query) {
-            showEmpty('No matches', `Nothing in “${currentCollection()?.name || ''}” matches “${state.query}”.`);
+        } else if (currentCollection()?.keys.length) {
+            showEmpty('No matches', state.query ? `Nothing in “${currentCollection().name}” matches “${state.query}”.`
+                : 'No items match the current filters. Try All or clear the filters.');
         } else {
             showEmpty('Nothing in this collection yet', 'Right-click a result and choose Add to collections to put it here.');
         }
@@ -7723,7 +7733,7 @@
     // Every clip shown, one after another from the playhead, through the same path as "Add to timeline".
     async function addAllToTimeline() {
         const c = currentCollection();
-        const items = state.items.filter(i => !i.playlist);
+        const items = state.items.filter(collectionClip);
         if (!c || !items.length || addAllRunning) return;
         addAllRunning = true;
         paintCollBar();
@@ -7749,8 +7759,11 @@
         }
         addAllRunning = false;
         paintCollBar();
-        if (placed) toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another${failed.length ? `, ${failed.length} failed` : ''}.`, failed.length ? '' : 'ok');
-        if (failed.length) showNotices([{ message: `Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+        const skipped = items.length - placed - failed.length;
+        const summary = `${placed} added, ${failed.length} failed, ${skipped} skipped.`;
+        if (skipped || failed.length) toast(summary);
+        else toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another.`, 'ok');
+        if (failed.length) showNotices([{ message: `${summary} Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
     }
 
     // ---------- credits for this timeline ----------

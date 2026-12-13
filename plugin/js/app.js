@@ -375,6 +375,7 @@
     const panelTracks = new Map();
     let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
     function itemByKey(key) {
+        if (state.playerItems && currentPlayerItem()?.key === key) return currentPlayerItem();
         if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
         return byKeyCache.map.get(key) || panelTracks.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined) || ungroupedByKey.get(key);
     }
@@ -595,6 +596,7 @@
 
     // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
     $('#q').addEventListener('input', () => {
+        state.linkRequest = null;
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
@@ -640,6 +642,8 @@
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
         $('#slashList').hidden = true;
+        const text = $('#q').value.trim();
+        if (isLink(text) && !state.editing) return previewLink(text);
         const query = searchQuery();
         if (state.slashBad.length) {
             const t = state.slashBad[0], lt = t.toLowerCase();
@@ -649,6 +653,24 @@
         if (query !== state.query) { state.query = query; beginSearchSession(); }
         runSearch(true);
     });
+
+    // Keep the live results, selection and slash filters underneath a single video.
+    async function previewLink(url) {
+        const focus = document.activeElement;
+        const request = state.linkRequest = {};
+        const view = state.reqId;
+        const result = await api.resolveLink(url, state.kind).catch(error => ({ error }));
+        if (state.linkRequest !== request || view !== state.reqId || state.playerIndex >= 0) return;
+        state.linkRequest = null;
+        if (result.error) return toast(result.error.message, 'err');
+        const [item] = result.items;
+        if (result.items.length === 1 && item.kind === 'video' && !item.playlist) {
+            $('#q').value = state.searchText ?? state.query;
+            $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
+            return openPlayer(item.key, result.items, focus);
+        }
+        return runSearch(true, false, result);
+    }
 
     // ---------- preview volume + normalize (top bar) ----------
     const plainMedia = new Set(); // previews not routed through Web Audio: their .volume follows the knob
@@ -1183,9 +1205,11 @@
 
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
-    async function runSearch(reset, soft = false) {
+    async function runSearch(reset, soft = false, resolvedLink = null) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) {
+            state.linkRequest = null;
+            state.searchText = $('#q').value;
             const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
@@ -1198,7 +1222,7 @@
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
             else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); bandLoading.clear(); }
         }
-        if (isLink(state.query)) return runLink(state.query);
+        if (isLink(state.query)) return runLink(state.query, resolvedLink);
         const req = ++state.reqId;
         if (reset) {
             state.filteredPages = 0;
@@ -1358,7 +1382,7 @@
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
-    async function runLink(url) {
+    async function runLink(url, resolvedLink) {
         leavePlaylistView();
         inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false; resetGalleries();
         const req = ++state.reqId;
@@ -1372,7 +1396,7 @@
         $('#moreBtn').hidden = true;
         $('#resultInfo').replaceChildren('Looking up the link…');
         try {
-            const r = await api.resolveLink(url, state.kind);
+            const r = resolvedLink || await api.resolveLink(url, state.kind);
             if (req !== state.reqId) return;
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);

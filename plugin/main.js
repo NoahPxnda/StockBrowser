@@ -746,7 +746,7 @@ function registerHandlers() {
     // kept until it expires).
     async function streamOf(a, kind = 'audio', urgent = false) {
         if (!a.ytdlp || a.playlist || a.preview) return null;
-        if (kind === 'video' && (a.kind !== 'video' || a.source !== 'youtube')) return null;
+        if (kind === 'video' && (a.kind !== 'video' || !['youtube', 'link'].includes(a.source))) return null;
         // A pause or the lookup budget is expected: no preview, not an error.
         try { return (await ytdlp.streamUrl(a.ytdlpUrl || a.id, kind, { urgent: !!urgent })).url; } catch (e) { if (e.botCheck || e.deferred) return null; throw e; }
     }

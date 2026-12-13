@@ -26,14 +26,14 @@ window.StockPlayer = function createPlayer(ctx) {
         }
     }
 
-    function openPlayer(key, queue = null) {
+    function openPlayer(key, queue = null, linkFocus = null) {
         if (state.editing) return; // no playing or marking in Edit library
         const idx = (queue || state.items).findIndex(i => i.key === key);
         if (idx < 0) return;
         stopHover();
         state.playerItems = queue;
         state.playerIndex = idx;
-        ui.playerSession = {};
+        ui.playerSession = { linkFocus };
         autoplayPreview = true;
         showPlayer(true);
         // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
@@ -62,7 +62,7 @@ window.StockPlayer = function createPlayer(ctx) {
         $('#pTransport').replaceChildren();
         showPlayer(false);
         const key = current()?.key;
-        const result = key ? playerResult(key) : null;
+        const result = ui.playerSession?.linkFocus || (key ? playerResult(key) : null);
         state.playerIndex = -1;
         ui.playerSession = null;
         state.playerItems = null;
@@ -99,7 +99,9 @@ window.StockPlayer = function createPlayer(ctx) {
         // YouTube videos play in the panel's own player from their small MP4 (like hovering), so in / out
         // can be marked; YouTube's player only when that link can't be had.
         const ytVideo = item.kind === 'video' && item.source === 'youtube' && !item.playlist;
-        const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
+        const session = ui.playerSession;
+        const direct = !!session?.linkFocus;
+        const embedded = !direct && item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
         shuttleRate = 0;
         const gifFile = /\.gif$/i.test(local) ? local : '';
@@ -126,16 +128,18 @@ window.StockPlayer = function createPlayer(ctx) {
             });
             frame.addEventListener('load', () => { if (!autoplayPreview) pauseEmbeddedPreview(frame); }, { once: true });
             stage.replaceChildren(frame, ytVideo ? h('div', { class: 'level-note muted small', text: 'Playing on YouTube: the panel’s own player could not get this video just now. Reopen it to try again.' }) : '');
-        } else if (ytVideo && item.embed && !local && !item.playerSrc) {
+        } else if (!local && !item.playerSrc && !item.noVideoStream &&
+            ((ytVideo && item.embed) || (direct && item.ytdlp && !item.preview && !item.previewLarge))) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Loading the preview…' }));
             (async () => {
                 // One retry: the first ask can lose to a busy queue or a dropped lookup.
-                const url = await quickly(videoStream(item, true), 12000) || await quickly(videoStream(item, true), 12000);
+                const url = await quickly(videoStream(item, true), 12000) || (session === ui.playerSession && await quickly(videoStream(item, true), 12000));
+                if (session !== ui.playerSession || current() !== item) return;
                 if (url) item.playerSrc = url; else item.noVideoStream = true;
                 if (current() === item && !$('#player').hidden) { buildStage(); }
             })();
-        } else if (item.kind === 'video' && !local && !item.playerSrc && !item.previewLarge && !item.preview) {
+        } else if (item.kind === 'video' && !local && !item.playerSrc && (item.noVideoStream || (!item.previewLarge && !item.preview))) {
             // A pasted link (yt-dlp): no preview before downloading, just its picture.
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Download it (or press Add to timeline) to watch it here, or open it on the site.' }));
@@ -154,7 +158,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 v.addEventListener('loadedmetadata', () => { v.currentTime = t; if (playing && autoplayPreview) v.play().catch(() => {}); }, { once: true });
                 v.src = fileUrl(file);
             }, { once: true });
-            if (ytVideo && item.playerSrc && !local) {
+            if ((ytVideo || direct) && item.playerSrc && !local) {
                 // An expired or refused link: look it up once more, else fall back to YouTube's player.
                 v.addEventListener('error', () => {
                     if (playerMedia !== v) return;
@@ -162,6 +166,12 @@ window.StockPlayer = function createPlayer(ctx) {
                     item.srcRetried = true;
                     item.playerSrc = null;
                     videoStreams.delete(item.key);
+                    buildStage();
+                }, { once: true });
+            } else if (direct && !local) {
+                v.addEventListener('error', () => {
+                    if (playerMedia !== v) return;
+                    item.noVideoStream = true;
                     buildStage();
                 }, { once: true });
             }

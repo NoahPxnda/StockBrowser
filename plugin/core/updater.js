@@ -44,7 +44,7 @@ class Updater {
     // -> { available, version, notes, current } ; quiet checks run at most once a day.
     async check({ force = false } = {}) {
         const current = this.current;
-        if (!this.feed) return { available: false, current, reason: 'This copy has no update address (it was not made by the installer).' };
+        if (!this.feed) return { available: false, current, reason: 'Update checks are unavailable because no update feed is configured. Check GitHub Releases for updates.' };
         if (!force && this.settings.get('updateChecks') === false) return { available: false, current };
         const last = this.settings.get('updateCheckedAt') || 0;
         if (!force && Date.now() - last < DAY && this.latest === undefined) {

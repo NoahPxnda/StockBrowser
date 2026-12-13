@@ -71,12 +71,14 @@ class Searcher {
         return [...(this.settings.get('disabledSources') || []), ...fresh];
     }
 
-    sourcesFor(site, kind) {
+    sourcesFor(site, kind, forAll = false) {
         const disabled = this.offSources();
         const off = [...disabled, ...(this.settings.get('notInAll') || [])];
         const names = site === 'all' ? Object.keys(SOURCES).filter(n => !off.includes(n)) : [site];
         // A site's NOT_IN_ALL_KINDS (NASA sound: mostly hours of live coverage) are only searched on the site's own tab.
-        return names.filter(n => SOURCES[n] && !disabled.includes(n) && SOURCES[n].KINDS.includes(kind) && !(site === 'all' && (SOURCES[n].NOT_IN_ALL_KINDS || []).includes(kind)));
+        const inAll = site === 'all' || forAll;
+        return names.filter(n => SOURCES[n] && !disabled.includes(n) && SOURCES[n].KINDS.includes(kind)
+            && !(inAll && SOURCES[n].NOT_IN_ALL_KINDS?.includes(kind)));
     }
 
     // Sites we search directly with a key; Openverse skips their content so it isn't shown twice.
@@ -153,7 +155,7 @@ class Searcher {
     }
 
     async searchKind({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
-        const names = this.sourcesFor(site, kind);
+        const names = this.sourcesFor(site, kind, forAll);
         if (!names.length) {
             const which = site === 'all' ? 'None of the sites' : SOURCES[site]?.label || site;
             return { items: [], errors: [], hasMore: false, exhausted: [], unsupported: `${which} offers ${kindLabel(kind)}.` };
@@ -253,6 +255,7 @@ async function resolveAsset(asset, fetchFn = fetch) {
 
 function sourceInfo() {
     return Object.values(SOURCES).map(s => ({
+        notInAllKinds: s.NOT_IN_ALL_KINDS || [],
         name: s.NAME, label: s.label, kinds: s.KINDS, keyUrl: s.keyUrl, needsKey: !!KEY_SETTING[s.NAME], paid: !!s.PAID, aiOnly: !!s.AI_ONLY, keySetting: KEY_SETTING[s.NAME] || null,
     }));
 }

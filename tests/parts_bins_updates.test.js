@@ -229,3 +229,24 @@ test('updates: a second install while one runs shares it instead of downloading 
     assert.deepEqual(b, a);
     assert.equal(downloads, 1);
 });
+
+test('updates: missing feed points installed and development copies to Releases, configured feed checks normally', async () => {
+    const current = '1.2.0';
+    const feed = 'https://example.com/latest.json';
+    const fetchFn = require('./helpers').fakeFetch({ [feed]: { version: current, zip: 'https://example.com/update.zip', sha256: 'ab'.repeat(32) } });
+    const installed = path.join(tempDir(), 'Workflow Integration Plugins', 'StockBrowser');
+    fs.mkdirSync(installed, { recursive: true });
+    for (const pluginDir of [installed, tempDir()]) {
+        const updater = new Updater(tempSettings(), { current, pluginDir, feed: '', fetchFn });
+        assert.equal(updater.canInstall(), pluginDir === installed);
+        const result = await updater.check({ force: true });
+        assert.equal(result.available, false);
+        assert.match(result.reason, /update checks.*unavailable/i);
+        assert.match(result.reason, /Releases/);
+        assert.doesNotMatch(result.reason, /install|development|source folder/i);
+    }
+    assert.equal(fetchFn.calls.length, 0);
+    const configured = new Updater(tempSettings(), { current, pluginDir: installed, feed, fetchFn });
+    assert.deepEqual(await configured.check({ force: true }), { available: false, current, version: current });
+    assert.equal(fetchFn.count(feed), 1);
+});

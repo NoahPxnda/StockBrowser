@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const { fileURLToPath } = require('url');
 const { isDeepStrictEqual } = require('util');
+const { fusionTarget, checkFusionComp, addFusionNode } = require('./fusion');
 
 // Where imports go in the Media Pool, per type (Settings -> Where files go -> Media Pool bins).
 // A path like "Stock Library/Videos" is made when it's missing; '' = the bin open in the Media Pool.
@@ -83,8 +84,11 @@ async function timelineId(tl) {
     } catch { return undefined; } // allow status reads, block writes
 }
 
-async function describeTarget({ project, tl, projectId, timelineId }) {
-    return { connected: true, project: await project.GetName(), projectId, timeline: tl ? await tl.GetName() : null, timelineId };
+async function describeTarget({ project, tl, projectId, timelineId, resolve }, fusionKey) {
+    // Keep status and audio available when Fusion is inaccessible. A visual Add
+    // must verify the same destination after the file transfer.
+    if (fusionKey === undefined) fusionKey = await fusionTarget(resolve, tl).then(t => t.key, () => false);
+    return { connected: true, project: await project.GetName(), projectId, timeline: tl ? await tl.GetName() : null, timelineId, fusionKey };
 }
 
 class DestinationChanged extends Error {
@@ -153,18 +157,16 @@ class ResolveBridge {
         return this.connecting;
     }
 
-    async project() {
-        const r = await this.connect();
-        if (!r) return null;
-        const pm = await r.GetProjectManager();
+    async project(manager) {
+        const pm = manager || await (await this.connect())?.GetProjectManager();
         return pm ? await pm.GetCurrentProject() : null;
     }
 
-    async currentTarget() {
-        const project = await this.project().catch(() => null);
+    async currentTarget(manager) {
+        const project = await this.project(manager).catch(() => null);
         if (!project) return null;
         const tl = await project.GetCurrentTimeline();
-        return { project, tl, projectId: await project.GetUniqueId(), timelineId: await timelineId(tl) };
+        return { resolve: this.resolve, project, tl, projectId: await project.GetUniqueId(), timelineId: await timelineId(tl) };
     }
 
     async status() {
@@ -172,8 +174,8 @@ class ResolveBridge {
         return target ? describeTarget(target) : { connected: !!this.resolve, project: null, timeline: null };
     }
 
-    async checkTarget(expected) {
-        const target = await this.currentTarget();
+    async checkTarget(expected, manager) {
+        const target = await this.currentTarget(manager);
         if (!target) throw new Error('No project is open in Resolve.');
         if (!target.projectId || target.timelineId === undefined) throw new Error('Cannot verify the Resolve destination. Check the open project and timeline, then try again.');
         if (expected && (expected.projectId !== target.projectId || expected.timelineId !== target.timelineId)) {
@@ -454,24 +456,6 @@ class ResolveBridge {
         }).catch(reportDestinationChange);
     }
 
-    // Fusion page: a Loader for `filePath` in the open clip's comp, selected. Returns its name, or null when no comp is open.
-    async addFusionNode(tl, filePath, check) {
-        const item = tl && tl.GetCurrentVideoItem ? await tl.GetCurrentVideoItem() : null;
-        const comp = item && item.GetFusionCompByIndex && (await item.GetFusionCompByIndex(1));
-        if (!comp || !comp.AddTool) return null;
-        await check();
-        await comp.StartUndo('Add stock clip');
-        let tool;
-        try {
-            await check();
-            tool = await comp.AddTool('Loader', -32768, -32768); // -32768: the next free spot
-            if (!tool) throw new Error('Fusion refused to add the node.');
-            await tool.SetInput('Clip', filePath);
-            if (comp.SetActiveTool) await comp.SetActiveTool(tool);
-        } finally { await comp.EndUndo(!!tool); }
-        return (tool.GetAttrs ? (await tool.GetAttrs() || {}).TOOLS_Name : null) || 'Loader';
-    }
-
     // Puts the clip at the playhead on a track of its own (see clipTrack); keep: the tracks a sequence uses.
     // media (videos): 'av' picture and sound, linked (the sound is left out when the file has none),
     // 'video' picture only, 'audio' sound only.
@@ -481,25 +465,36 @@ class ResolveBridge {
     // Audio Levels), so the library keeps one file per sound.
     addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null, noTimeline, confirm } = {}) {
         return this.inTurn(async () => {
-            const target = await this.checkTarget(status);
+            // Reuse the manager for this Add only. Each write still reads the live project and Timeline.
+            const manager = await (await this.connect())?.GetProjectManager();
+            const target = await this.checkTarget(status, manager);
+            const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
+            const poolOnly = !target.tl && noTimeline === 'pool';
+            const visual = !soundOnly && !poolOnly;
+            const fusion = visual ? await fusionTarget(this.resolve, target.tl) : {};
+            const verify = key => {
+                if (key !== fusion.key) throw new Error('The Fusion destination changed. Check the active page and composition, then try Add again.');
+            };
+            if (visual && status?.fusionKey !== undefined) verify(status.fusionKey);
             if (!target.tl && !['create', 'pool'].includes(noTimeline)) return { needsTimeline: true };
             const { project } = target;
-            const check = () => this.checkTarget(target);
+            const check = async () => {
+                const current = await this.checkTarget(target, manager);
+                if (visual) verify((await fusionTarget(this.resolve, current.tl)).key);
+            };
+            const selected = fusion.comp && await checkFusionComp(fusion.comp);
             const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
-            if (!target.tl && noTimeline === 'pool') {
+            if (poolOnly) {
                 const result = part && kind !== 'image' ? await this.setPoolMarks(item, target, part, confirm) : {};
                 return { imported, poolOnly: true, destination: await describeTarget(target), markFailed: result.marked === false, ...result };
             }
-            const pool = await project.GetMediaPool();
-
-            // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
-            const soundKind = kind === 'audio' || (kind === 'video' && media === 'audio');
-            if (!soundKind && this.resolve && this.resolve.GetCurrentPage && (await this.resolve.GetCurrentPage()) === 'fusion') {
-                const destination = await describeTarget(target);
-                const node = await this.addFusionNode(target.tl, filePath, check);
-                if (node) return { imported, fusion: node, timeline: destination.timeline, destination };
+            if (fusion.comp) {
+                const destination = await describeTarget(target, fusion.key);
+                const node = await addFusionNode(fusion.comp, item, selected, check);
+                return { imported, fusion: node, timeline: destination.timeline, destination };
             }
 
+            const pool = await project.GetMediaPool();
             let tl = target.tl;
             if (!tl) {
                 await check();
@@ -522,7 +517,6 @@ class ResolveBridge {
             const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
             const length = Math.max(1, Math.ceil(seconds * fps));
 
-            const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
             const trackType = soundOnly ? 'audio' : 'video';
             // Every Resolve API call that changes the project is its own undo step (checked in Resolve's
             // Edit > History). Picture and sound therefore go on in ONE AppendToTimeline without a media
@@ -537,7 +531,7 @@ class ResolveBridge {
             // Resolve returns [null] instead of an error when it can't place the clip.
             const info = { ...base, trackIndex: track };
             if (!both) info.mediaType = soundOnly ? 2 : 1;
-            const destination = await describeTarget(target);
+            const destination = await describeTarget(target, fusion.key);
             await check();
             const placed = await pool.AppendToTimeline([info]);
             const newItem = (placed && placed[0]) || null;

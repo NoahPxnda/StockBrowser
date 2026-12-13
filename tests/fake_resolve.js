@@ -67,6 +67,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     project.GetTimelineCount = async () => timelines.length;
     project.GetTimelineByIndex = async i => timelines[i - 1];
     const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT: 'independent', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
+    resolve.GetCurrentPage = async () => 'edit';
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };
     return { wi, log, root, tl, pool };
 }

@@ -666,22 +666,213 @@ test('playhead stays put when it should not move, though Resolve moves it on app
     assert.deepEqual([first.track, second.track], [1, 2]);
 });
 
-test('on the Fusion page a picture becomes a Loader node; sound still goes on the timeline', async () => {
-    const f = fakeResolve();
-    const tools = [], comp = {
-        StartUndo: async () => {}, EndUndo: async () => {}, SetActiveTool: async () => {},
-        AddTool: async name => { const t = { name, inputs: {}, SetInput: async (k, v) => { t.inputs[k] = v; }, GetAttrs: async () => ({ TOOLS_Name: `${name}1` }) }; tools.push(t); return t; },
+// Synchronous graph handles on the promise-based fake Resolve bridge.
+async function fusionGraph(selected = false) {
+    const f = fakeResolve({ clips: ['C:/Lib/a.mp4'] });
+    const clip = f.root.clips[0];
+    clip.GetMediaId = () => 'pool-id';
+    const host = await f.wi.GetResolve();
+    const bridge = new ResolveBridge(f.wi, 'id');
+    const nodes = [], undo = [];
+    function input(id, source) {
+        return {
+            GetAttrs: () => ({ INPS_ID: id }),
+            GetConnectedOutput: () => source,
+            ConnectTo(output) { source = output; return true; },
+        };
+    }
+    function tool(name) {
+        const values = {};
+        const inputs = [input('Background'), input('Foreground')];
+        const output = {
+            GetAttrs: () => ({ OUTS_DataType: 'Image', OUTS_ID: 'Output' }),
+            GetTool: () => node,
+            GetConnectedInputs: () => ({}),
+        };
+        const node = {
+            name, values, output, inputs,
+            GetAttrs: () => ({ TOOLS_Name: name }),
+            SetInput(k, v) { values[k] = v; },
+            GetInput: k => values[k],
+            FindMainOutput: () => output,
+            FindMainInput: i => inputs[i - 1],
+            Delete() { nodes.splice(nodes.indexOf(node), 1); },
+        };
+        return node;
+    }
+    const base = tool('Background1');
+    const sinks = [input('Input', base.output), input('EffectMask', base.output)];
+    base.output.GetConnectedInputs = () => ({ 1: sinks[0], 2: sinks[1] });
+    const comp = {
+        active: selected ? base : null, locked: false,
+        GetAttrs: () => ({ COMPS_Name: 'Composition2' }),
+        GetToolList: () => comp.active ? { 1: comp.active } : {},
+        SetActiveTool(t) { comp.active = t; },
+        Lock() { comp.locked = true; }, Unlock() { comp.locked = false; },
+        StartUndo(label) { undo.push(label); }, EndUndo(keep) { undo.push(keep); },
+        AddTool(id, defaults, x, y, connect, merge) {
+            assert.deepEqual([comp.locked, comp.active, connect, merge], [true, null, false, false]);
+            const node = tool(id + '1');
+            nodes.push(node);
+            comp.active = node;
+            return node;
+        },
     };
+    const state = { comp, page: 'fusion', itemId: 'item-1' };
+    host.GetCurrentPage = () => state.page;
+    host.Fusion = () => ({ GetCurrentComp: () => state.comp });
+    f.tl.GetCurrentVideoItem = () => ({
+        GetUniqueId: () => state.itemId,
+        GetFusionCompByIndex() { throw new Error('Wrong composition'); },
+    });
+    return { ...f, clip, bridge, base, sinks, comp, nodes, undo, state };
+}
+
+test('Fusion binds standalone MediaIn to the full Pool source in the active composition', async () => {
+    const f = await fusionGraph();
+    await f.clip.SetMarkInOut(2, 7);
+    const h = timelineHandler(f.bridge, { full: true, partOnly: true });
+    const r = await h.add('clip', { part: { start: 1, end: 3 } });
+    assert.equal(r.fusion, 'MediaIn1');
+    assert.equal(r.imported, false);
+    assert.deepEqual(f.nodes.map(n => n.values), [{ MediaSource: 'MediaPool', MediaID: 'pool-id' }]);
+    assert.deepEqual(f.log, [['MarkInOut', 'C:/Lib/a.mp4', 2, 7]]);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+    assert.equal(f.comp.locked, false);
+});
+
+test('Fusion binds a newly imported still by Media ID and retries without another import', async () => {
+    const f = await fusionGraph();
+    const file = 'C:/Lib/new.png';
+    const importMedia = f.pool.ImportMedia;
+    let id = '';
+    f.pool.ImportMedia = async paths => {
+        const clips = await importMedia(paths);
+        clips[0].GetMediaId = () => id;
+        return clips;
+    };
+    await assert.rejects(f.bridge.addToTimeline(file, 'image', 5), /Media Pool/);
+    assert.deepEqual(f.undo, []);
+    id = 'still-id';
+    await f.bridge.addToTimeline(file, 'image', 5);
+    assert.equal(f.nodes[0].values.MediaID, id);
+    assert.equal(f.log.filter(([op]) => op === 'ImportMedia').length, 1);
+    assert.ok(!f.log.some(([op]) => op === 'Append'));
+});
+
+test('Fusion puts MediaIn over the selected output and routes every existing consumer through Merge', async () => {
+    const f = await fusionGraph(true);
+    // The host can return a different wrapper for the same port.
+    const source = f.sinks[0].GetConnectedOutput;
+    f.sinks[0].GetConnectedOutput = () => ({ ...source() });
+    await f.bridge.addToTimeline(f.clip.path, 'video', 10);
+    assert.deepEqual(f.nodes.map(n => n.name), ['MediaIn1', 'Merge1']);
+    const [media, merge] = f.nodes;
+    assert.equal(merge.inputs[0].GetConnectedOutput(), f.base.output);
+    assert.equal(merge.inputs[1].GetConnectedOutput(), media.output);
+    for (const sink of f.sinks) assert.equal(sink.GetConnectedOutput().GetTool(), merge);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+    assert.equal(f.comp.locked, false);
+    assert.deepEqual(f.log, []);
+});
+
+test('Fusion refuses inaccessible comps and ambiguous or non-image selections before importing', async () => {
+    for (const change of [
+        f => { f.state.comp = null; },
+        f => { f.comp.Unlock = undefined; },
+        f => { f.comp.IsLocked = () => true; },
+        f => { f.comp.GetToolList = () => null; },
+        f => { f.comp.GetToolList = () => [f.base, f.base]; },
+        f => { f.base.FindMainOutput = () => null; },
+        f => { f.base.output.GetAttrs = () => ({ OUTS_DataType: 'DataType3D' }); },
+        f => { f.base.output.GetConnectedInputs = () => null; },
+    ]) {
+        const f = await fusionGraph(true);
+        change(f);
+        await assert.rejects(f.bridge.addToTimeline('C:/Lib/new.png', 'image', 5), /Fusion/);
+        assert.deepEqual([...f.log, ...f.undo], []);
+    }
+});
+
+test('Fusion restores the graph on failed binding, readback or partial downstream rewiring', async () => {
+    for (const fault of ['refuse', 'ignore', 'disconnect', 'throw']) {
+        const f = await fusionGraph(true);
+        const add = f.comp.AddTool;
+        f.comp.AddTool = (...args) => {
+            const node = add(...args);
+            if (fault === 'refuse') node.SetInput = () => false;
+            if (fault === 'ignore') node.GetInput = () => '';
+            return node;
+        };
+        const connect = f.sinks[1].ConnectTo;
+        f.sinks[1].ConnectTo = output => {
+            if (output === f.base.output) return connect(output);
+            if (fault === 'disconnect') return true; // silent no-op
+            connect(output);
+            throw new Error('Host lost connection');
+        };
+        await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /Fusion|Host lost connection/);
+        for (const sink of f.sinks) assert.equal(sink.GetConnectedOutput(), f.base.output);
+        assert.deepEqual(f.nodes, []);
+        assert.equal(f.comp.active, f.base);
+        assert.equal(f.comp.locked, false);
+        assert.deepEqual(f.undo, ['Add stock clip', false]);
+        assert.deepEqual(f.log, []);
+    }
+});
+
+test('Fusion keeps an undo step and warns if the host refuses rollback', async () => {
+    const f = await fusionGraph(true);
+    f.sinks[1].ConnectTo = () => false;
+    await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /undo Add stock clip/);
+    assert.equal(f.sinks[0].GetConnectedOutput(), f.base.output);
+    assert.equal(f.comp.locked, false);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+});
+
+test('Fusion rejects a page, clip or composition switch during download without a fallback write', async () => {
+    for (const transfer of [
+        f => { f.state.page = 'edit'; },
+        f => { f.state.itemId = 'item-2'; },
+        f => { f.state.comp = { ...f.comp, GetAttrs: () => ({ COMPS_Name: 'Composition3' }) }; },
+    ]) {
+        const f = await fusionGraph();
+        const h = timelineHandler(f.bridge, { transfer: () => transfer(f) });
+        await assert.rejects(h.add('clip'), /Fusion/);
+        assert.deepEqual([...f.log, ...f.undo, ...h.usage], []);
+    }
+});
+
+test('Fusion leaves a selection changed just before locking untouched', async () => {
+    const f = await fusionGraph(true);
+    f.comp.Lock = () => { f.comp.locked = true; f.comp.active = null; };
+    await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /selection changed/);
+    assert.equal(f.comp.locked, false);
+    assert.equal(f.comp.active, null);
+    assert.deepEqual([...f.undo, ...f.nodes, ...f.log], []);
+});
+
+test('Fusion unwinds a partial edit before reporting a changed Timeline', async () => {
+    const f = await fusionGraph(true);
+    const add = f.comp.AddTool;
+    f.comp.AddTool = (...args) => {
+        f.tl.GetUniqueId = () => 't2';
+        return add(...args);
+    };
+    const r = await f.bridge.addToTimeline(f.clip.path, 'video', 10);
+    assert.equal(r.destinationChanged.timelineId, 't2');
+    assert.deepEqual([...f.nodes, ...f.log], []);
+    assert.deepEqual(f.undo, ['Add stock clip', false]);
+    assert.equal(f.comp.locked, false);
+});
+
+test('Fusion leaves sound and audio-only video on the Timeline even without an open comp', async () => {
+    const f = fakeResolve();
     (await f.wi.GetResolve()).GetCurrentPage = async () => 'fusion';
-    f.tl.GetCurrentVideoItem = async () => ({ GetFusionCompByIndex: async () => comp });
     const b = new ResolveBridge(f.wi, 'id');
-    const r = await b.addToTimeline('C:\Lib\a.png', 'image', 5);
-    assert.equal(r.fusion, 'Loader1');
-    assert.deepEqual([tools[0].name, tools[0].inputs.Clip], ['Loader', 'C:\Lib\a.png']);
-    assert.equal(f.log.filter(l => l[0] === 'Append').length, 0);
-    const s = await b.addToTimeline('C:\Lib\a.wav', 'audio', 5);
-    assert.equal(s.fusion, undefined);
-    assert.equal(f.log.filter(l => l[0] === 'Append').length, 1);
+    await b.addToTimeline('C:/Lib/a.wav', 'audio', 5);
+    await b.addToTimeline('C:/Lib/a.mp4', 'video', 5, { media: 'audio' });
+    assert.deepEqual(f.log.filter(([op]) => op === 'Append').map(([, info]) => info.mediaType), [2, 2]);
 });
 
 test('a sound is normalized by Resolve on the timeline, not by a copy on disk', async () => {

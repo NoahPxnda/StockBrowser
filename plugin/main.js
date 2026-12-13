@@ -24,7 +24,7 @@ process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejecti
 const { Settings } = require('./core/settings');
 const { writeJsonAtomic } = require('./core/jsonfile');
 const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
-const { buildSetup, readSetup } = require('./core/setupfile');
+const { buildSetup, readSetup, previewSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, saveGroup, SAVE_DIRS } = require('./core/library');
@@ -1038,14 +1038,21 @@ function registerHandlers() {
     ipcMain.handle('stock:importSetup', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
-        const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+        const { preferences: patch, folders, detail } = previewSetup(readSetup(fs.readFileSync(r.filePaths[0], 'utf8')), settings.all());
+        const buttons = detail ? ['Keep folders', 'Replace folders', 'Cancel'] : ['Import', 'Cancel'];
+        const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'question', title: 'Import Setup', message: 'Import settings from this backup?',
+            detail: 'Included preferences and API keys will overwrite yours. Your Library root and programs stay unchanged.' +
+                (detail ? '\n\nReplace folders also applies these changes:\n\n' + detail : ''),
+            buttons, defaultId: 0, cancelId: buttons.length - 1,
+        });
+        if (detail && response === 1) Object.assign(patch, folders);
+        else if (response !== 0) return { imported: false, settings: settings.all() };
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
-        afterSettingsChange(patch);
-        const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
-        if ('libraryDir' in patch) moveAppData(previousDir);
+        afterSettingsChange(patch);
         if ('uiScale' in patch) applyUiScale();
         return { imported: true, settings: saved };
     }));

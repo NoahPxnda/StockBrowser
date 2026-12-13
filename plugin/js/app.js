@@ -7029,7 +7029,8 @@
         const O = StockConvertOpts, dlg = $('#convertDlg'), body = $('#convertBody');
         const sound = hasSound(item);
         const mode0 = sound ? (baseOpts() || {}).mode : null;
-        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {} };
+        const initialSaveTo = state.settings.convertSaveTo === 'beside' ? 'beside' : 'library';
+        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {}, saveTo: initialSaveTo };
         const kindNow = () => (item.kind === 'audio' || chosen.mode === 'audio' ? 'audio' : 'video');
         const seg = (name, choices, value, onpick) => h('div', { class: 'cv-row' }, h('span', { class: 'lab', text: name }),
             h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name }, ...choices.map(([v, label]) =>
@@ -7049,18 +7050,18 @@
                 const f = O.FIELDS[k];
                 rows.push(seg(f.label, f.choices, chosen.values[k] === undefined ? f.def : chosen.values[k], v => { chosen.values[k] = v; paint(); }));
             }
-            const beside = state.settings.convertSaveTo === 'beside';
+            const beside = chosen.saveTo === 'beside';
             const toggle = h('button', { type: 'button', class: `toggle${beside ? ' on' : ''}`, role: 'switch', 'aria-checked': String(beside), 'aria-label': 'Save next to the original file',
-                onclick: () => { state.settings.convertSaveTo = beside ? 'library' : 'beside'; api.saveSettings({ convertSaveTo: state.settings.convertSaveTo }).catch(() => {}); const sel = document.getElementById('setting-convertSaveTo'); if (sel) sel.value = state.settings.convertSaveTo; paint(); } });
+                onclick: () => { chosen.saveTo = beside ? 'library' : 'beside'; paint(); } });
             rows.push(h('div', { class: 'row cv-save' }, toggle, h('span', { class: 'grow', text: 'Save next to the original file' })));
             const folder = (item.path || item.file || '').split(/[\/]/).slice(-2, -1)[0];
-            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: beside ? 'beside' : 'library', title: item.title, format: chosen.format, folder }) })));
+            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: chosen.saveTo, title: item.title, format: chosen.format, folder }) })));
             body.replaceChildren(...rows);
         };
         paint();
         $('#convertGo').disabled = false;
         $('#convertCancel').onclick = () => dlg.close();
-        $('#convertForm').onsubmit = e => {
+        $('#convertForm').onsubmit = async e => {
             e.preventDefault();
             const base = baseOpts();
             if (base === null) return;
@@ -7068,6 +7069,11 @@
             for (const k of O.fieldsFor(chosen.format)) settings[k] = chosen.values[k] === undefined ? O.FIELDS[k].def : chosen.values[k];
             $('#convertGo').disabled = true;
             dlg.close();
+            if (chosen.saveTo !== initialSaveTo) {
+                try { await api.saveSettings({ convertSaveTo: chosen.saveTo }); }
+                catch (err) { toast(err.message, 'err'); return; }
+                state.settings.convertSaveTo = chosen.saveTo;
+            }
             doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
         };
         stopHover();

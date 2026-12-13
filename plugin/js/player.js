@@ -8,7 +8,23 @@ window.StockPlayer = function createPlayer(ctx) {
     let playerRaf = 0;
     let autoplayPreview = true;
     const items = () => state.playerItems || state.items;
-    const playerCard = key => document.querySelector(`${state.playerItems ? '#albumPanel ' : ''}.card[data-key="${CSS.escape(key)}"]`);
+    function playerResult(key) {
+        const match = `[data-key="${CSS.escape(key)}"]`;
+        if (state.site === 'disk' && !state.playerItems) {
+            const row = document.querySelector(`#diskTop .fr.file${match}`);
+            if (row?.getClientRects().length) return row;
+        }
+        const card = document.querySelector(`${state.playerItems ? '#albumPanel ' : ''}.card${match}`);
+        return card?.getClientRects().length ? card : null;
+    }
+
+    // Keep Tab and programmatic focus out of the covered panel. Menus and dialogs remain usable.
+    function showPlayer(open) {
+        $('#player').hidden = !open;
+        for (const selector of ['header.top', '#resultsBar', '#noticeSlot', '#collBar', '#listBar', '#mainRow', '#statusBar', '#basket']) {
+            $(selector).inert = open;
+        }
+    }
 
     function openPlayer(key, queue = null) {
         if (state.editing) return; // no playing or marking in Edit library
@@ -17,8 +33,9 @@ window.StockPlayer = function createPlayer(ctx) {
         stopHover();
         state.playerItems = queue;
         state.playerIndex = idx;
+        ui.playerSession = {};
         autoplayPreview = true;
-        $('#player').hidden = false;
+        showPlayer(true);
         // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
         items()[idx].noVideoStream = false;
         items()[idx].srcRetried = false;
@@ -43,16 +60,19 @@ window.StockPlayer = function createPlayer(ctx) {
         ui.hoverQuietUntil = performance.now() + 400;
         $('#pStage').replaceChildren();
         $('#pTransport').replaceChildren();
-        $('#player').hidden = true;
+        showPlayer(false);
         const key = current()?.key;
-        const card = key ? playerCard(key) : null;
+        const result = key ? playerResult(key) : null;
         state.playerIndex = -1;
+        ui.playerSession = null;
         state.playerItems = null;
-        if (card) {
+        if (result) {
             // Return focus for keyboard users, without painting a ring after a pointer close.
-            card.classList.add('quiet-focus');
-            card.addEventListener('blur', () => card.classList.remove('quiet-focus'), { once: true });
-            card.focus({ preventScroll: true });
+            result.focus({ preventScroll: true });
+            if (!result.matches(':focus-visible')) {
+                result.classList.add('quiet-focus');
+                result.addEventListener('blur', () => result.classList.remove('quiet-focus'), { once: true });
+            }
         }
     }
 
@@ -60,9 +80,10 @@ window.StockPlayer = function createPlayer(ctx) {
         const n = state.playerIndex + d;
         if (n < 0 || n >= items().length) return;
         state.playerIndex = n;
+        ui.playerSession = {};
         autoplayPreview = true;
-        // Keep the card behind the player on screen so closing lands focus on a visible card.
-        playerCard(items()[n].key)?.scrollIntoView({ block: 'nearest' });
+        // Keep the current row or card on screen for focus on close.
+        playerResult(items()[n].key)?.scrollIntoView({ block: 'nearest' });
         buildStage();
         paintPlayer();
         refreshLazyStage();
@@ -785,13 +806,15 @@ window.StockPlayer = function createPlayer(ctx) {
     const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end', 'player.previous', 'player.next', 'player.frameBack', 'player.frameForward', 'player.mute', 'search.focus'];
     const PLAYER_SHUTTLE = { 'player.back': 'j', 'player.pause': 'k', 'player.fwd': 'l' };
     document.addEventListener('keydown', e => {
-        if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
-        if (e.key === 'Escape') { closePlayer(); return; }
+        if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable) return;
+        if (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type !== 'range')) return;
+        if (e.key === 'Escape') { e.preventDefault(); closePlayer(); return; }
+        if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
         // Enter adds to the timeline (a focused button or list keeps its own Enter).
         if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !['BUTTON', 'A'].includes(e.target.tagName)) { e.preventDefault(); if (!$('#pAdd').hidden && !$('#pAdd').disabled) playerAction('add', e); return; }
         const act = Shortcuts.actionFor(e, state.settings, PLAYER_ACTS);
         if (!act) return;
-        if (act === 'search.focus') { e.preventDefault(); $('#q').focus(); }
+        if (act === 'search.focus') { e.preventDefault(); return; }
         else if (act === 'player.mute') { e.preventDefault(); toggleMute(); }
         else if (act === 'player.previous' || act === 'player.next') { e.preventDefault(); stepPlayer(act === 'player.next' ? 1 : -1); }
         else if (act === 'player.frameBack' || act === 'player.frameForward') {

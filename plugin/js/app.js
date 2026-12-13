@@ -90,7 +90,7 @@
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
     const Sel = window.StockSelection;
     // Values the panel and player.js both read and change.
-    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
+    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0, playerSession: null };
     const basket = { sel: Sel.empty(), items: new Map(), run: null };
 
     // ---------- helpers ----------
@@ -5217,8 +5217,11 @@
                 item.downloaded = r.quality; item.ready = true;
                 toast((r.reused ? `Already in your library (${qualityText(r.quality)}), nothing downloaded.` : `Downloaded ${qualityText(r.quality)}.`) + silentNote(r), 'ok');
             } else if (act === 'add') {
+                // A slow Add must not dismiss a different or reopened preview.
+                const session = currentPlayerItem()?.key === key ? ui.playerSession : null;
                 const r = await addClip(item, opts);
                 if (!r) return;
+                if (session && session === ui.playerSession) closePlayer();
                 const from = r.reused ? 'from your library' : 'downloaded';
                 const target = r.destination ? ` in “${r.destination.project}” · “${r.timeline}”` : '';
                 if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion}${target} (${from}).`, 'ok');

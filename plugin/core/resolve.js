@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { fileURLToPath } = require('url');
+const { isDeepStrictEqual } = require('util');
 
 // Where imports go in the Media Pool, per type (Settings -> Where files go -> Media Pool bins).
 // A path like "Stock Library/Videos" is made when it's missing; '' = the bin open in the Media Pool.
@@ -93,6 +94,33 @@ class DestinationChanged extends Error {
     }
 }
 
+function reportDestinationChange(error) {
+    if (error instanceof DestinationChanged) return { destinationChanged: error.destination };
+    throw error;
+}
+
+// Resolve reports video and audio independently. A single In or Out is a saved Mark too.
+async function readMarks(item) {
+    const raw = await item.GetMarkInOut?.();
+    const valid = value => value && typeof value === 'object' && !Array.isArray(value);
+    const error = new Error('Cannot read saved Media Pool Marks. Check them in Resolve and try again.');
+    if (!valid(raw)) throw error;
+    const marks = {};
+    for (const [type, range] of Object.entries(raw)) {
+        if (!['video', 'audio'].includes(type) || !valid(range)) throw error;
+        for (const [key, frame] of Object.entries(range)) {
+            if (!['in', 'out'].includes(key) || !Number.isInteger(frame)) throw error;
+            (marks[type] ||= {})[key] = frame;
+        }
+    }
+    return marks;
+}
+
+function matchesRange(marks, start, end) {
+    const ranges = Object.values(marks);
+    return ranges.length > 0 && ranges.every(r => r.in === start && r.out === end);
+}
+
 class ResolveBridge {
     // `wi` is the WorkflowIntegration module (or a fake in tests).
     constructor(wi, pluginId) {
@@ -100,7 +128,7 @@ class ResolveBridge {
         this.pluginId = pluginId;
         this.resolve = null;
         this.pathCache = null; // { projectId, at, map: lowercased path -> MediaPoolItem }
-        this.marked = new Map(); // panel clip id -> the Media Pool clips markClip put In/Out on
+        this.marked = new Map(); // Media Pool item -> temporary drag Marks and the ranges they replaced
         this.queue = Promise.resolve();
     }
 
@@ -265,32 +293,75 @@ class ResolveBridge {
         return { item, imported: true };
     }
 
-    // A drag onto the timeline reuses the clip in the open Media Pool bin and keeps that clip's In/Out,
-    // so the marks go on exactly that clip (the original file is imported there when the bin lacks it).
-    // `id` names the panel's clip, for clearMarks. Calls run one after another: two at once would import twice.
-    markClip(id, filePath, part) {
+    // Only explicit import and drag use source Marks. Timeline placement uses sourceFrames directly.
+    async setPoolMarks(item, target, part, confirm, dragId = null) {
+        const fps = await frameRate(target.tl || {}, target.project);
+        const { startFrame, endFrame } = await sourceFrames(item, part, fps);
+        const last = endFrame - 1; // Media Pool Out is inclusive
+        const before = await readMarks(item);
+        const uid = await item.GetUniqueId?.();
+        const key = uid ? JSON.stringify([target.projectId, uid]) : item;
+        const previous = this.marked.get(key);
+        const owned = previous && isDeepStrictEqual(previous.written, before);
+        if (!owned) this.marked.delete(key);
+        const same = matchesRange(before, startFrame, last);
+        const saved = owned ? previous.saved : before;
+        const partial = Object.values(saved).some(r => r.in == null || r.out == null);
+        const replacesSaved = Object.keys(saved).length && !matchesRange(saved, startFrame, last);
+        if (replacesSaved && (!owned || dragId === null)) {
+            if (!await confirm?.({ startFrame, last, partial, drag: dragId !== null })) return { cancelled: true };
+            if (!isDeepStrictEqual(await readMarks(item), before)) throw new Error('Media Pool Marks changed. Try again.');
+        }
+        await this.checkTarget(target);
+        if (same) {
+            if (dragId === null) this.marked.delete(key); // an explicit import keeps these Marks
+            return { marked: true };
+        }
+        if (!await item.SetMarkInOut(startFrame, last)) return { marked: false };
+        this.marked.delete(key);
+        // Resolve can only restore complete pairs. A confirmed replacement of a single endpoint stays saved.
+        if (dragId !== null && !partial) {
+            const written = await readMarks(item);
+            if (!matchesRange(written, startFrame, last)) throw new Error('Could not verify the new Media Pool Marks.');
+            this.marked.set(key, { id: dragId, item, projectId: target.projectId, saved, written });
+        }
+        return { marked: true };
+    }
+
+    // Reuse a project clip across selections. Only new files go into the open bin.
+    markClip(id, filePath, part, confirm) {
         return this.inTurn(async () => {
-            const project = await this.project();
-            if (!project) throw new Error('No project is open in Resolve.');
-            const pool = await project.GetMediaPool();
-            const bin = (await pool.GetCurrentFolder()) || (await pool.GetRootFolder());
-            let item = await clipIn(bin, path.normalize(filePath).toLowerCase());
-            if (!item) item = ((await pool.ImportMedia([filePath])) || [])[0];
-            if (!item) throw new Error('Resolve could not import the file.');
-            const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
-            const { startFrame, endFrame } = await sourceFrames(item, part, fps);
-            if (!(await item.SetMarkInOut(startFrame, endFrame - 1))) throw new Error('Resolve could not set the In/Out marks.');
-            if (!this.marked.has(id)) this.marked.set(id, new Set());
-            this.marked.get(id).add(item);
+            const target = await this.checkTarget();
+            const { item } = await this.mediaPoolItem(filePath, null, '', target.project, () => this.checkTarget(target));
+            const result = await this.setPoolMarks(item, target, part, confirm, id);
+            if (result.marked === false) throw new Error('Resolve could not set the In/Out marks.');
+            return result;
         });
     }
 
-    // Takes off the marks markClip set, so the next drag brings the whole file.
-    // shortcut: marks set before a panel restart are not remembered; they are cleared in Resolve.
+    // Restore only our own unchanged drag Marks, never edits made subsequently in Resolve.
     clearMarks(id) {
         return this.inTurn(async () => {
-            for (const item of this.marked.get(id) || []) await item.ClearMarkInOut();
-            this.marked.delete(id);
+            for (const [key, entry] of this.marked) {
+                if (entry.id !== id) continue;
+                const { item, saved, written, projectId } = entry;
+                const target = await this.checkTarget();
+                if (target.projectId !== projectId) continue;
+                if (isDeepStrictEqual(await readMarks(item), written)) {
+                    if (!Object.keys(saved).length) {
+                        await this.checkTarget(target);
+                        if (!await item.ClearMarkInOut()) throw new Error('Could not clear drag Marks.');
+                    } else {
+                        for (const type of Object.keys(written)) {
+                            await this.checkTarget(target);
+                            const r = saved[type];
+                            const ok = r ? await item.SetMarkInOut(r.in, r.out, type) : await item.ClearMarkInOut(type);
+                            if (!ok) throw new Error('Could not restore saved Media Pool Marks.');
+                        }
+                    }
+                }
+                this.marked.delete(key);
+            }
         });
     }
 
@@ -312,7 +383,7 @@ class ResolveBridge {
         const tl = await project.GetCurrentTimeline();
         if (!tl) throw new Error('No timeline is open in Resolve.');
         const files = new Set();
-        const ctx = { compound: false, timelines: new Map(), seen: new Set() };
+        const ctx = { compound: false, timelines: new Map(), seen: new Set(), incomplete: false };
         // Media Pool item id -> timeline, to follow nested timeline clips.
         const count = project.GetTimelineCount ? (await project.GetTimelineCount()) || 0 : 0;
         for (let i = 1; i <= count; i++) {
@@ -320,7 +391,7 @@ class ResolveBridge {
                 const other = await project.GetTimelineByIndex(i);
                 const id = await (await other.GetMediaPoolItem()).GetUniqueId();
                 ctx.timelines.set(id, other);
-            } catch { /* skip a timeline we cannot identify */ }
+            } catch { ctx.incomplete = true; }
         }
         try { ctx.seen.add(await (await tl.GetMediaPoolItem()).GetUniqueId()); } catch { /* current timeline id unknown */ }
         await this.walkTimeline(tl, files, ctx);
@@ -329,22 +400,25 @@ class ResolveBridge {
             try {
                 if (await tl.Export(tmp, this.resolve.EXPORT_OTIO, this.resolve.EXPORT_NONE)) {
                     for (const p of otioFiles(fs.readFileSync(tmp, 'utf8'))) files.add(p);
-                }
-            } catch { /* credits still return what the walk found */ }
+                } else ctx.incomplete = true;
+            } catch { ctx.incomplete = true; }
             finally { try { fs.unlinkSync(tmp); } catch { /* no file written */ } }
-        }
-        return { timeline: await tl.GetName(), files: [...files] };
+        } else if (ctx.compound) ctx.incomplete = true;
+        return { timeline: await tl.GetName(), files: [...files], incomplete: ctx.incomplete };
     }
 
     async walkTimeline(tl, files, ctx) {
         for (const type of ['video', 'audio']) {
-            const count = (await tl.GetTrackCount(type)) || 0;
+            const count = await tl.GetTrackCount(type);
+            if (!Number.isInteger(count) || count < 0) throw new Error(`Could not read the ${type} track count.`);
             for (let i = 1; i <= count; i++) {
-                for (const it of (await tl.GetItemListInTrack(type, i)) || []) {
+                const items = await tl.GetItemListInTrack(type, i);
+                if (!Array.isArray(items)) throw new Error(`Could not read ${type} track ${i}.`);
+                for (const it of items) {
                     try {
                         const n = it.GetFusionCompCount ? (await it.GetFusionCompCount()) || 0 : 0;
                         for (let c = 1; c <= n; c++) for (const p of await compFiles(await it.GetFusionCompByIndex(c))) files.add(p);
-                    } catch { /* no Fusion comp */ }
+                    } catch { ctx.incomplete = true; }
                     // Titles, generators, adjustment clips etc. have no media: Resolve answers
                     // "Item is not a media" with an error, so those are skipped.
                     try {
@@ -359,7 +433,9 @@ class ResolveBridge {
                             ctx.seen.add(id);
                             await this.walkTimeline(nested, files, ctx);
                         }
-                    } catch { /* not a media item */ }
+                    } catch (error) {
+                        if (!/item is not a media/i.test(error.message)) ctx.incomplete = true;
+                    }
                 }
             }
         }
@@ -368,18 +444,14 @@ class ResolveBridge {
     // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so
     // dragging it from there or pressing Insert uses only that part.
     // Calls run one after another (with markClip and addToTimeline): two at once would import twice.
-    importOnly(filePath, kind, { bin, part = null } = {}) {
+    importOnly(filePath, kind, { bin, part = null, status, confirm } = {}) {
         return this.inTurn(async () => {
-            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
-            let marked = false;
-            if (part && kind !== 'image' && part.end > part.start && item.SetMarkInOut) {
-                const project = await this.project();
-                const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
-                const { startFrame, endFrame } = await sourceFrames(item, part, fps);
-                marked = !!(await item.SetMarkInOut(startFrame, endFrame - 1)); // marks name the last frame kept
-            }
-            return { imported, marked };
-        });
+            const target = await this.checkTarget(status);
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, target.project, () => this.checkTarget(target));
+            const result = part && kind !== 'image' && part.end > part.start
+                ? await this.setPoolMarks(item, target, part, confirm) : { marked: false };
+            return { imported, ...result };
+        }).catch(reportDestinationChange);
     }
 
     // Fusion page: a Loader for `filePath` in the open clip's comp, selected. Returns its name, or null when no comp is open.
@@ -407,12 +479,17 @@ class ResolveBridge {
     // stays in the Media Pool).
     // normalize: { mode: 'peak' | 'loudness', target } levels a sound on the timeline (Resolve's Normalize
     // Audio Levels), so the library keeps one file per sound.
-    addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null } = {}) {
+    addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null, noTimeline, confirm } = {}) {
         return this.inTurn(async () => {
             const target = await this.checkTarget(status);
+            if (!target.tl && !['create', 'pool'].includes(noTimeline)) return { needsTimeline: true };
             const { project } = target;
             const check = () => this.checkTarget(target);
             const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
+            if (!target.tl && noTimeline === 'pool') {
+                const result = part && kind !== 'image' ? await this.setPoolMarks(item, target, part, confirm) : {};
+                return { imported, poolOnly: true, destination: await describeTarget(target), markFailed: result.marked === false, ...result };
+            }
             const pool = await project.GetMediaPool();
 
             // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
@@ -482,10 +559,7 @@ class ResolveBridge {
                 await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
             } catch { /* never replay an append after a failed playhead update */ }
             return { imported, track, trackType, audioTrack, normalized, timeline: destination.timeline, destination };
-        }).catch(error => {
-            if (error instanceof DestinationChanged) return { destinationChanged: error.destination };
-            throw error;
-        });
+        }).catch(reportDestinationChange);
     }
 }
 

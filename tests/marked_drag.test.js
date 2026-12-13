@@ -13,7 +13,7 @@ const between = (from, to) => {
 };
 const code = between('let drag = null;', '// With hover previews off (everywhere');
 
-function panel({ part, kind = 'audio', fail } = {}) {
+function panel({ part, kind = 'audio', fail, cancelled } = {}) {
     const on = {}, log = [];
     let finish;
     const ctx = {
@@ -23,7 +23,7 @@ function panel({ part, kind = 'audio', fail } = {}) {
         toast: m => log.push(['toast', m]), playerOpts: () => undefined, doAction: () => {}, setTimeout: () => {},
         api: {
             startDrag: (key, o) => { log.push(['startDrag', o.part, o.media]); return {}; },
-            prepareDrag: (key, p) => { log.push(['mark', p]); return new Promise((ok, no) => { finish = () => (fail ? no(new Error(fail)) : ok()); }); },
+            prepareDrag: (key, p) => { log.push(['mark', p]); return new Promise((ok, no) => { finish = () => (fail ? no(new Error(fail)) : ok({ cancelled })); }); },
         },
     };
     vm.runInNewContext(code + '\nthis.armDrag = armDrag;', ctx);
@@ -60,6 +60,13 @@ test('marked and Resolve cannot take the marks: no full-length drag, says why', 
     await p.done();
     assert.ok(!p.log.some(l => l[0] === 'startDrag'));
     assert.match(p.log[1][1], /No project is open/);
+});
+
+test('declining to replace saved Marks prevents a native drag', async () => {
+    const p = panel({ part, cancelled: true });
+    p.start();
+    await p.done();
+    assert.ok(!p.log.some(l => l[0] === 'startDrag'));
 });
 
 test('unmarked drags at once', () => {

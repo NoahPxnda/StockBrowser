@@ -1160,14 +1160,44 @@ function registerHandlers() {
 
     // A marked In / Out part: by default the WHOLE file is downloaded and only the part is placed
     // (the part rides along as source in / out). With Settings -> "download only the part" (yt-dlp
-    // downloads: YouTube, pasted links) just that section is downloaded and placed whole.
+    // downloads: YouTube, pasted links) download a section only if no compatible full source exists.
     async function ensureForPart(key, opts) {
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
-        if (part && settings.get('partOnlyDownload') && (await fullAsset(key)).ytdlp) {
-            const { part: _drop, ...rest } = opts;
-            return { r: await ensure(key, { ...rest, section: part }), part: null };
+        if (part && settings.get('partOnlyDownload')) {
+            const asset = await fullAsset(key);
+            if (asset.ytdlp) {
+                const variant = ytdlpVariant(asset, opts);
+                const full = library.findExisting(asset, variant) ||
+                    (asset.source === 'youtube' && !library.status([key])[key] && earlierFile(key, variant.opts.mode));
+                if (!full) {
+                    const { part: _drop, ...rest } = opts;
+                    return { r: await ensure(key, { ...rest, section: part }), part: null };
+                }
+            }
         }
         return { r: await ensure(key, opts), part };
+    }
+
+    async function confirmMarks({ startFrame, last, partial, drag }) {
+        const answer = await dialog.showMessageBox(mainWindow, {
+            type: 'question', buttons: ['Replace Marks', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+            title: 'Media Pool Marks', message: 'Replace the saved In / Out Marks on this Media Pool clip?',
+            detail: `The new range is frames ${startFrame}–${last}. ` + (drag && !partial
+                ? 'Clearing the Panel Marks in this session restores the previous range unless it has changed in Resolve.'
+                : 'This replaces the saved Marks in Resolve.') + ' Cancel keeps the current Marks.',
+        });
+        return answer.response === 0;
+    }
+
+    async function confirmDestination(st, next, batch, action = 'Add') {
+        const where = d => d.project ? `“${d.project}” · ${d.timeline ? `“${d.timeline}”` : 'no timeline open'}` : 'no project open';
+        const answer = await dialog.showMessageBox(mainWindow, {
+            type: 'question', buttons: [`${action} here`, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+            title: 'Resolve destination changed',
+            message: `The ${st.projectId !== next.projectId ? 'project' : 'timeline'} changed. ${action} ${batch ? 'this and the remaining clips' : 'this clip'} here?`,
+            detail: `Previous destination · ${where(st)}\nCurrent destination · ${where(next)}\n\nCancel keeps downloaded files.`,
+        });
+        return answer.response === 0;
     }
 
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
@@ -1190,8 +1220,20 @@ function registerHandlers() {
         const sa = soundSettings(settings.get('soundAdvanced'));
         const normalize = mode === 'peak' || mode === 'loudness' ? { mode, target: mode === 'peak' ? sa.peak : sa.lufs } : null;
         const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        let noTimeline = opts?.destination?.poolOnly ? 'pool' : null;
         for (;;) {
-            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize });
+            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize, noTimeline, confirm: confirmMarks });
+            if (placed.needsTimeline) {
+                const answer = await dialog.showMessageBox(mainWindow, {
+                    type: 'question', buttons: ['Create Timeline', 'Media Pool only', 'Cancel'], defaultId: 2, cancelId: 2, noLink: true,
+                    title: 'No Timeline open', message: `No Timeline is open in “${st.project}”.`,
+                    detail: `Choose where to add ${opts?.destination ? 'this and the remaining clips' : 'this clip'}. Cancel keeps downloaded files.`,
+                });
+                if (![0, 1].includes(answer.response)) return { ...file, cancelled: true };
+                noTimeline = answer.response === 0 ? 'create' : 'pool';
+                continue;
+            }
+            if (placed.cancelled) return { ...file, cancelled: true };
             const next = placed.destinationChanged;
             if (!next) {
                 const dest = placed.destination;
@@ -1199,29 +1241,30 @@ function registerHandlers() {
                 markUsedSafely(key, { id: dest.projectId, name: dest.project });
                 return { ...placed, ...file };
             }
-            const where = d => d.project ? `“${d.project}” · ${d.timeline ? `“${d.timeline}”` : 'no timeline open'}` : 'no project open';
-            const answer = await dialog.showMessageBox(mainWindow, {
-                type: 'question', buttons: ['Add here', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
-                title: 'Resolve destination changed',
-                message: `The ${st.projectId !== next.projectId ? 'project' : 'timeline'} changed. Add ${opts?.destination ? 'this and the remaining clips' : 'this clip'} here?`,
-                detail: `Previous destination · ${where(st)}\nCurrent destination · ${where(next)}\n\n${next.timeline ? '' : 'Resolve will create a timeline. '}Cancel keeps downloaded files.`,
-            });
-            if (answer.response !== 0) return { ...file, cancelled: true };
+            if (!await confirmDestination(st, next, opts?.destination)) return { ...file, cancelled: true };
             st = next; // addToTimeline checks these IDs again inside the write queue.
+            noTimeline = null;
             keep = null;
         }
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
+        let st = opts?.destination || await bridge.status();
         const got = await ensureForPart(key, opts);
-        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
         const r = await convertedFor(got.r, opts);
-        r.recordConversion?.(st);
         const part = got.part;
-        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
+        let placed;
+        for (;;) {
+            placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part, status: st, confirm: confirmMarks });
+            if (!placed.destinationChanged) break;
+            if (!await confirmDestination(st, placed.destinationChanged, opts?.destination, 'Import')) return { cancelled: true, quality: r.quality };
+            st = placed.destinationChanged;
+        }
+        if (placed.cancelled) return { cancelled: true, quality: r.quality };
+        r.recordConversion?.(st);
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         const markFailed = !!part && resolveKind(r) !== 'image' && !placed.marked;
-        return { ...placed, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        return { ...placed, destination: st, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -1457,11 +1500,10 @@ function registerHandlers() {
     }));
 
     // Credits for the clips on the current Resolve timeline that came from this panel.
-    ipcMain.handle('stock:timelineCredits', wrap(async () => {
-        // Outside Resolve there is no timeline: the list is the whole library and nothing is marked as used.
-        const { timeline, files } = await bridge.timelineFiles().catch(() => ({ timeline: '', files: [] }));
-        const all = library.creditAssets(files);
-        const used = all.filter(x => x.onTimeline).map(x => x.asset);
+    ipcMain.handle('stock:timelineCredits', wrap(async scope => {
+        const whole = scope === 'library';
+        const { timeline, files, incomplete } = whole ? { timeline: '', files: [] } : await bridge.timelineFiles();
+        const all = library.creditAssets(files).filter(x => whole || x.onTimeline);
         // Earlier yt-dlp downloads on the timeline count too.
         const ids = new Map();
         for (const [id, list] of ytEarlier) for (const f of list) ids.set(path.normalize(f.path).toLowerCase(), id);
@@ -1471,7 +1513,7 @@ function registerHandlers() {
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
             license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a), onTimeline,
         })).sort((x, y) => Number(y.onTimeline) - Number(x.onTimeline) || Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
-        return { timeline, list, otherClips: files.length - used.length - fromYt.length };
+        return { timeline, list, incomplete, otherClips: whole ? 0 : files.length - list.length };
     }));
 
     ipcMain.handle('stock:checkUpdate', wrap(force => updater.check({ force: !!force })));
@@ -1510,8 +1552,7 @@ function registerHandlers() {
     ipcMain.handle('stock:freesoundLogout', wrap(() => settings.update({ freesoundToken: null })));
 
     // Drag and drop must start synchronously from the drag gesture, so the file has to be on disk already.
-    // opts: { part, media } from the card (marked range, Shift = video only, Alt = audio only). Replies { pending } while the
-    // trimmed copy is still being made, so the whole file is never dragged by mistake.
+    // Drag the original with prepared Marks, or an already downloaded matching section.
     ipcMain.on('stock:startDrag', (event, key, opts) => {
         const s = dragSource(key, opts && opts.part, opts && opts.media);
         if (!s) { event.returnValue = { pending: false }; return; }
@@ -1528,13 +1569,15 @@ function registerHandlers() {
         const s = dragSource(key, part, media);
         const section = s && dragSection(s.quality, part);
         // Nothing usable: startDrag says why.
-        if (s && s.usePath && !section) await bridge.markClip(key, s.usePath, part);
+        if (s && s.usePath && !section) return bridge.markClip(key, s.usePath, part, confirmMarks);
     }));
 }
 
 let fallbackIcon = null;
-// What a drag takes: of several downloaded parts, the one that is exactly these marks and tracks.
+// Prefer the full source across Marks. Fall back to the exact section if that's all we have.
 function dragSource(key, part, media) {
+    const source = libraryStatus([key])[key];
+    if (!part || !source || !dragSection(source.quality, part)) return source;
     return libraryStatus([key], null, q => dragPrefers(q, part, media))[key];
 }
 

@@ -481,8 +481,8 @@ window.StockPlayer = function createPlayer(ctx) {
         if (Marks.isSet(mark)) marks.set(item.key, { in: mark.in, out: mark.out, dur: dur || marks.get(item.key)?.dur || item.duration || 0 });
         else marks.delete(item.key);
         paintMarks(item);
-        // A drag puts In/Out on the Media Pool clip; once the marks are gone here, they come off there too.
-        if (!markPart(item)) api.prepareDrag(item.key, null).catch(() => {});
+        // Restore only unchanged drag Marks from this session.
+        if (!markPart(item)) api.prepareDrag(item.key, null).catch(e => toast(`Check the Media Pool Marks. ${e.message}`, 'err'));
     }
 
     // I / O: the mark at time t (the player's or the hovering preview's playhead).

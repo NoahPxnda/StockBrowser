@@ -5199,7 +5199,8 @@
             if (destinationChanged(batch.destination, r.destination)) batch.keep = null;
             batch.destination = r.destination;
         }
-        if (batch && opts?.sequence) batch.keep = keepTracks(batch.keep, r);
+        if (batch && r.poolOnly) batch.destination = { ...r.destination, poolOnly: true };
+        if (batch && opts?.sequence && !r.poolOnly) batch.keep = keepTracks(batch.keep, r);
         item.inProject = true;
         if (r.destination && destinationChanged(state.resolve, r.destination)) pollResolve();
         return r;
@@ -5227,13 +5228,15 @@
                 if (session && session === ui.playerSession) closePlayer();
                 const from = r.reused ? 'from your library' : 'downloaded';
                 const target = r.destination ? ` in “${r.destination.project}” · “${r.timeline}”` : '';
-                if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion}${target} (${from}).`, 'ok');
+                if (r.poolOnly) toast('Added to the Media Pool only.' + markNote(r), r.markFailed ? 'err' : 'ok');
+                else if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion}${target} (${from}).`, 'ok');
                 else {
                     const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
                     toast(`Added to ${where}${target} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
                 }
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
+                if (r.cancelled) { toast('Import cancelled. Saved Marks kept.'); return; }
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
                 toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r) + markNote(r), r.markFailed ? 'err' : 'ok');
             }
@@ -5263,7 +5266,7 @@
     // picked in earlier searches; downloads run a few at a time, placing goes one by one in order.
     const BASKET_PARALLEL = 3;
     const NO_PART = 'only an In point is marked: mark an Out too, or clear the marks';
-    const markNote = r => (r.markFailed ? ' Resolve didn’t take the In / Out marks: the clip there is unmarked.' : '');
+    const markNote = r => (r.markFailed ? ' Resolve didn’t apply the requested In / Out Marks.' : '');
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
     function setBasket(sel) {
@@ -5391,7 +5394,7 @@
         const fail = (item, err) => { if (isCancel(err)) cancelled += 1; else failed.push(`${item.title} (${err.message})`); };
         paintBasket();
         const batch = { keep: null };
-        if (act === 'add') {
+        if (act !== 'download') {
             try { batch.destination = await api.resolveStatus(); }
             catch (err) { basket.run = null; paintBasket(); errorToast(err); return; }
         }
@@ -5432,9 +5435,12 @@
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
                     const o = withPart(item, batch.keep ? { ...base, keep: batch.keep } : base);
-                    const r = act === 'add' ? await addClip(item, o, batch) : await api.importToPool(item.key, o);
-                    if (!r) { run.stop = true; break; }
-                    if (act === 'import') { item.downloaded = r.quality; item.ready = true; item.inProject = true; }
+                    const r = act === 'add' ? await addClip(item, o, batch) : await api.importToPool(item.key, { ...o, destination: batch.destination });
+                    if (!r || r.cancelled) { run.stop = true; break; }
+                    if (act === 'import') {
+                        batch.destination = r.destination || batch.destination;
+                        item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    }
                     placed += 1;
                     if (r.markFailed) failed.push(`${item.title} (imported without its In / Out marks)`);
                 } catch (err) {
@@ -5454,7 +5460,7 @@
         const tail = [failed.length ? `${failed.length} failed` : '', stopped ? 'stopped' : ''].filter(Boolean).join(', ');
         let msg;
         if (act === 'download') msg = `Downloaded ${fresh}${reused ? `, ${reused} already in your library` : ''}`;
-        else if (act === 'import') msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
+        else if (act === 'import' || batch.destination?.poolOnly) msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
         else msg = `Added ${plural(placed, 'clip')}${how === 'stack' ? ' stacked at the playhead' : how === 'sequence' ? ' one after another' : ''}`;
         toast(`${msg}${tail ? ` (${tail})` : ''}.`, failed.length ? '' : 'ok');
         if (failed.length) showNotices([{ message: `Not done: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
@@ -7257,7 +7263,8 @@
             };
             if (!part) { start(); return; }
             const wait = held = { released: false };
-            api.prepareDrag(item.key, part, media).then(() => {
+            api.prepareDrag(item.key, part, media).then(result => {
+                if (result?.cancelled) { toast('Drag cancelled. Saved Marks kept.'); return; }
                 if (wait.released) toast('In and Out are set: drag it again.', 'ok');
                 else start();
             }, err => toast(`Nothing was dragged: the In and Out marks couldn’t be set in Resolve. (${String(err.message).slice(0, 160)})`, 'err'));
@@ -7763,7 +7770,7 @@
         const skipped = items.length - placed - failed.length;
         const summary = `${placed} added, ${failed.length} failed, ${skipped} skipped.`;
         if (skipped || failed.length) toast(summary);
-        else toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another.`, 'ok');
+        else toast(`Added ${placed} clip${placed === 1 ? '' : 's'} ${batch.destination?.poolOnly ? 'to the Media Pool only' : 'one after another'}.`, 'ok');
         if (failed.length) showNotices([{ message: `${summary} Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
     }
 
@@ -7775,21 +7782,27 @@
     const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
 
     // The credit style lives in Settings › Resolve (creditsStyle); Copy all uses it.
-    async function openCredits() {
+    let creditRequest = 0;
+    async function openCredits(whole = false) {
+        const request = ++creditRequest;
         const body = $('#creditsBody');
-        body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Reading the timeline…' }));
+        $('#creditsTitle').textContent = whole ? 'Credits for your whole library' : 'Credits for this timeline';
+        $('#creditsScope').textContent = whole ? 'This Timeline' : 'Whole Library';
+        $('#creditsScope').onclick = () => openCredits(!whole);
+        body.replaceChildren(h('p', { class: 't3 credits-pad', text: whole ? 'Reading the Library…' : 'Reading the timeline…' }));
         creditList = [];
         $('#creditsCopyAll').disabled = true;
-        $('#creditsDlg').showModal();
+        if (!$('#creditsDlg').open) $('#creditsDlg').showModal();
         try {
-            const r = await api.timelineCredits();
-            creditList = r.list;
-            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from DaVinci Stock Browser yet.' })); return; }
-            const onTimeline = r.list.some(c => c.onTimeline);
-            const shown = onTimeline ? r.list.filter(c => c.onTimeline) : r.list;
-            // Nothing of the library on the timeline (or no Resolve): the list is the whole library, and says so.
-            $('#creditsTitle').textContent = onTimeline ? 'Credits for this timeline' : 'Credits for your whole library';
-            const b = Credits.bucketCredits(shown);
+            const r = await api.timelineCredits(whole ? 'library' : 'timeline');
+            if (request !== creditRequest) return;
+            creditList = whole ? r.list : r.list.filter(c => c.onTimeline);
+            const warning = r.incomplete && h('p', { class: 'bad credits-pad', text: 'Resolve could not read every clip. Credits may be incomplete.' });
+            if (!creditList.length) {
+                body.replaceChildren(warning || h('p', { class: 't3 credits-pad', text: whole ? 'Nothing downloaded from DaVinci Stock Browser yet.' : 'No Library clips found on this timeline.' }));
+                return;
+            }
+            const b = Credits.bucketCredits(creditList);
             const row = (c, rights) => h('div', { class: 'row credit-row' },
                 c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),
                 h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
@@ -7798,6 +7811,7 @@
                     onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); } }));
             const names = b.free.map(c => c.title), lead = names.slice(0, 2);
             body.replaceChildren(...[
+                warning,
                 b.needs.length ? h('div', { class: 'disc', text: 'Needs credit' }) : null, ...b.needs.map(c => row(c, false)),
                 b.rights.length ? h('div', { class: 'disc', text: 'Check the rights' }) : null, ...b.rights.map(c => row(c, true)),
                 b.free.length ? h('div', { class: 'disc', text: `No credit needed · ${b.free.length}` }) : null,
@@ -7805,13 +7819,14 @@
             ].filter(Boolean));
             $('#creditsCopyAll').disabled = false;
         } catch (e) {
-            body.replaceChildren(h('p', { class: 'bad credits-pad', text: e.message }));
+            if (request !== creditRequest) return;
+            body.replaceChildren(h('p', { class: 'bad credits-pad', text: `Could not read ${whole ? 'Library' : 'Timeline'} credits. ${e.message}` }));
         }
     }
-    $('#creditsBtn').addEventListener('click', openCredits);
+    $('#creditsBtn').addEventListener('click', () => openCredits());
     $('#creditsCopyAll').addEventListener('click', async () => {
-        const shown = creditList.some(c => c.onTimeline) ? creditList.filter(c => c.onTimeline) : creditList;
-        await api.copyText(Credits.format(shown, creditStyle()));
+        if (!creditList.length) return;
+        await api.copyText(Credits.format(creditList, creditStyle()));
         toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok');
     });
 

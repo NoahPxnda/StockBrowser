@@ -55,11 +55,13 @@ Two special tabs: **Folders** searches your own folders (add them in Settings â†
 
 ### Get it into Resolve
 - **Add to timeline** puts the clip at your playhead on a new track (video, audio, or both), or on the outermost track when that one is entirely empty. "Add all" one after another keeps the clips on the first one's track.
-- **Media Pool only** adds it to the Media Pool without touching the timeline.
-- Or just **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download; drag again once it's ready. A clip with In/Out marks lands marked: the original file goes into the open Media Pool bin with those marks, and no trimmed copy is made. If you let go before Resolve is ready, drag again. Shift / Alt (picture or sound only) work on **Add to timeline**, not on a drag.
+- **Media Pool only** adds it to the Media Pool without touching the timeline. If no timeline is open when you click **Add to timeline**, choose **Create Timeline**, **Media Pool only** or **Cancel**. Cancel keeps downloaded files.
+- Or **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download. Drag again once it's ready. A marked drag reuses the Media Pool clip or imports the original file into the open bin. If you let go before Resolve is ready, drag again. Use **Add to timeline** for Shift / Alt (picture or sound only).
 
 ### Use just part of a clip
-In the player, press **I** to set where the clip starts and **O** for where it ends (or drag the `[ ]` handles). Then "Add to timeline" adds only that part. Press **Alt+X** to clear. The whole file is still downloaded once, so you can grab a different part later.
+In the player, press **I** to set where the clip starts and **O** for where it ends (or drag the `[ ]` handles). **Add to timeline** uses these marks for this placement and leaves saved Media Pool marks alone. Even with part-only downloads enabled, an available full file is reused. Without one, that setting downloads just the selected part for supported links.
+
+Import and drag ask before replacing saved Media Pool marks. **Alt+X** clears the panel marks. In the same session it also restores complete ranges replaced by a drag, unless you've edited them in Resolve. An approved import or replacement of a single In or Out point stays saved.
 
 ### Pick several at once
 Ctrl-click (or Shift-click, or use the tick box) to pick multiple cards, then use the bar at the bottom to act on all of them. Press **Esc** to clear your picks.
@@ -68,7 +70,7 @@ Ctrl-click (or Shift-click, or use the tick box) to pick multiple cards, then us
 Some sounds land in the wrong category. Right-click a sound card (or use "Save as" in the preview) to change it. The file moves to the right folder and DaVinci Stock Browser remembers.
 
 ### Credits
-Click **Credits for this timeline** in the status bar to see every stock clip on your current timeline, with the ones that need credit listed first. Each has a **Copy** button. The credit text is also saved as a small `.txt` file next to each download.
+Click **Credits for this timeline** in the status bar to see matching stock clips, with the ones that need credit listed first. **Copy all** uses the displayed list. If the timeline is empty or can't be read, choose **Whole Library** to see all downloads. The credit text is also saved as a small `.txt` file next to each download.
 
 ### YouTube
 With a YouTube key and yt-dlp, you can download video with sound, video only, or audio only, and optionally just a section. Files are converted to formats Resolve opens (H.264/AAC). On the YouTube tab, or by pasting a playlist link, **Download all** saves a whole playlist into its own folder. Tracks you already have are skipped. No account is needed to use the app. For links that need you signed in, you can turn on Site cookies in Settings > Downloads (Firefox, or an imported cookies.txt); YouTube may block accounts used this way. If YouTube asks for a "not a bot" check, the app pauses YouTube lookups and downloads for a while.

@@ -69,6 +69,30 @@ function framesToTimecode(frames, fps, drop = false) {
     return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}${drop ? ';' : ':'}${pad(f)}`;
 }
 
+// Names can repeat or change. Older hosts may expose the ID only through the Timeline's pool item.
+async function timelineId(tl) {
+    if (!tl) return null;
+    try {
+        const id = await tl.GetUniqueId?.();
+        if (id) return id;
+    } catch { /* try the Media Pool item */ }
+    try {
+        const item = await tl.GetMediaPoolItem?.();
+        return await item?.GetUniqueId?.() || undefined;
+    } catch { return undefined; } // allow status reads, block writes
+}
+
+async function describeTarget({ project, tl, projectId, timelineId }) {
+    return { connected: true, project: await project.GetName(), projectId, timeline: tl ? await tl.GetName() : null, timelineId };
+}
+
+class DestinationChanged extends Error {
+    constructor(destination) {
+        super('The Resolve destination changed.');
+        this.destination = destination;
+    }
+}
+
 class ResolveBridge {
     // `wi` is the WorkflowIntegration module (or a fake in tests).
     constructor(wi, pluginId) {
@@ -108,11 +132,26 @@ class ResolveBridge {
         return pm ? await pm.GetCurrentProject() : null;
     }
 
-    async status() {
+    async currentTarget() {
         const project = await this.project().catch(() => null);
-        if (!project) return { connected: !!this.resolve, project: null, timeline: null };
+        if (!project) return null;
         const tl = await project.GetCurrentTimeline();
-        return { connected: true, project: await project.GetName(), projectId: await project.GetUniqueId(), timeline: tl ? await tl.GetName() : null };
+        return { project, tl, projectId: await project.GetUniqueId(), timelineId: await timelineId(tl) };
+    }
+
+    async status() {
+        const target = await this.currentTarget();
+        return target ? describeTarget(target) : { connected: !!this.resolve, project: null, timeline: null };
+    }
+
+    async checkTarget(expected) {
+        const target = await this.currentTarget();
+        if (!target) throw new Error('No project is open in Resolve.');
+        if (!target.projectId || target.timelineId === undefined) throw new Error('Cannot verify the Resolve destination. Check the open project and timeline, then try again.');
+        if (expected && (expected.projectId !== target.projectId || expected.timelineId !== target.timelineId)) {
+            throw new DestinationChanged(await describeTarget(target));
+        }
+        return target;
     }
 
     // Map of every file in the current project's Media Pool. Walking a big project (thousands of
@@ -149,19 +188,23 @@ class ResolveBridge {
 
     // The cached map right away (null while the first walk runs); a stale one triggers a refresh.
     // onFresh() is called when a new walk finishes, so badges can be updated then.
-    async poolMap({ onFresh, project: known } = {}) {
+    async poolMap({ onFresh, project: known, wait = false } = {}) {
         const project = known || (await this.project());
         if (!project) return null;
         const projectId = await project.GetUniqueId();
+        // An Add must never reuse the previous project's clip while its background walk finishes.
+        if (wait && this.walking && this.walkingProjectId !== projectId) await this.walking;
         const c = this.pathCache && this.pathCache.projectId === projectId ? this.pathCache : null;
         const stale = !c || Date.now() - c.at > POOL_REFRESH_MS;
         if (stale && !this.walking) {
+            this.walkingProjectId = projectId;
             this.walking = this.walkPool(project)
                 .then(map => { this.pathCache = { projectId, at: Date.now(), map }; if (onFresh) onFresh(); return map; })
                 .catch(() => null)
                 .finally(() => { this.walking = null; });
         }
-        return c ? c.map : null;
+        if (c) return c.map;
+        return wait && this.walkingProjectId === projectId ? this.walking : null;
     }
 
     // Which of these files are already in this project, from the cached map (never waits).
@@ -172,27 +215,30 @@ class ResolveBridge {
     }
 
     // The bin a path names ("Stock Library/Videos"), made where missing. '' = the bin open right now.
-    async binAt(pool, binPath) {
+    async binAt(pool, binPath, check) {
         const parts = String(binPath || '').split(/[\\/]+/).map(x => x.trim()).filter(Boolean);
         if (!parts.length) return (await pool.GetCurrentFolder()) || pool.GetRootFolder();
         let folder = await pool.GetRootFolder();
-        for (const name of parts) folder = (await childFolder(folder, name)) || (await pool.AddSubFolder(folder, name)) || folder;
+        for (const name of parts) {
+            const child = await childFolder(folder, name);
+            if (!child) await check?.();
+            folder = child || (await pool.AddSubFolder(folder, name)) || folder;
+        }
         return folder;
     }
 
     // The Media Pool clip for this file: the existing one if the project has it (wherever it is),
     // otherwise a new import into `binPath`.
-    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null) {
+    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null, check = null) {
         const project = known || (await this.project());
         if (!project) throw new Error('No project is open in Resolve.');
         const key = path.normalize(filePath).toLowerCase();
-        let map = await this.poolMap({ project });
-        if (!map && this.walking) map = await this.walking; // first use in this project: wait once
+        const map = await this.poolMap({ project, wait: true });
         const existing = map && map.get(key);
         if (existing) return { item: existing, imported: false };
 
         const pool = await project.GetMediaPool();
-        const bin = await this.binAt(pool, binPath);
+        const bin = await this.binAt(pool, binPath, check);
         // The map can be a minute old: check the target bin right now before importing a second copy.
         const there = await clipIn(bin, key);
         if (there) {
@@ -200,10 +246,18 @@ class ResolveBridge {
             return { item: there, imported: false };
         }
         const before = await pool.GetCurrentFolder();
+        await check?.();
         await pool.SetCurrentFolder(bin);
         let items;
-        try { items = await pool.ImportMedia([filePath]); }
-        finally { if (before) await pool.SetCurrentFolder(before); }
+        try {
+            await check?.();
+            items = await pool.ImportMedia([filePath]);
+        } finally {
+            if (before) {
+                await check?.();
+                await pool.SetCurrentFolder(before);
+            }
+        }
         const item = items && items[0];
         if (!item) throw new Error('Resolve could not import the file.');
         if (map) map.set(key, item);
@@ -328,14 +382,15 @@ class ResolveBridge {
     }
 
     // Fusion page: a Loader for `filePath` in the open clip's comp, selected. Returns its name, or null when no comp is open.
-    async addFusionNode(project, filePath) {
-        const tl = await project.GetCurrentTimeline();
+    async addFusionNode(tl, filePath, check) {
         const item = tl && tl.GetCurrentVideoItem ? await tl.GetCurrentVideoItem() : null;
         const comp = item && item.GetFusionCompByIndex && (await item.GetFusionCompByIndex(1));
         if (!comp || !comp.AddTool) return null;
+        await check();
         await comp.StartUndo('Add stock clip');
         let tool;
         try {
+            await check();
             tool = await comp.AddTool('Loader', -32768, -32768); // -32768: the next free spot
             if (!tool) throw new Error('Fusion refused to add the node.');
             await tool.SetInput('Clip', filePath);
@@ -353,23 +408,34 @@ class ResolveBridge {
     // Audio Levels), so the library keeps one file per sound.
     addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null } = {}) {
         return this.inTurn(async () => {
-            const project = await this.project();
-            if (!project) throw new Error('No project is open in Resolve.');
-            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
+            const target = await this.checkTarget(status);
+            const { project } = target;
+            const check = () => this.checkTarget(target);
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
             const pool = await project.GetMediaPool();
 
             // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
             const soundKind = kind === 'audio' || (kind === 'video' && media === 'audio');
             if (!soundKind && this.resolve && this.resolve.GetCurrentPage && (await this.resolve.GetCurrentPage()) === 'fusion') {
-                const node = await this.addFusionNode(project, filePath);
-                if (node) return { imported, fusion: node, timeline: status && status.timeline ? status.timeline : null };
+                const destination = await describeTarget(target);
+                const node = await this.addFusionNode(target.tl, filePath, check);
+                if (node) return { imported, fusion: node, timeline: destination.timeline, destination };
             }
 
-            let tl = await project.GetCurrentTimeline();
+            let tl = target.tl;
             if (!tl) {
+                await check();
                 tl = await pool.CreateEmptyTimeline('Timeline 1');
                 if (!tl) throw new Error('No timeline is open and Resolve could not create one.');
-                await project.SetCurrentTimeline(tl);
+                const id = await timelineId(tl);
+                if (!id) throw new Error('Cannot verify the new Resolve timeline.');
+                const current = await this.checkTarget(null);
+                if (current.projectId !== target.projectId || (current.tl && current.timelineId !== id)) {
+                    throw new DestinationChanged(await describeTarget(current));
+                }
+                if (!current.tl) await project.SetCurrentTimeline(tl);
+                target.tl = tl;
+                target.timelineId = id;
             }
             const fps = await frameRate(tl, project);
             const timecode = await tl.GetCurrentTimecode();
@@ -385,38 +451,46 @@ class ResolveBridge {
             // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
             const both = kind === 'video' && media === 'av';
             const track = both
-                ? await pairTrack(tl, playhead, playhead + length, keep)
-                : await clipTrack(tl, trackType, playhead, playhead + length, keep);
+                ? await pairTrack(tl, playhead, playhead + length, keep, check)
+                : await clipTrack(tl, trackType, playhead, playhead + length, keep, check);
 
             const base = { mediaPoolItem: item, recordFrame: playhead };
             if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
             // Resolve returns [null] instead of an error when it can't place the clip.
             const info = { ...base, trackIndex: track };
             if (!both) info.mediaType = soundOnly ? 2 : 1;
+            const destination = await describeTarget(target);
+            await check();
             const placed = await pool.AppendToTimeline([info]);
             const newItem = (placed && placed[0]) || null;
             if (!newItem) {
                 throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
             }
-            // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
+            // Placement is committed. A closed project can invalidate even reads from the new item.
             let audioTrack = null;
-            if (both && newItem.GetLinkedItems) {
-                const linked = (await newItem.GetLinkedItems()) || [];
-                if (linked.length) audioTrack = track;
-            }
-            const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize) : undefined;
-            const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
+            // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
+            try {
+                if (both && (await newItem.GetLinkedItems?.())?.length) audioTrack = track;
+            } catch { /* linked sound unknown */ }
+            const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize, check) : undefined;
             // AppendToTimeline moves the playhead on its own: put it back when it should stay.
-            const drop = /;/.test(timecode || '');
-            await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
-            return { imported, track, trackType, audioTrack, normalized, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
+            try {
+                const end = movePlayhead && newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
+                const drop = /;/.test(timecode || '');
+                await check();
+                await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
+            } catch { /* never replay an append after a failed playhead update */ }
+            return { imported, track, trackType, audioTrack, normalized, timeline: destination.timeline, destination };
+        }).catch(error => {
+            if (error instanceof DestinationChanged) return { destinationChanged: error.destination };
+            throw error;
         });
     }
 }
 
 // Resolve's Normalize Audio Levels on one timeline item. False when this Resolve can't (before 21) or refuses:
 // the clip stays placed at its own level.
-async function normalizeLevel(resolve, tl, item, { mode, target }) {
+async function normalizeLevel(resolve, tl, item, { mode, target }, check) {
     try {
         if (!tl.NormalizeAudioLevel || !tl.GetNormalizeAudioModes) return false;
         const modes = (await tl.GetNormalizeAudioModes()) || [];
@@ -425,6 +499,7 @@ async function normalizeLevel(resolve, tl, item, { mode, target }) {
         const opts = { normalizationMode: name, targetLoudness: target };
         const independent = resolve && await resolve.NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT;
         if (independent != null) opts.setLevelMode = independent;
+        await check();
         return !!(await tl.NormalizeAudioLevel([item], opts));
     } catch { return false; }
 }
@@ -502,23 +577,23 @@ async function trackFree(tl, trackType, i, start, end) {
 // track when it holds no clips at all (and isn't locked), otherwise a new one added above it.
 // keep: { video, audio } tracks a sequence ("Add all" one after another) already uses; its next clip
 // stays on them when they are free there.
-async function clipTrack(tl, trackType, start, end, keep) {
+async function clipTrack(tl, trackType, start, end, keep, check) {
     const count = (await tl.GetTrackCount(trackType)) || 0;
     const want = keep && keep[trackType];
     if (want && want <= count && (await trackFree(tl, trackType, want, start, end))) return want;
-    return (await outerEmpty(tl, trackType, count)) ? count : addTracks(tl, trackType, count, count + 1);
+    return (await outerEmpty(tl, trackType, count)) ? count : addTracks(tl, trackType, count, count + 1, check);
 }
 
 // Picture and sound of one linked append land on the same index N (V_N and A_N): the lowest N that is a
 // new or entirely empty outermost track for both; missing tracks up to N are added.
-async function pairTrack(tl, start, end, keep) {
+async function pairTrack(tl, start, end, keep, check) {
     const counts = { video: (await tl.GetTrackCount('video')) || 0, audio: (await tl.GetTrackCount('audio')) || 0 };
     const want = keep && keep.video && keep.video === keep.audio ? keep.video : 0;
     if (want && want <= counts.video && want <= counts.audio
         && (await trackFree(tl, 'video', want, start, end)) && (await trackFree(tl, 'audio', want, start, end))) return want;
     let pick = 0;
     for (const type of ['video', 'audio']) pick = Math.max(pick, (await outerEmpty(tl, type, counts[type])) ? counts[type] : counts[type] + 1);
-    for (const type of ['video', 'audio']) await addTracks(tl, type, counts[type], pick);
+    for (const type of ['video', 'audio']) await addTracks(tl, type, counts[type], pick, check);
     return pick;
 }
 
@@ -526,8 +601,11 @@ async function outerEmpty(tl, trackType, count) {
     return count > 0 && !((await tl.GetItemListInTrack(trackType, count)) || []).length && !(await tl.GetIsTrackLocked(trackType, count));
 }
 
-async function addTracks(tl, trackType, count, upTo) {
-    for (; count < upTo; count++) if (!(await addTrack(tl, trackType))) throw new Error(`Resolve could not add a ${trackType} track.`);
+async function addTracks(tl, trackType, count, upTo, check) {
+    for (; count < upTo; count++) {
+        await check();
+        if (!(await addTrack(tl, trackType))) throw new Error(`Resolve could not add a ${trackType} track.`);
+    }
     return upTo;
 }
 

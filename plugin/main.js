@@ -1080,18 +1080,19 @@ function registerHandlers() {
 
     // "Convert to…": a copy in <library>/Converted goes to Resolve; the file itself stays as it is.
     // Only for what goes into a project (not plain downloads). A picture-only or sound-only pick converts as that kind.
-    async function convertedFor(r, opts, known) {
+    async function convertedFor(r, opts) {
         const kind = resolveKind(r);
         if (r.asset.gif) return r; // stickers keep their transparency
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
         const options = opts && opts.convertOptions;
         const c = await cancellable(`${r.asset.key}|convert`, signal => converter.convert(r.path, id, options, signal));
-        if (c.path !== r.path) {
-            const st = known || await bridge.status().catch(() => ({}));
+        // A transfer can outlive its destination. Attribute the copy only once the project is known.
+        const recordConversion = st => {
+            if (c.path === r.path) return;
             try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options), beside: c.beside }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
-        }
-        return { ...r, path: c.path, convertNote: c.fellBack ? `The original's folder can't be written to, so the converted copy went to ${path.join(settings.get('libraryDir'), 'Converted')}.` : undefined };
+        };
+        return { ...r, recordConversion, path: c.path, convertNote: c.fellBack ? `The original's folder can't be written to, so the converted copy went to ${path.join(settings.get('libraryDir'), 'Converted')}.` : undefined };
     }
 
     // Resolve's status plus how many converted files of the open project are missing (offered as "Restore").
@@ -1142,12 +1143,13 @@ function registerHandlers() {
     }
 
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
+        // A batch already captured its target before downloading its first files.
+        let st = opts?.destination || await bridge.status();
         const got = await ensureForPart(key, opts);
-        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
-        const r = await convertedFor(got.r, opts, st);
+        const r = await convertedFor(got.r, opts);
         const part = got.part;
         // Each clip gets a track of its own; a sequence keeps its clips on the tracks its first one got.
-        const keep = opts && opts.sequence && opts.keep && typeof opts.keep === 'object'
+        let keep = opts && opts.sequence && opts.keep && typeof opts.keep === 'object'
             ? Object.fromEntries(['video', 'audio'].filter(t => Number.isInteger(opts.keep[t]) && opts.keep[t] > 0).map(t => [t, opts.keep[t]])) : null;
         // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
         const media = ['av', 'video', 'audio'].includes(opts && opts.mode) ? opts.mode : 'av';
@@ -1159,15 +1161,34 @@ function registerHandlers() {
         const mode = settings.get('normalizeSounds');
         const sa = soundSettings(settings.get('soundAdvanced'));
         const normalize = mode === 'peak' || mode === 'loudness' ? { mode, target: mode === 'peak' ? sa.peak : sa.lufs } : null;
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize });
-        markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
-        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        for (;;) {
+            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize });
+            const next = placed.destinationChanged;
+            if (!next) {
+                const dest = placed.destination;
+                r.recordConversion?.(dest);
+                markUsedSafely(key, { id: dest.projectId, name: dest.project });
+                return { ...placed, ...file };
+            }
+            const where = d => d.project ? `“${d.project}” · ${d.timeline ? `“${d.timeline}”` : 'no timeline open'}` : 'no project open';
+            const answer = await dialog.showMessageBox(mainWindow, {
+                type: 'question', buttons: ['Add here', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+                title: 'Resolve destination changed',
+                message: `The ${st.projectId !== next.projectId ? 'project' : 'timeline'} changed. Add ${opts?.destination ? 'this and the remaining clips' : 'this clip'} here?`,
+                detail: `Previous destination · ${where(st)}\nCurrent destination · ${where(next)}\n\n${next.timeline ? '' : 'Resolve will create a timeline. '}Cancel keeps downloaded files.`,
+            });
+            if (answer.response !== 0) return { ...file, cancelled: true };
+            st = next; // addToTimeline checks these IDs again inside the write queue.
+            keep = null;
+        }
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
         const got = await ensureForPart(key, opts);
         const st = await bridge.status().catch(() => ({})); // one status per add, shared below
-        const r = await convertedFor(got.r, opts, st);
+        const r = await convertedFor(got.r, opts);
+        r.recordConversion?.(st);
         const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);

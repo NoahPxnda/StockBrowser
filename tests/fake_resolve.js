@@ -16,6 +16,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     const tl = {
         tracks, playhead, calls: 0,
         GetName: async () => 'Timeline 1',
+        GetUniqueId: async () => 't1',
         GetSettings: async () => ({ timelineFrameRate: String(fps) }),
         GetCurrentTimecode: async () => tl.playhead,
         SetCurrentTimecode: async tc => { tl.playhead = tc; return true; },

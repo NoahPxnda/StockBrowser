@@ -5179,6 +5179,29 @@
     }
 
     // ---------- actions ----------
+    function destinationChanged(a, b) {
+        return a.projectId !== b.projectId || a.timelineId !== b.timelineId;
+    }
+
+    async function addClip(item, opts, batch) {
+        const r = await api.addToTimeline(item.key, batch ? { ...opts, destination: batch.destination } : opts);
+        item.downloaded = r.quality;
+        item.ready = true;
+        if (r.cancelled) {
+            toast('Add cancelled. Downloaded files kept.');
+            pollResolve();
+            return null;
+        }
+        if (batch && r.destination) {
+            if (destinationChanged(batch.destination, r.destination)) batch.keep = null;
+            batch.destination = r.destination;
+        }
+        if (batch && opts?.sequence) batch.keep = keepTracks(batch.keep, r);
+        item.inProject = true;
+        if (r.destination && destinationChanged(state.resolve, r.destination)) pollResolve();
+        return r;
+    }
+
     async function doAction(act, key, opts) {
         const item = itemByKey(key);
         if (!item || editMode && (act === 'add' || act === 'import')) return;
@@ -5194,13 +5217,14 @@
                 item.downloaded = r.quality; item.ready = true;
                 toast((r.reused ? `Already in your library (${qualityText(r.quality)}), nothing downloaded.` : `Downloaded ${qualityText(r.quality)}.`) + silentNote(r), 'ok');
             } else if (act === 'add') {
-                const r = await api.addToTimeline(key, opts);
-                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                const r = await addClip(item, opts);
+                if (!r) return;
                 const from = r.reused ? 'from your library' : 'downloaded';
-                if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion} (${from}).`, 'ok');
+                const target = r.destination ? ` in “${r.destination.project}” · “${r.timeline}”` : '';
+                if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion}${target} (${from}).`, 'ok');
                 else {
                     const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
-                    toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
+                    toast(`Added to ${where}${target} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
                 }
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
@@ -5360,6 +5384,11 @@
         let cancelled = 0;
         const fail = (item, err) => { if (isCancel(err)) cancelled += 1; else failed.push(`${item.title} (${err.message})`); };
         paintBasket();
+        const batch = { keep: null };
+        if (act === 'add') {
+            try { batch.destination = await api.resolveStatus(); }
+            catch (err) { basket.run = null; paintBasket(); errorToast(err); return; }
+        }
 
         // 1. Get the files, a few at a time (each card shows its own progress). Your own files are already here.
         const got = new Set(items.filter(ownFile).map(i => i.key));
@@ -5388,7 +5417,6 @@
         if (act !== 'download') {
             run.label = label;
             const opts = how === 'sequence' ? { sequence: true } : how === 'stack' ? { stack: true } : undefined;
-            let keep = null; // a sequence: the tracks its first clip got
             for (const item of items) {
                 if (run.stop) break;
                 if (!got.has(item.key)) { run.done += 1; continue; }
@@ -5397,10 +5425,10 @@
                 if (withPart(item, base) === null) { failed.push(`${item.title} (${NO_PART})`); run.done += 1; continue; }
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
-                    const o = withPart(item, how === 'sequence' && keep ? { ...base, keep } : base);
-                    const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
-                    if (how === 'sequence' && r.trackType) keep = keepTracks(keep, r);
-                    item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    const o = withPart(item, batch.keep ? { ...base, keep: batch.keep } : base);
+                    const r = act === 'add' ? await addClip(item, o, batch) : await api.importToPool(item.key, o);
+                    if (!r) { run.stop = true; break; }
+                    if (act === 'import') { item.downloaded = r.quality; item.ready = true; item.inProject = true; }
                     placed += 1;
                     if (r.markFailed) failed.push(`${item.title} (imported without its In / Out marks)`);
                 } catch (err) {
@@ -7699,15 +7727,15 @@
         toast(`Adding ${items.length} clip${items.length === 1 ? '' : 's'} from “${c.name}”…`);
         let placed = 0;
         const failed = [];
-        let keep = null; // the tracks the first clip got: the rest follow it there
+        const batch = { keep: null };
+        try { batch.destination = await api.resolveStatus(); }
+        catch (err) { addAllRunning = false; paintCollBar(); errorToast(err); return; }
         for (const item of items) {
-            const opts = withPart(item, { sequence: true, ...(keep ? { keep } : {}) });
+            const opts = withPart(item, { sequence: true, ...(batch.keep ? { keep: batch.keep } : {}) });
             if (opts === null) { failed.push(`${item.title} (${NO_PART})`); continue; }
             state.busy.set(item.key, null); repaint(item.key);
             try {
-                const r = await api.addToTimeline(item.key, opts);
-                keep = keepTracks(keep, r);
-                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                if (!await addClip(item, opts, batch)) break;
                 placed += 1;
             } catch (err) {
                 failed.push(`${item.title} (${err.message})`);
@@ -7873,7 +7901,7 @@
             const prev = state.resolve;
             state.resolve = await api.resolveStatus();
             offerRestore();
-            if (prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
+            if (destinationChanged(prev, state.resolve) || prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
                 // Different project: "In project" badges have to be checked again.
                 await applyFlags();
             }

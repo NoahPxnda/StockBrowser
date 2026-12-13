@@ -819,7 +819,7 @@
         },
         healthScan: async () => ({
             missing: [{ key: 'pexels:video:42', title: 'Blue sky clouds', file: 'Videos/pexels/sky.mp4' }],
-            offline: [{ root: 'E:\\Footage', keys: ['a', 'b', 'c'] }],
+            offline: [{ root: 'E:\\Footage', keys: ['a', 'b', 'c'], entries: ['a', 'b', 'c'].map(key => ({ key, title: key, file: key + '.mp4' })) }],
             poolBroken: [{ path: 'D:\\Old\\beach.mp4', name: 'beach.mp4' }],
         }),
         dupScan: async () => {

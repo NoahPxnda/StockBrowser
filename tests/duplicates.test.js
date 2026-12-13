@@ -103,7 +103,11 @@ test('applyGroup refuses in-use, trashes files + sidecar, removes entry, logs; a
     const [g] = findDuplicates(s.env());
     await assert.rejects(applyGroup(base, { group: g, keep: 'a', remove: ['c'] }), /changed/);
     assert.deepStrictEqual(trashed, []);
-    await applyGroup(base, { group: g, keep: 'a', remove: ['b'] });
+    const choice = { group: g, keep: 'a', remove: ['b'] };
+    await assert.rejects(applyGroup({ ...base, poolPaths: null }, choice), /Media Pool/);
+    await assert.rejects(applyGroup({ ...base, poolPaths: [s.lib.abs('b.mp4')] }, choice), /changed/);
+    assert.deepStrictEqual(trashed, []);
+    await applyGroup(base, choice);
     assert.deepStrictEqual(trashed.sort(), ['b.mp4', 'b.txt']);
     const idx = s.lib.readIndex();
     assert.ok(!idx.items.b && idx.items.a);
@@ -116,4 +120,31 @@ test('applyGroup refuses in-use, trashes files + sidecar, removes entry, logs; a
     const [g2] = findDuplicates(s2.env());
     await assert.rejects(applyGroup({ ...base, lib: s2.lib, tags: s2.tags, trashItem: async () => { throw new Error('locked'); } }, { group: g2, keep: 'a', remove: ['b'] }), /locked/);
     assert.ok(s2.lib.readIndex().items.b);
+});
+
+test('316: duplicate IPC scans on failure, rechecks usage before recycling and accepts verified empty', async () => {
+    const { lib, tags, env } = setup({ a: { content: 'AAAA' }, b: { content: 'AAAA' } });
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const handlers = {}, trashed = [];
+    let pool = null;
+    require('node:vm').runInNewContext(main.slice(main.indexOf('const dupCtx ='), main.indexOf("ipcMain.handle('stock:downloadPlaylist'")), {
+        ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, wrap: fn => fn,
+        library: lib, tags, fs, dup: require('../plugin/core/duplicates'), dupHash: env().hashOf, dupFp: new Map(),
+        organization: { current: () => ({ state: { placements: [] } }) },
+        bridge: { poolFiles: async () => { if (!pool) throw Error('offline'); return pool; } },
+        dupPrepare() {}, dupPrepareHashes() {}, shell: { trashItem: f => trashed.push(f) }, devlog: { info() {} },
+    });
+    const scan = handlers['stock:dupScan'], apply = handlers['stock:dupApply'];
+    const result = await scan();
+    assert.equal(result.poolChecked, false);
+    const choice = { groupId: result.groups[0].id, keep: 'a', remove: ['b'] };
+    await assert.rejects(apply(choice), /Media Pool/);
+    pool = [];
+    assert.equal((await scan()).poolChecked, true);
+    pool = [{ path: lib.abs('b.mp4') }];
+    await assert.rejects(apply(choice), /changed/);
+    assert.deepEqual(trashed, []);
+    pool = [];
+    await apply(choice);
+    assert.deepEqual(trashed, [lib.abs('b.mp4')]);
 });

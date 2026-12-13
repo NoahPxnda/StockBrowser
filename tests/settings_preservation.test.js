@@ -45,8 +45,10 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
         const dialog = $('#devResetDlg'), resetForm = new Element('form');
         dialog.querySelector = () => resetForm;
         resetForm.reset = () => {
-            $('#devResetKeepKeys').checked = true;
-            $('#devResetKeepLibrary').checked = false;
+            const markup = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+            for (const [, id, attrs] of markup.matchAll(/<input id="(devResetKeep\w+)"([^>]*)>/g)) {
+                $('#' + id).checked = attrs.includes('checked');
+            }
         };
         api.resetToDefaults = async options => settings.resetToDefaults(options);
     }
@@ -121,7 +123,8 @@ test('developer reset dialog cancels without changes and submits the selected ke
     assert.equal(settings.get('hoverKey'), 'q');
     await open.fire('click');
     assert.equal(keys.checked, true);
-    library.checked = true;
+    assert.equal(library.checked, true);
+    assert.equal(r.$('#devResetKeepWebsites').checked, true);
     await dialog.querySelector('form').fire('submit');
     assert.equal(settings.get('pixabayKey'), 'fixture-key');
     assert.deepEqual(settings.get('localFolders'), ['fixture-folder']);
@@ -512,4 +515,64 @@ test('switching "bins for this project only" off keeps the shared bins', async (
     await r.$('#binsProject').fire('change'); await r.settled();
     assert.equal(settings.get('poolBins').video, 'Shared/Videos');
     assert.deepEqual(Object.keys(settings.get('projectBins')), []);
+});
+
+test('316: health previews every entry, allows cancel and requires explicit offline forgetting', async () => {
+    const calls = [];
+    const missing = ['a','b','c','d'].map(key => ({ key, title: key, file: key + '.mp4' }));
+    const r = renderer(new Settings(path.join(tempDir(), 'settings.json')), { toolApi: {
+        healthScan: async () => ({ missing, offline: [{ root: 'gone', keys: ['x'], entries: [{ key: 'x', title: 'X', file: 'offline.mp4' }] }], poolBroken: [] }),
+        healthFix: async opts => { calls.push(opts); return { canceled: true }; },
+    } });
+    const body = r.$('#healthBody');
+    const all = el => [el, ...(el.children || []).flatMap(all)];
+    const click = label => all(body).find(el => el.tagName === 'BUTTON' && el.children.includes(label)).fire('click');
+    await r.$('#healthOpen').fire('click');
+    await click('Remove from library');
+    assert.equal(calls.length, 0);
+    for (const m of missing) assert.ok(all(body).some(v => typeof v === 'string' && v.includes(m.file)));
+    await click('Cancel');
+    await click('Forget offline entries');
+    assert.equal(calls.length, 0);
+    assert.ok(all(body).some(v => typeof v === 'string' && v.includes('offline.mp4')));
+    await click('Confirm forget');
+    assert.deepEqual(Array.from(calls[0].keys), ['x']);
+    await r.$('#healthOpen').fire('click');
+    await click('Remove from library');
+    await click('Confirm removal');
+    assert.deepEqual(Array.from(calls[1].keys), ['a','b','c','d']);
+});
+
+test('316: duplicate results stay visible but removal requires checked Pool usage', async () => {
+    for (const poolChecked of [false, true]) {
+        const copies = ['a','b'].map(key => ({ key, title: key, used: [] }));
+        const r = renderer(new Settings(path.join(tempDir(), 'settings.json')), { toolApi: {
+            dupScan: async () => ({ poolChecked, groups: [{ copies, suggest: { keep: 'a', remove: ['b'] } }] }),
+        } });
+        await r.$('#dupOpen').fire('click');
+        const [message, group] = r.$('#dupBody').children;
+        assert.match(message.children[0], /current project/i);
+        assert.equal(group.children.at(-1).children[0].disabled, !poolChecked);
+    }
+});
+
+test('316: reset clears preferences but only clears Websites on explicit opt-out', async () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    for (const keepWebsites of [undefined, true, false]) {
+        const saved = JSON.stringify({ categories: ['Studio'], links: [{ url: 'https://example.org' }] });
+        const localStorage = { 'websites-list-v1': saved, preference: 'old' };
+        Object.defineProperty(localStorage, 'removeItem', { value: key => { delete localStorage[key]; } });
+        const sender = { mainFrame: {}, session: { clearStorageData: () => Object.keys(localStorage).forEach(key => delete localStorage[key]) },
+            executeJavaScript: code => vm.runInNewContext(code, { localStorage }) };
+        let reset, restarted = false;
+        vm.runInNewContext(main.slice(main.indexOf('let resetting = false'), main.indexOf("ipcMain.handle('stock:saveSettings'")), {
+            mainWindow: { webContents: sender }, restarting: false, cancels: new Map(), settings: { resetToDefaults() {} },
+            restartApp: () => { restarted = true; }, wrap: fn => (_, ...args) => fn(...args),
+            ipcMain: { handle: (_, fn) => { reset = fn; } },
+        });
+        await reset({ sender, senderFrame: sender.mainFrame }, { keepWebsites, keepLibrary: false, keepKeys: true });
+        assert.ok(restarted);
+        assert.equal(localStorage.preference, undefined);
+        assert.equal(localStorage['websites-list-v1'], keepWebsites === false ? undefined : saved);
+    }
 });

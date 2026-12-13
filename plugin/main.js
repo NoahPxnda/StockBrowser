@@ -771,9 +771,22 @@ function registerHandlers() {
         return scanHealth({ items: library.readIndex().items, roots, exists: ref => library.exists(ref), poolPaths });
     }));
     // action: 'relink' (keys + folder), 'remove' (keys), 'redownload' (keys), 'relinkPool' (paths + folder).
-    ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder } = {}) => {
+    ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder, preview, offlineRoot } = {}) => {
         const items = library.readIndex().items;
-        if (action === 'remove') { library.removeEntries(keys); return { done: keys.length }; }
+        if (action === 'remove') {
+            const roots = [...(settings.get('localFolders') || []), ...(settings.get('linkedPaths') || []), library.root];
+            // A file can return during the Library presence cache window. Check only the reviewed paths, uncached.
+            const selected = Object.fromEntries(keys.map(key => [key, items[key]]).filter(([, entry]) => entry));
+            const live = scanHealth({ items: selected, roots, exists: ref => fs.existsSync(library.abs(ref)) });
+            const entries = offlineRoot ? live.offline.find(o => o.root === offlineRoot)?.entries : live.missing;
+            const files = new Map((entries || []).map(e => [e.key, e.file]));
+            if (!Array.isArray(preview) || !keys.length || keys.some((key, i) =>
+                !files.has(key) || preview[i]?.key !== key || preview[i].file !== files.get(key))) {
+                throw new Error('Library entries changed. Check Library health again.');
+            }
+            library.removeEntries(keys);
+            return { done: keys.length };
+        }
         if (action === 'redownload') {
             let done = 0;
             for (const k of keys) {
@@ -870,16 +883,17 @@ function registerHandlers() {
         const placements = (() => {
             try { return organization.current().state.placements.filter(p => p.groupId.origin === 'manual').map(p => p.assetKey); } catch { return []; }
         })();
-        const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
         await dupPrepare(library.readIndex().items);
         await dupPrepareHashes(library.readIndex().items);
+        // Check after preparation, including on apply. Only a completed traversal can verify an empty Pool.
+        const poolPaths = await bridge.poolFiles().then(clips => clips.map(c => c.path)).catch(() => null);
         return { lib: library, tags, poolPaths, placements, trashItem: f => shell.trashItem(f), sizeOf: f => fs.statSync(f).size, hashOf: dupHash, fingerprint: f => dupFp.get(f)?.fp ?? null };
     };
     ipcMain.handle('stock:dupScan', wrap(async () => {
         const ctx = await dupCtx();
         const items = library.readIndex().items;
         const groups = dup.findDuplicates({ items, libraryDir: library.root, abs: r => library.abs(r), sizeOf: ctx.sizeOf, hashOf: ctx.hashOf, fingerprint: ctx.fingerprint, durationOf: e => e.asset.duration });
-        const use = { items, collections: library.collections(), poolPaths: ctx.poolPaths, placements: ctx.placements };
+        const use = { items, collections: library.collections(), poolPaths: ctx.poolPaths || [], placements: ctx.placements };
         return {
             groups: groups.map(g => {
                 const copies = g.copies.map(c => {
@@ -889,7 +903,7 @@ function registerHandlers() {
                 });
                 return { ...g, copies, suggest: dup.suggest(g, Object.fromEntries(copies.map(c => [c.key, c.used]))) };
             }),
-            poolChecked: ctx.poolPaths.length > 0,
+            poolChecked: ctx.poolPaths !== null,
         };
     }));
     ipcMain.handle('stock:dupApply', wrap(async ({ groupId, keep, remove } = {}) => {
@@ -970,14 +984,21 @@ function registerHandlers() {
     }));
 
     let resetting = false;
-    const resetToDefaults = wrap(async (options, browserSession) => {
+    const resetToDefaults = wrap(async (options, contents) => {
         if (resetting || restarting) throw new Error('DaVinci Stock Browser is already restarting.');
         if (cancels.size) {
             throw new Error('Wait for active downloads to finish before resetting.');
         }
         settings.resetToDefaults(options);
         resetting = true;
-        try { await browserSession.clearStorageData({ storages: ['localstorage'] }); }
+        try {
+            if (options.keepWebsites === false) await contents.session.clearStorageData({ storages: ['localstorage'] });
+            else await contents.executeJavaScript(`
+                for (const key of Object.keys(localStorage)) {
+                    if (key !== 'websites-list-v1') localStorage.removeItem(key);
+                }
+            `);
+        }
         catch (e) { devlog.warn('app', 'could not clear panel storage during reset', { error: e.message }); }
         restartApp();
     });
@@ -985,7 +1006,7 @@ function registerHandlers() {
         if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
             return { ok: false, error: 'Reset can only be started from DaVinci Stock Browser Settings.' };
         }
-        return resetToDefaults(event, options, event.sender.session);
+        return resetToDefaults(event, options, event.sender);
     });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (resetting) throw new Error('DaVinci Stock Browser is restarting.');

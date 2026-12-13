@@ -164,14 +164,15 @@ class ResolveBridge {
     // Every Media Pool clip with its file path, uncached (the health check wants the live state).
     async poolFiles(known) {
         const project = known || await this.project();
-        if (!project) return [];
+        if (!project) throw new Error('No current project.');
         const out = [];
         const walk = async folder => {
-            for (const clip of (await folder.GetClipList()) || []) {
+            for (const clip of await folder.GetClipList()) {
                 const p = await clip.GetClipProperty('File Path');
+                if (typeof p !== 'string') throw new Error('Could not read Media Pool clip path.');
                 if (p) out.push({ clip, path: p });
             }
-            for (const sub of (await folder.GetSubFolderList()) || []) await walk(sub);
+            for (const sub of await folder.GetSubFolderList()) await walk(sub);
         };
         await walk(await (await project.GetMediaPool()).GetRootFolder());
         return out;

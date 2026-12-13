@@ -413,6 +413,7 @@ window.StockSettings = function createSettings(ctx) {
     if (api.resetToDefaults) {
         const open = $('#devResetOpen'), dialog = $('#devResetDlg'), resetForm = dialog.querySelector('form');
         const keys = $('#devResetKeepKeys'), library = $('#devResetKeepLibrary'), error = $('#devResetError');
+        const websites = $('#devResetKeepWebsites');
         const cancel = $('#devResetCancel'), go = $('#devResetGo');
         open.hidden = false;
         open.addEventListener('click', () => {
@@ -425,8 +426,8 @@ window.StockSettings = function createSettings(ctx) {
         resetForm.addEventListener('submit', async event => {
             event.preventDefault();
             if (go.disabled) return;
-            const options = { keepKeys: keys.checked, keepLibrary: library.checked };
-            go.disabled = cancel.disabled = keys.disabled = library.disabled = true;
+            const options = { keepKeys: keys.checked, keepLibrary: library.checked, keepWebsites: websites.checked };
+            go.disabled = cancel.disabled = keys.disabled = library.disabled = websites.disabled = true;
             go.textContent = 'Resetting…';
             error.hidden = true;
             try {
@@ -437,7 +438,7 @@ window.StockSettings = function createSettings(ctx) {
                 error.textContent = e.message;
                 error.hidden = false;
                 go.textContent = 'Reset and restart';
-                go.disabled = cancel.disabled = keys.disabled = library.disabled = false;
+                go.disabled = cancel.disabled = keys.disabled = library.disabled = websites.disabled = false;
                 go.focus();
             }
         });
@@ -1069,15 +1070,27 @@ window.StockSettings = function createSettings(ctx) {
                 healthCheck(); runSearch(true);
             } catch (e) { toast(e.message, 'err'); }
         } }, label);
+        const review = (preview, offlineRoot) => h('button', { class: 'btn', type: 'button', onclick: () => {
+            const keys = preview.map(e => e.key);
+            const confirm = fix(offlineRoot ? 'Confirm forget' : 'Confirm removal', { action: 'remove', keys, preview, offlineRoot });
+            const cancel = h('button', { type: 'button', onclick: () => body.replaceChildren(...rows) }, 'Cancel');
+            body.replaceChildren(
+                h('p', {}, (offlineRoot ? 'Forget offline entries from ' + offlineRoot : 'Remove missing entries from the Library') + '?'),
+                h('p', {}, 'Only the listed Library entries will be removed. Files stay on disk.'),
+                h('ul', { style: 'max-height:40vh;overflow:auto;overflow-wrap:anywhere' },
+                    ...preview.map(e => h('li', {}, e.title + ' — ' + e.file))),
+                h('div', { class: 'set-actions' }, cancel, confirm));
+            cancel.focus();
+        } }, offlineRoot ? 'Forget offline entries' : 'Remove from library');
         const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
         if (r.missing.length) {
             const keys = r.missing.map(m => m.key);
             group(`${n(r.missing.length, 'file is', 'files are')} missing: ${r.missing.slice(0, 3).map(m => m.title).join(', ')}${r.missing.length > 3 ? '…' : ''}`,
-                [fix('Find them in a folder…', { action: 'relink', keys }), fix('Download again', { action: 'redownload', keys }), fix('Remove from library', { action: 'remove', keys })]);
+                [fix('Find them in a folder…', { action: 'relink', keys }), fix('Download again', { action: 'redownload', keys }), review(r.missing)]);
         }
         for (const o of r.offline) {
             group(`${o.root} seems to be offline: ${n(o.keys.length, 'file', 'files')}. Reconnect it, or point to where the files are now.`,
-                [fix('Find them in a folder…', { action: 'relink', keys: o.keys }), fix('Remove from library', { action: 'remove', keys: o.keys })]);
+                [fix('Find them in a folder…', { action: 'relink', keys: o.keys }), review(o.entries, o.root)]);
         }
         if (r.poolBroken.length) {
             group(`${n(r.poolBroken.length, 'Media Pool clip points', 'Media Pool clips point')} to a file that moved: ${r.poolBroken.slice(0, 3).map(p => p.name).join(', ')}${r.poolBroken.length > 3 ? '…' : ''}`,
@@ -1101,7 +1114,7 @@ window.StockSettings = function createSettings(ctx) {
                 const p = picks[g.id];
                 const gone = g.copies.filter(c => p.keep && c.key !== p.keep && !c.used.length);
                 const bytes = gone.reduce((n, c) => n + c.bytes, 0);
-                const doIt = h('button', { class: 'btn', type: 'button', disabled: !gone.length, onclick: () => {
+                const doIt = h('button', { class: 'btn', type: 'button', disabled: !r.poolChecked || !gone.length, onclick: () => {
                     const ok = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
                         try {
                             const out = await api.dupApply({ groupId: g.id, keep: p.keep, remove: gone.map(c => c.key) });
@@ -1121,7 +1134,11 @@ window.StockSettings = function createSettings(ctx) {
                 h('span', {}, `${c.title} · ${c.source} · ${c.quality} · ${size(c.bytes)}${c.used.length ? ` · Used in ${c.used.join(', ')}` : ''}`)));
             return h('div', { class: 'set-row' }, h('p', { class: 'muted small' }, `${g.kind === 'exact' ? 'Identical files' : 'Look the same'}. ${g.suggest.reason}`), ...copies, act);
         });
-        body.replaceChildren(...(rows.length ? [h('p', { class: 'muted small' }, `${rows.length} group${rows.length === 1 ? '' : 's'} found.${r.poolChecked ? '' : ' Resolve is not connected, so Media Pool use was not checked.'}`), ...rows] : [h('p', {}, 'No duplicates found.')]));
+        const usage = r.poolChecked
+            ? 'Only the current project’s Media Pool was checked. Other projects may use these files.'
+            : 'Could not verify Media Pool use in the current project. Recycling is disabled. Connect to Resolve and scan again.';
+        const count = rows.length ? `${rows.length} group${rows.length === 1 ? '' : 's'} found.` : 'No duplicates found.';
+        body.replaceChildren(h('p', { class: 'muted small' }, count + ' ' + usage), ...rows);
     }
     $('#dupOpen').addEventListener('click', dupCheck);
     $('#healthOpen').addEventListener('click', healthCheck);

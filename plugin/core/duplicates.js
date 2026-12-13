@@ -161,6 +161,7 @@ function mergeInto(kept, removed, tagsEntries) {
 // Recycle Bin one entry at a time (trash first: a failure keeps that entry and stops the group).
 // ctx: { lib, tags, trashItem, poolPaths, placements, sizeOf, hashOf, fingerprint, durationOf? }
 async function applyGroup(ctx, { group, keep, remove }) {
+    if (!Array.isArray(ctx.poolPaths)) throw new Error('Could not verify current project Media Pool use. Scan again.');
     const { lib } = ctx;
     const items = lib.readIndex().items;
     const ids = new Set([...String(group.id || '').split('|'), keep, ...remove]);

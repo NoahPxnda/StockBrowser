@@ -1,6 +1,6 @@
-# DaVinci Stock Browser
+# Stock Browser
 
-![DaVinci Stock Browser. Add B-roll in one click.](docs/media/banner.png)
+![Stock Browser. Add B-roll in one click.](docs/media/banner.png)
 
 **A free stock media panel for DaVinci Resolve Studio.** Search several sites in one place and send the part you want straight to the timeline.
 

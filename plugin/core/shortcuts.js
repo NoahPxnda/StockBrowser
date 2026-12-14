@@ -12,7 +12,7 @@
         { id: 'card.bigger', group: 'Interface', label: 'Bigger results', def: 'Ctrl+=' },
         { id: 'card.smaller', group: 'Interface', label: 'Smaller results', def: 'Ctrl+-' },
         { id: 'card.reset', group: 'Interface', label: 'Reset result size', def: 'Ctrl+0' },
-        { id: 'app.restart', group: 'Interface', label: 'Restart DaVinci Stock Browser', def: 'Ctrl+Shift+R' },
+        { id: 'app.restart', group: 'Interface', label: 'Restart Stock Browser', def: 'Ctrl+Shift+R' },
         { id: 'player.play', group: 'Playback', label: 'Play / pause', def: 'Space' },
         { id: 'player.back', group: 'Playback', label: 'Shuttle backward', def: 'J' },
         { id: 'player.pause', group: 'Playback', label: 'Pause (shuttle stop)', def: 'K' },

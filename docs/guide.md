@@ -1,4 +1,4 @@
-# DaVinci Stock Browser guide
+# Stock Browser guide
 
 [Back to the README](../README.md)
 
@@ -16,7 +16,7 @@
 
 More sites (Unsplash, Flickr, Wikimedia Commons, The Met, Smithsonian and others) can be switched on in Settings.
 
-You can also **paste a link** into the search box (a YouTube video or playlist, or a page from one of the sites above) and DaVinci Stock Browser downloads what's behind it.
+You can also **paste a link** into the search box (a YouTube video or playlist, or a page from one of the sites above) and Stock Browser downloads what's behind it.
 
 ## Site API keys
 
@@ -67,7 +67,7 @@ Import and drag ask before replacing saved Media Pool marks. **Alt+X** clears th
 Ctrl-click (or Shift-click, or use the tick box) to pick multiple cards, then use the bar at the bottom to act on all of them. Press **Esc** to clear your picks.
 
 ### Music or sound effect?
-Some sounds land in the wrong category. Right-click a sound card (or use "Save as" in the preview) to change it. The file moves to the right folder and DaVinci Stock Browser remembers.
+Some sounds land in the wrong category. Right-click a sound card (or use "Save as" in the preview) to change it. The file moves to the right folder and Stock Browser remembers.
 
 ### Credits
 Click **Credits for this timeline** in the status bar to see matching stock clips, with the ones that need credit listed first. **Copy all** uses the displayed list. If the timeline is empty or can't be read, choose **Whole Library** to see all downloads. The credit text is also saved as a small `.txt` file next to each download.
@@ -81,7 +81,7 @@ Note: anything from YouTube, GIFs, and pasted links from other sites have unclea
 
 By default, downloads go to `Videos\Stock Library`, with a folder each for Videos, Sound Effects, Music and Images. You can change any of these folders in Settings. You can also choose which Media Pool bin each type goes into (for example `Audio/SFX`; the bin is created if it's missing).
 
-DaVinci Stock Browser remembers every item across all your Resolve projects, so nothing is ever downloaded twice.
+Stock Browser remembers every item across all your Resolve projects, so nothing is ever downloaded twice.
 
 Your media stays in those folders; the app's own data does not. The index of what you downloaded, your tags and the record of converted files are kept in `%APPDATA%\StockBrowser\libraries\<id>` (one folder per library), and thumbnails in `%LOCALAPPDATA%\StockBrowser\cache`. Settings → Folders and bins shows both. Older libraries are moved there once when the app starts; the old files are renamed `.moved-to-appdata`, never deleted.
 

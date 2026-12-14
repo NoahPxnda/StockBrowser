@@ -126,7 +126,7 @@ class Normalizer {
                 : 'WinGet could not install ffmpeg. Check your connection and try again, or set a custom tool path.';
             throw new Error(message, { cause: error });
         }
-        if (!(await this.status()).ok) throw new Error('DaVinci Stock Browser could not find ffmpeg after installation. Reopen the panel or set a custom tool path.');
+        if (!(await this.status()).ok) throw new Error('Stock Browser could not find ffmpeg after installation. Reopen the panel or set a custom tool path.');
     }
 
     // Whether a file has a sound track: true / false, or null when ffmpeg can't tell (not installed).

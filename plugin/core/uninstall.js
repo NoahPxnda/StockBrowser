@@ -12,9 +12,9 @@ function findUninstaller(dir) {
 }
 
 function uninstallMessage({ libraryDir, dataDir }) {
-    return 'DaVinci Stock Browser closes and Windows removes the panel (it may ask for permission).\n\n'
+    return 'Stock Browser closes and Windows removes the panel (it may ask for permission).\n\n'
         + `Kept: your settings, API keys, library index, tags and history (${dataDir}) and your downloads and converted files (${libraryDir}).\n\n`
-        + 'Installing DaVinci Stock Browser again brings everything back.';
+        + 'Installing Stock Browser again brings everything back.';
 }
 
 module.exports = { findUninstaller, uninstallMessage };

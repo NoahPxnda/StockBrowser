@@ -1,4 +1,4 @@
-// DaVinci Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
+// Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
 (() => {
     let api = window.stockAPI;
     // Register before renderer startup so initialization failures retain a safe stack.
@@ -6855,7 +6855,7 @@
             mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
             mi('Copy path', () => api.copyText(dir).then(() => toast('Path copied'), () => toast('Could not copy'))),
             root ? h('div', { class: 'msep' }) : null,
-            root ? mi('Remove from DaVinci Stock Browser', async () => {
+            root ? mi('Remove from Stock Browser', async () => {
                 try {
                     const types = { ...(state.settings.folderTypes || {}) };
                     delete types[root];
@@ -7829,7 +7829,7 @@
             creditList = whole ? r.list : r.list.filter(c => c.onTimeline);
             const warning = r.incomplete && h('p', { class: 'bad credits-pad', text: 'Resolve could not read every clip. Credits may be incomplete.' });
             if (!creditList.length) {
-                body.replaceChildren(warning || h('p', { class: 't3 credits-pad', text: whole ? 'Nothing downloaded from DaVinci Stock Browser yet.' : 'No Library clips found on this timeline.' }));
+                body.replaceChildren(warning || h('p', { class: 't3 credits-pad', text: whole ? 'Nothing downloaded from Stock Browser yet.' : 'No Library clips found on this timeline.' }));
                 return;
             }
             const b = Credits.bucketCredits(creditList);
@@ -7873,7 +7873,7 @@
 
     function paintUpdateNotice(info) {
         if (!info) { notices.set('update', null); return; }
-        notices.set('update', { title: 'Update ready', text: `DaVinci Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
+        notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
             action: { label: 'Update', dismiss: false, run: async () => {
                 try {
                     const r = await api.installUpdate();

@@ -1,7 +1,7 @@
 {
     "name": "stock-browser",
     "version": "1.2.0",
-    "description": "DaVinci Stock Browser, a free stock media panel for DaVinci Resolve Studio",
+    "description": "Stock Browser, a free stock media panel for DaVinci Resolve Studio",
     "main": "main.js",
     "private": true
 }

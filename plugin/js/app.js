@@ -6692,6 +6692,13 @@
         runSearch(true);
     }
     const fmtDay = ms => ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    function fmtDiskSize(bytes) {
+        if (!Number.isFinite(bytes)) return '–';
+        for (const [unit, scale] of [['TB', 1e12], ['GB', 1e9], ['MB', 1e6], ['KB', 1e3]]) {
+            if (bytes >= scale) return `${(bytes / scale).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
+        }
+        return `${bytes} B`;
+    }
     // Subfolders / files in the chosen order (name, files below, date), either way.
     function sortedSubs(subs) {
         const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => (a.files ?? -1) - (b.files ?? -1), mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
@@ -6712,7 +6719,7 @@
     function fileRowHtml(f) {
         const thumb = f.localThumb ? fileUrl(f.localThumb) : f.thumb;
         const picture = thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : f.kind !== 'audio' ? '<img class="pending" alt="">' : '';
-        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}</span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}</span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${fmtDiskSize(f.bytes)}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
     }
     // The loaded files of the open folder: the first page(s) in the chosen order. The listing is whole; the panel shows 120 more per page.
     const diskShown = () => sortedFiles(disk.view.files).slice(0, StockLoadMore.diskPage(disk.view.files.length, state.page).to);

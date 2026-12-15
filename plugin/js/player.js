@@ -101,7 +101,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const ytVideo = item.kind === 'video' && item.source === 'youtube' && !item.playlist;
         const session = ui.playerSession;
         const direct = !!session?.linkFocus;
-        const embedded = !direct && item.kind !== 'image' && item.embed && !local && !item.playerSrc
+        const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
         shuttleRate = 0;
         const gifFile = /\.gif$/i.test(local) ? local : '';

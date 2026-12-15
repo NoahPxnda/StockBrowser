@@ -245,6 +245,21 @@ test('Add asks once before creating a Timeline and accepts the new destination',
     assert.equal(h.prompts.length, 1);
 });
 
+test('Fusion page without a Timeline offers the Timeline choice and places visuals on the new Timeline', async () => {
+    const { a, first, bridge } = await switchableResolve();
+    (await a.wi.GetResolve()).GetCurrentPage = async () => 'fusion';
+    let active = null;
+    first.GetCurrentTimeline = async () => active;
+    first.SetCurrentTimeline = async tl => { active = tl; return true; };
+    const h = timelineHandler(bridge, { confirm: o => {
+        assert.deepEqual([...o.buttons], ['Create Timeline', 'Media Pool only', 'Cancel']);
+        return 0;
+    } });
+    assert.equal((await h.add('clip')).destination.timelineId, 't1');
+    assert.equal(h.prompts.length, 1);
+    assert.ok(a.log.some(([op]) => op === 'Append'));
+});
+
 test('no Timeline allows cancel before any write, or Media Pool only without creating a Timeline', async () => {
     const { a, first, bridge } = await switchableResolve();
     first.GetCurrentTimeline = async () => null;

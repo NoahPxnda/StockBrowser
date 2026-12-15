@@ -470,7 +470,8 @@ class ResolveBridge {
             const target = await this.checkTarget(status, manager);
             const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
             const poolOnly = !target.tl && noTimeline === 'pool';
-            const visual = !soundOnly && !poolOnly;
+            // Without a Timeline there is no composition to place into: the Timeline choice comes first.
+            const visual = !soundOnly && !poolOnly && !!target.tl;
             const fusion = visual ? await fusionTarget(this.resolve, target.tl) : {};
             const verify = key => {
                 if (key !== fusion.key) throw new Error('The Fusion destination changed. Check the active page and composition, then try Add again.');

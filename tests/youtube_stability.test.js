@@ -185,3 +185,10 @@ test('player: a site video preview that cannot be seeked over https switches to 
     assert.match(src, /api\.previewFile\(item\.key, item\.previewLarge \? 'previewLarge' : 'preview'\)/);
     assert.match(src, /v\.currentTime = t;/);
 });
+
+test('player: a pasted YouTube link falls back to YouTube\'s player like a card', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../plugin/js/player.js'), 'latin1');
+    const embedded = /const embedded = ([^;]+);/.exec(src)[1];
+    assert.doesNotMatch(embedded, /direct/);
+    assert.match(embedded, /ytVideo \? item\.noVideoStream/);
+});

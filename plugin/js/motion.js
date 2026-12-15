@@ -43,9 +43,9 @@
         const reveal = (c, late) => setTimeout(() => {
             c.classList.remove('m-hide');
             if (waiting.get(c.dataset.key) === c) waiting.delete(c.dataset.key);
-            anim(c, [{ opacity: 0, transform: tf(c, 'translateY(6px)') }, { opacity: 1, transform: tf(c) }], 200);
+            anim(c, [{ opacity: 0, transform: tf(c, 'translateY(6px)') }, { opacity: 1, transform: tf(c) }], 160);
             if (late) shimmer(c);
-        }, at(30));
+        }, at(24));
         const pump = () => { while (p < cards.length && (capped || loaded.has(cards[p]))) { reveal(cards[p], !loaded.has(cards[p])); p++; } };
         cards.forEach(c => whenReady(c, () => { loaded.add(c); pump(); }));
         setTimeout(() => { capped = true; pump(); }, 500);

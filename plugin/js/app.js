@@ -5343,7 +5343,7 @@
         if (bar.hidden) { $('#basketList').hidden = true; return; }
         const run = basket.run;
         const connected = state.resolve.connected;
-        const fetchable = items.filter(i => !ownFile(i)).length;
+        const fetchable = items.filter(i => !ownFile(i) && !i.downloaded).length; // already on this PC: nothing to download
         const btn = (label, ico, attrs) => h('button', { type: 'button', class: 'btn', ...attrs }, ico ? icon(ico) : null, label);
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
@@ -5355,7 +5355,7 @@
                 h('span', { class: 'vsep' }),
                 btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: e => askAddBasket(e.currentTarget.getBoundingClientRect()), oncontextmenu: addBasketMenu }),
                 btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
-                btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                ...(fetchable ? [btn('Download', null, { class: 'btn sm', title: fetchable < n ? 'Files already on this PC are skipped' : 'Download to your library', onclick: () => runBasket('download') })] : []),
                 ...(taggable() && items.some(inLibrary) ? [
                     h('span', { class: 'vsep' }),
                     btn('Remove', null, { class: 'btn sm', title: 'Take out of the Library. The files stay on disk.', onclick: () => askLibraryRemove(false) }),

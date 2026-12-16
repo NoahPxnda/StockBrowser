@@ -911,6 +911,30 @@ function registerHandlers() {
         devlog.info('library', 'duplicates removed', { group: groupId, kept: keep, removed: remove.length, bytes: r.bytes });
         return r;
     }));
+    // Library pick bar: Remove (forget, files stay) or Delete (Recycle Bin, trash: true).
+    ipcMain.handle('stock:libraryRemove', wrap(async ({ keys = [], trash = false } = {}) => {
+        // Your own files are found by key among the scanned files, never by a path the page sends.
+        const own = new Map((await folderSource.libraryFiles(settings)).map(f => [folderSource.fileKey(f), f]));
+        const linked = (settings.get('linkedPaths') || []).map(l => path.resolve(l).toLowerCase());
+        const skip = [], failed = new Map();
+        for (const key of keys) {
+            const f = own.get(key);
+            if (!f) continue;
+            try {
+                if (trash) { if (fs.existsSync(f.path)) await shell.trashItem(f.path); }
+                else if (linked.includes(path.resolve(f.top).toLowerCase())) skip.push(f.path.toLowerCase());
+                else throw new Error('it is in Your folders: delete it, or remove its folder in Settings');
+            } catch (error) { failed.set(key, error.message); }
+        }
+        if (skip.length) settings.update({ linkSkip: [...new Set([...(settings.get('linkSkip') || []), ...skip])] });
+        if (trash || skip.length) folderSource.rescan(trash ? undefined : 'links');
+        const lib = await library.discard(keys.filter(k => !failed.has(k)), { trash, trashItem: f => shell.trashItem(f) });
+        for (const x of lib.failed) failed.set(x.key, x.error);
+        const done = keys.filter(k => !failed.has(k) && (own.has(k) || !library.readIndex().items[k])).length;
+        const r = { removed: done, failed: [...failed].map(([key, error]) => ({ key, error })) };
+        devlog.info('library', trash ? 'items deleted' : 'items removed', { removed: r.removed, failed: r.failed.length });
+        return r;
+    }));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
     ipcMain.handle('stock:openPlaylist', wrap(openPlaylist));
     ipcMain.handle('stock:openPlaylistFolder', wrap(key => {

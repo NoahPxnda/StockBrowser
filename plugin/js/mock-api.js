@@ -832,6 +832,7 @@
             ] };
         },
         dupApply: async ({ remove = [] } = {}) => ({ removed: remove.length, bytes: remove.length * 90e6 }),
+        libraryRemove: async ({ keys = [] } = {}) => { for (const k of keys) all.delete(k); return { removed: keys.length, failed: [] }; },
         healthFix: async ({ keys = [], paths = [] } = {}) => ({ done: keys.length || paths.length }),
         setCategory: async (key, category) => {
             const i = all.get(key);

@@ -5356,9 +5356,36 @@
                 btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: e => askAddBasket(e.currentTarget.getBoundingClientRect()), oncontextmenu: addBasketMenu }),
                 btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
                 btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                ...(taggable() && items.some(inLibrary) ? [
+                    h('span', { class: 'vsep' }),
+                    btn('Remove', null, { class: 'btn sm', title: 'Take out of the Library. The files stay on disk.', onclick: () => askLibraryRemove(false) }),
+                    btn('', 'trash', { class: 'btn sm icon danger-q', title: 'Delete: move the files to the Recycle Bin', 'aria-label': 'Delete to the Recycle Bin', onclick: () => askLibraryRemove(true) }),
+                ] : []),
                 btn('Clear', null, { class: 'btn ghost sm', title: 'Empty the basket (Esc)', onclick: clearBasket }),
             ]));
         if (!$('#basketList').hidden) paintBasketList();
+    }
+
+    // Library pick bar: Remove forgets the picked Items (files stay); Delete moves their files to the Recycle Bin.
+    const inLibrary = item => !!item.downloaded || ownFile(item);
+    function askLibraryRemove(trash) {
+        const keys = basketItems().filter(inLibrary).map(i => i.key), n = keys.length;
+        const what = plural(n, 'item');
+        const f = editDialogs.frame({
+            title: trash ? `Delete ${what}?` : `Remove ${what} from the Library?`, okLabel: trash ? 'Move to Recycle Bin' : 'Remove', light: true,
+            body: h('div', { class: 'dlg-b', text: trash
+                ? `Moves the files of ${what} to the Recycle Bin and takes them out of the Library. Your own files are deleted from their folder too. Restore from the Recycle Bin to undo.`
+                : `Takes ${what} out of the Library. The files stay on disk.` }),
+            onOk: async () => {
+                const r = await api.libraryRemove({ keys, trash });
+                setBasket(Sel.empty());
+                $('#basketList').hidden = true;
+                runSearch(true);
+                const done = `${trash ? 'Moved' : 'Removed'} ${plural(r.removed, 'item')}${trash ? ' to the Recycle Bin' : ' from the Library'}.`;
+                toast(r.failed.length ? `${done} ${plural(r.failed.length, 'item')} could not be ${trash ? 'deleted' : 'removed'}: ${r.failed[0].error}` : done, r.failed.length ? 'err' : 'ok');
+            },
+        });
+        f.show(f.dlg.querySelector('.dlg-f button[type="button"]'));
     }
 
     // Right-click the picks bar to star the picks into a collection (the bar itself keeps to the board's five controls).

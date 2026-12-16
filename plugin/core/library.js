@@ -691,6 +691,27 @@ class Library {
     removeEntries(keys) { this.mutate(idx => { for (const k of keys) delete idx.items[k]; }); }
     removeEntry(key) { this.removeEntries([key]); }
 
+    // Library pick bar: Remove forgets entries (files stay on disk); trash: true (Delete) first moves each
+    // entry's files, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
+    async discard(keys, { trash = false, trashItem } = {}) {
+        let removed = 0;
+        const failed = [];
+        for (const key of keys) {
+            const entry = this.readIndex().items[key];
+            if (!entry) continue;
+            try {
+                if (trash) {
+                    const files = Object.values(entry.files || {}).map(f => this.abs(f.file));
+                    const paths = [...new Set([...files, ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])];
+                    for (const f of paths) if (fs.existsSync(f)) await trashItem(f);
+                }
+                this.removeEntries([key]);
+                removed++;
+            } catch (error) { failed.push({ key, error: error.message }); }
+        }
+        return { removed, failed };
+    }
+
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
     // the removed entries (index only; the caller has already dealt with their files).
     mergeEntries(keepKey, removeKeys, mergedEntry) {

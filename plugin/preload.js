@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     healthFix: opts => call('stock:healthFix', opts),
     dupScan: () => call('stock:dupScan'),
     dupApply: opts => call('stock:dupApply', opts),
+    libraryRemove: opts => call('stock:libraryRemove', opts),
     downloadPlaylist: (key, opts) => call('stock:downloadPlaylist', key, opts),
     openPlaylist: (key, opts) => call('stock:openPlaylist', key, opts),
     cancelDownload: key => call('stock:cancel', key),

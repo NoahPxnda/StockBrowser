@@ -621,7 +621,7 @@ button.link:hover { text-decoration: underline; }
 .basket-bar .vsep { margin: 0 6px; }
 .basket-count {
     display: inline-flex; align-items: center; gap: 0; height: 26px; padding: 0; border: 0; border-radius: var(--r);
-    background: transparent; color: var(--text); cursor: pointer; font-weight: 600; font-size: 13px;
+    background: transparent; color: var(--text); cursor: pointer; font-weight: 600; font-size: 13px; white-space: nowrap;
 }
 .basket-count:hover { color: var(--accent); }
 .basket-count .n { font: inherit; }

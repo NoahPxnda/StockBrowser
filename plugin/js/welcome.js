@@ -53,7 +53,7 @@
             note ? h('p', { class: 'knote', text: note }) : null,
             guideSteps(h, detail?.steps || how?.steps || ['Open the official account page below.', 'Follow the site’s instructions to get your credentials.', 'Paste your credential above and test the connection.']),
             h('div', { class: 'guide-links' },
-                link(portal, `Open ${source.label || site} ↗`),
+                link(portal, `Open ${source.label || site}`),
                 how && how.url !== portal ? link(how.url, 'Setup guide') : null,
                 how ? h('time', { class: 'review-date', datetime: how.reviewed, text: `Reviewed ${new Date(how.reviewed + 'T00:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })}` }) : h('span', { class: 'review-date', text: 'Setup not reviewed' })),
             more ? h('div', { class: 'ktitle', text: more.title }) : null,

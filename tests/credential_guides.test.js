@@ -112,7 +112,7 @@ test('all key rows show setup time, named portal, distinct docs and review date'
         const how = Welcome.keyHowTo(src.name);
         assert.match(nodes.find(n => n.attrs.class === 'setup-time')?.attrs.text || '', /^~[1-9]\d* min$/, src.name);
         const links = nodes.filter(n => n.tag === 'a');
-        assert.equal(links[0].children[0], 'Open ' + src.label + ' ↗');
+        assert.equal(links[0].children[0], 'Open ' + src.label);
         assert.deepEqual(links.map(n => n.attrs.href), [...new Set([src.keyUrl, how.url])]);
         for (const a of links) a.attrs.onclick({ preventDefault() {}, stopPropagation() {} });
         assert.deepEqual(opened, links.map(n => n.attrs.href));

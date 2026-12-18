@@ -41,4 +41,4 @@ async function search({ query, page, perPage }, { key, fetchFn }) {
     return { items, total, hasMore: page * rows < total };
 }
 
-module.exports = { NAME, KINDS, search, asset, label: 'Europeana', keyUrl: 'https://pro.europeana.eu/pages/get-api' };
+module.exports = { NAME, KINDS, search, asset, label: 'Europeana', keyUrl: 'https://www.europeana.eu/account/api-keys' };

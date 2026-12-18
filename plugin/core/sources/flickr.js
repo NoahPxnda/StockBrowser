@@ -86,4 +86,4 @@ async function search({ query, sort, page, perPage, cc0Only, commercialOnly }, {
     return { items, total: Number(photos.total) || 0, hasMore: page < (Number(photos.pages) || 0) };
 }
 
-module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, check, label: 'Flickr', keyUrl: 'https://www.flickr.com/services/apps/create/apply/' };
+module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, check, label: 'Flickr', keyUrl: 'https://www.flickr.com/services/api/keys/apply/' };

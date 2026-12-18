@@ -69,4 +69,4 @@ async function search({ query, kind, orientation, minQuality, page, perPage }, {
     return { items, total: data.total_results || items.length, hasMore: !!data.next_page };
 }
 
-module.exports = { NAME, KINDS, search, videoAsset, photoAsset, label: 'Pexels', keyUrl: 'https://www.pexels.com/api/new/' };
+module.exports = { NAME, KINDS, search, videoAsset, photoAsset, label: 'Pexels', keyUrl: 'https://www.pexels.com/api/' };

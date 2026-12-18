@@ -67,5 +67,20 @@ test('Settings and the welcome page share one key guide built from core/keysteps
     }
     assert.ok(opened.includes('https://freesound.org/home/app_permissions/'));
     // Sites without numbered steps fall back to the reviewed credential guide.
-    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].attrs.text, 'How to get a Client ID');
+    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].attrs.text, 'Set up your Client ID');
+});
+
+test('site guides use readable steps, standalone notes and short actions', () => {
+    for (const src of sourceInfo().filter(s => s.needsKey)) {
+        const guide = Welcome.keyGuide(h, src, () => {});
+        const nodes = walk(guide);
+        assert.ok(guide.children.some(n => n.attrs.class === 'knote'), src.name);
+        assert.ok(nodes.some(n => n.attrs.class === 'howto'), src.name);
+        for (const n of nodes.filter(n => n.tag === 'button')) assert.doesNotMatch(n.attrs.text, /[./]/);
+        assert.doesNotMatch(JSON.stringify(guide), /`|not verified|open the button|How to get a API/i);
+        if (src.name === 'pexels') {
+            assert.match(JSON.stringify(guide), /paused/);
+            assert.doesNotMatch(JSON.stringify(guide), /minutes|Get Started/);
+        }
+    }
 });

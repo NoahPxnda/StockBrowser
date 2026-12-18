@@ -613,13 +613,14 @@
 /* recommended star: far left edge of the row (absolute, in the row padding, so names stay aligned); the Open button and note wrap instead of squeezing */
 #settings.sheet details.credential > .tutorial .kact { flex-wrap: wrap; row-gap: 6px; }
 #settings.sheet details.credential > .tutorial .kact button { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 28px; padding-top: 4px; padding-bottom: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
-#settings.sheet details.credential .knote { flex: 1 1 180px; min-width: 0; }
+#settings.sheet details.credential .knote { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
 #settings.sheet details.credential .key-row button { height: 32px; flex: none; }
 #settings.sheet .settings-heading .set-changed { margin-left: auto; }
 #settings.sheet details.credential .credential-heading { font-weight: 400; }
 #settings.sheet details.credential[open] .credential-heading { font-weight: 600; }
 #settings.sheet details.credential .tutorial ol.howto { padding: 10px 12px; }
-#settings.sheet details.credential .knote { flex: 1 1 120px; }
+#settings.sheet details.credential .tutorial { overflow-wrap: anywhere; }
+#settings.sheet details.credential .guide-links { margin-top: 0; }
 /* Layout flush under the dialog border (the header overlays it); inner positions unchanged */
 #settings.sheet .layout { margin-top: -52px; }
 #settings.sheet .content { padding-top: 60px; }

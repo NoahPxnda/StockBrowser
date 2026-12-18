@@ -8,7 +8,7 @@ const walk = node => [node, ...node.children.filter(x => typeof x === 'object').
 
 test('all runtime credentials have reviewed setup guides', () => {
     const keyed = sourceInfo().filter(s => s.needsKey);
-    assert.equal(keyed.length, 16);
+    assert.equal(keyed.length, 15);
     for (const id of keyed.map(s => s.name)) {
         const guide = Welcome.keyHowTo(id);
         assert.ok(guide, id);
@@ -32,7 +32,6 @@ test('all runtime credentials have reviewed setup guides', () => {
 });
 
 test('guides state issuance, account and OAuth limits without claiming account access', () => {
-    assert.match(Welcome.keyHowTo('pexels').note, /issuance.*paused/i);
     const freesound = Welcome.keyHowTo('freesound');
     assert.match(freesound.steps.join(' '), /Client secret\/Api key/);
     assert.match(freesound.steps.join(' '), /Client ID.*Log in to Freesound/);
@@ -78,10 +77,6 @@ test('site guides use readable steps, standalone notes and short actions', () =>
         assert.ok(nodes.some(n => n.attrs.class === 'howto'), src.name);
         for (const n of nodes.filter(n => n.tag === 'button')) assert.doesNotMatch(n.attrs.text, /[./]/);
         assert.doesNotMatch(JSON.stringify(guide), /`|not verified|open the button|How to get a API/i);
-        if (src.name === 'pexels') {
-            assert.match(JSON.stringify(guide), /paused/);
-            assert.doesNotMatch(JSON.stringify(guide), /minutes|Get Started/);
-        }
     }
 });
 
@@ -90,7 +85,7 @@ test('displayed guides include current account requirements and link to catalog 
         flickr: /Pro subscription/i, shutterstock: /Generate token/, magnific: /administrator/i,
         brave: /Plans/, coverr: /Profile.*API/, europeana: /personal key/i,
         klipy: /API Keys.*platform/, freesound: /November 2026/, unsplash: /Secret Key/,
-        jamendo: /Read only/i, pexels: /paused/,
+        jamendo: /Read only/i,
     };
     for (const src of sourceInfo().filter(s => s.needsKey)) {
         const nodes = walk(Welcome.keyGuide(h, src, () => {}));
@@ -98,4 +93,14 @@ test('displayed guides include current account requirements and link to catalog 
         if (required[src.name]) assert.match(copy, required[src.name], src.name);
         assert.ok(nodes.some(n => (n.attrs.href || n.attrs.title) === src.keyUrl), src.name);
     }
+});
+
+test('retired Pexels cannot search even with saved settings', () => {
+    const { Searcher, sourceInfo } = require('../plugin/core/search');
+    const { DEFAULTS } = require('../plugin/core/settings');
+    const searcher = new Searcher({ get: k => k === 'pexelsKey' ? 'old-key' : DEFAULTS[k] });
+    assert.deepEqual(searcher.sourcesFor('pexels', 'video'), []);
+    assert.ok(!sourceInfo().some(s => s.name === 'pexels'));
+    assert.ok(!Object.hasOwn(DEFAULTS, 'pexelsKey'));
+    assert.equal(Welcome.keyHowTo('pexels'), null);
 });

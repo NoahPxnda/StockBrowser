@@ -3,9 +3,9 @@ const assert = require('node:assert');
 const { buildSetup, readSetup, LOCAL_ONLY } = require('../plugin/core/setupfile');
 const { DEFAULTS } = require('../plugin/core/settings');
 
-const all = () => ({ ...DEFAULTS, pexelsKey: 'P', freesoundToken: { access_token: 'x' }, freesoundClientId: 'c',
+const all = () => ({ ...DEFAULTS, coverrKey: 'P', freesoundToken: { access_token: 'x' }, freesoundClientId: 'c',
     shutterstockSubscription: 's', klipyCustomer: 'anon', ytdlpCookies: 'firefox', localFolders: ['D:/A'], scanExclude: ['Samples'] });
-const SECRETS = ['pexelsKey', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription'];
+const SECRETS = ['coverrKey', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription'];
 
 test('Chunk 84: export without keys drops secrets and identity', () => {
     const s = buildSetup(all(), { keys: false });
@@ -60,7 +60,7 @@ function handler(name, context) {
 function fixture() {
     const root = tempDir(), file = path.join(root, 'setup.json');
     const settings = new Settings(path.join(root, 'settings.json'));
-    settings.update({ libraryDir: root, localFolders: [root], linkedPaths: [root], pexelsKey: 'local',
+    settings.update({ libraryDir: root, localFolders: [root], linkedPaths: [root], coverrKey: 'local',
         saveDirs: { video: root, music: root }, soundQuality: 'low' });
     const prompts = [], changes = [];
     async function restore(values, response) {
@@ -109,7 +109,7 @@ test('D07 previews replacements and defaults to keeping folders, with explicit r
         const saved = new Settings(settings.file);
         assert.strictEqual(saved.get('libraryDir'), root);
         assert.strictEqual(saved.get('ffmpegPath'), '');
-        assert.strictEqual(saved.get('pexelsKey'), 'local');
+        assert.strictEqual(saved.get('coverrKey'), 'local');
         assert.strictEqual(saved.get('soundQuality'), 'high');
         assert.deepStrictEqual(saved.get('saveDirs'), { video: response ? 'D:/new' : root, music: root });
         for (const key of ['localFolders', 'linkedPaths']) assert.deepStrictEqual(saved.get(key), response ? [] : [root]);
@@ -130,14 +130,14 @@ test('D07 cancelling either dialog leaves the entire profile unchanged', async (
 
 test('preferences-only confirmation cannot replace local metadata or expose keys', async () => {
     const { restore, disk, prompts, settings } = fixture();
-    const values = { pexelsKey: 'secret-backup-value', folderUi: { pins: ['D:/other'] },
+    const values = { coverrKey: 'secret-backup-value', folderUi: { pins: ['D:/other'] },
         coverOverrides: { album: 'D:/other.jpg' }, folderTypes: { 'D:/other': 'music' } };
     const before = disk();
     assert.strictEqual((await restore(values, 1)).imported, false);
     assert.strictEqual(disk(), before);
     assert.strictEqual(prompts[0].cancelId, 1);
-    assert.ok(!JSON.stringify(prompts).includes(values.pexelsKey));
+    assert.ok(!JSON.stringify(prompts).includes(values.coverrKey));
     assert.ok((await restore(values, 0)).imported);
-    assert.strictEqual(settings.get('pexelsKey'), values.pexelsKey);
+    assert.strictEqual(settings.get('coverrKey'), values.coverrKey);
     for (const key of ['folderUi', 'coverOverrides', 'folderTypes']) assert.deepStrictEqual(settings.get(key), {});
 });

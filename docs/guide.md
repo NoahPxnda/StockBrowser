@@ -6,7 +6,7 @@
 
 | Type | Where it comes from |
 |---|---|
-| Videos and images | Pexels, Pixabay, NASA (space and Earth footage), Internet Archive (old public-domain films), Openverse |
+| Videos and images | Pixabay, NASA (space and Earth footage), Internet Archive (old public-domain films), Openverse |
 | Sound effects | Freesound, Internet Archive, Openverse |
 | Music | Openverse, Internet Archive, Jamendo, YouTube |
 | Textures | Poly Haven, ambientCG |
@@ -24,19 +24,18 @@ NASA, Internet Archive, Openverse, Poly Haven, and ambientCG work without a key.
 
 | Site | Where to get a key |
 |---|---|
-| Pexels | https://www.pexels.com/api/new/ |
 | Pixabay | https://pixabay.com/api/docs/ (shown on the page once you're logged in) |
 | Freesound | https://freesound.org/apiv2/apply/ (use the "Client secret/Api key") |
 | Unsplash | https://unsplash.com/oauth/applications (the "Access Key") |
-| Flickr | https://www.flickr.com/services/apps/create/apply/ (non-commercial key; commercial use needs Flickr's approval) |
+| Flickr | https://www.flickr.com/services/api/keys/apply/ (Pro required for new keys. Commercial use requires approval.) |
 | Smithsonian | https://api.data.gov/signup/ (free key, sent by email) |
 | YouTube | https://console.cloud.google.com/apis/library/youtube.googleapis.com (a key with "YouTube Data API v3" turned on) |
 | Jamendo | https://devportal.jamendo.com/ (the "Client ID" of an app you create) |
 | GIPHY | https://developers.giphy.com/dashboard/ (create an "API" app) |
 | KLIPY | https://partner.klipy.com/ (create an app) |
-| Shutterstock (paid) | https://www.shutterstock.com/developers/apps (needs a paid API plan) |
+| Shutterstock (paid) | https://www.shutterstock.com/account/developers/apps (needs a paid API plan) |
 
-Tip: for original-quality WAV/FLAC sound effects instead of MP3s, also paste the Freesound client ID and log in once.
+Freesound offers free API access for noncommercial use. Original downloads require a client ID and login. Stock Browser currently supports that login only for applications registered before November 2026.
 
 ## Using it
 

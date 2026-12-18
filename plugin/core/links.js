@@ -9,7 +9,6 @@ const crypto = require('crypto');
 const path = require('path');
 const { getJson } = require('./sources/common');
 const freesound = require('./sources/freesound');
-const pexels = require('./sources/pexels');
 const pixabay = require('./sources/pixabay');
 const unsplash = require('./sources/unsplash');
 const archive = require('./sources/archive');
@@ -33,7 +32,7 @@ function isLink(text) {
 
 function hash(s) { return crypto.createHash('sha1').update(s).digest('hex').slice(0, 16); }
 
-// ctx: { kind (the panel's type), keys: { pexels, pixabay, ... }, fetchFn, ytdlp }
+// ctx: { kind (the panel's type), keys: { pixabay, ... }, fetchFn, ytdlp }
 // -> [asset, ...]. Throws in plain words when nothing usable is there.
 async function resolveLink(raw, ctx) {
     let u;
@@ -51,11 +50,6 @@ async function resolveLink(raw, ctx) {
     if (host === 'freesound.org' && (m = /\/(?:people\/[^/]+\/)?s(?:ounds)?\/(\d+)/.exec(p)) && keys.freesound) {
         const s = await getJson(f, 'Freesound', `https://freesound.org/apiv2/sounds/${m[1]}/?${new URLSearchParams({ fields: 'id,name,username,duration,license,previews,images,tags,url,type,filesize,samplerate,channels', token: keys.freesound })}`);
         return [freesound.soundAsset(s)];
-    }
-    if (host === 'pexels.com' && (m = /\/(?:[a-z-]{2,5}\/)?(photo|video)\/(?:[\w-]*-)?(\d+)/.exec(p)) && keys.pexels) {
-        const video = m[1] === 'video';
-        const d = await getJson(f, 'Pexels', video ? `https://api.pexels.com/videos/videos/${m[2]}` : `https://api.pexels.com/v1/photos/${m[2]}`, { Authorization: keys.pexels });
-        return [video ? pexels.videoAsset(d) : pexels.photoAsset(d)];
     }
     if (host === 'pixabay.com' && (m = /\/(photos|illustrations|vectors|videos)\/(?:[\w-]*-)?(\d+)/.exec(p)) && keys.pixabay) {
         const video = m[1] === 'videos';

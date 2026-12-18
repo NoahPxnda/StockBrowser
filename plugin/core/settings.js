@@ -9,7 +9,6 @@ const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
     welcomeDone: false,
-    pexelsKey: '',
     pixabayKey: '',
     braveKey: '',             // Brave Search API token (image discovery)
     freesoundKey: '',          // Freesound "client secret / API key"

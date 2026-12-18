@@ -46,7 +46,7 @@ test('new sites start off once; your later choice stands', () => {
     applyNewSourceDefaults(settings);
     const off = settings.get('disabledSources');
     for (const n of ['unsplash', 'youtube', 'wikimedia', 'met', 'nasa']) assert.ok(off.includes(n), n);
-    assert.ok(!off.includes('pexels'));
+    assert.ok(!off.includes('pixabay'));
     settings.update({ disabledSources: ['nasa'] }); // user switches the new ones on
     assert.equal(applyNewSourceDefaults(settings), false);
     assert.deepEqual(settings.get('disabledSources'), ['nasa']);
@@ -54,11 +54,11 @@ test('new sites start off once; your later choice stands', () => {
 });
 
 test('"In All" switch: tab stays, All skips it', () => {
-    const settings = tempSettings({ notInAll: ['folders', 'pexels'], knownSources: Object.keys(SOURCES) });
+    const settings = tempSettings({ notInAll: ['folders', 'pixabay'], knownSources: Object.keys(SOURCES) });
     const s = new Searcher(settings);
-    assert.ok(!s.sourcesFor('all', 'video').includes('pexels'));
+    assert.ok(!s.sourcesFor('all', 'video').includes('pixabay'));
     assert.ok(!s.sourcesFor('all', 'video').includes('folders'));
-    assert.deepEqual(s.sourcesFor('pexels', 'video'), ['pexels']);
+    assert.deepEqual(s.sourcesFor('pixabay', 'video'), ['pixabay']);
 });
 
 test('yt-dlp: formats for Resolve, labels, sections', () => {
@@ -226,8 +226,8 @@ test('Unsplash, Wikimedia, The Met parsing', async () => {
 });
 
 test('key tests answer in plain words', async () => {
-    assert.deepEqual(await testKey('pexels', ''), { ok: false, message: 'Paste a key first.' });
-    const ok = await testKey('pexels', 'K', async () => ({ ok: true, status: 200 }));
+    assert.deepEqual(await testKey('pixabay', ''), { ok: false, message: 'Paste a key first.' });
+    const ok = await testKey('pixabay', 'K', async () => ({ ok: true, status: 200 }));
     assert.equal(ok.message, 'Works');
     const bad = await testKey('pixabay', 'K', async () => ({ ok: false, status: 400, text: async () => '[ERROR 400] Invalid or missing API key' }));
     assert.match(bad.message, /Key not accepted/);

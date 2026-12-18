@@ -595,13 +595,13 @@ window.StockSettings = function createSettings(ctx) {
     // ---------- sites and keys ----------
     // Stable media categories include every site, including sites awaiting a key.
     const SITE_GROUPS = [
-        ['Video and images', ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'flickr', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
+        ['Video and images', ['pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'flickr', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
         ['Sound and music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
         ['Textures and GIFs', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'giphy', 'klipy']],
     ];
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
-    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', flickr: 'Pro required', pexels: 'existing keys', magnific: 'varies', jamendo: 'varies' };
+    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', freesound: 'noncommercial', giphy: 'free beta', klipy: 'testing', flickr: 'Pro required', magnific: 'varies', jamendo: 'varies' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
@@ -804,7 +804,7 @@ window.StockSettings = function createSettings(ctx) {
     function paintKeys() {
         const s = state.settings;
         // The board's sites first, in its order; other keyed sites follow in one list.
-        const KEY_ORDER = ['pixabay', 'pexels', 'youtube', 'freesound', 'unsplash', 'brave'];
+        const KEY_ORDER = ['pixabay', 'youtube', 'freesound', 'unsplash', 'brave'];
         const needing = state.sources.filter(x => x.needsKey), keyed = KEY_ORDER.map(n => needing.find(x => x.name === n)).filter(Boolean);
         const more = needing.filter(x => !KEY_ORDER.includes(x.name)).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
         const freesoundExtras = $('#freesoundExtras'), shutterstockExtras = $('#shutterstockExtras');

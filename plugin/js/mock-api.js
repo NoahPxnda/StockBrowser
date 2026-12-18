@@ -14,7 +14,6 @@
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
         { name: 'brave', label: 'Brave', kinds: ['image'], keyUrl: 'https://api-dashboard.search.brave.com/register', needsKey: true, keySetting: 'braveKey' },
-        { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/', needsKey: true, keySetting: 'pexelsKey' },
         { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image', 'illustration'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
         { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
         { name: 'flickr', label: 'Flickr', kinds: ['image'], keyUrl: 'https://www.flickr.com/services/api/keys/apply/', needsKey: true, keySetting: 'flickrKey' },
@@ -47,7 +46,7 @@
         devMode: mockParams.has('organizer'),
         uiScale: 'auto', hoverPreviews: true, previewDownloads: true, hoverKey: 'p', hideHelp: false, animations: true, updateChecks: true, copySiteTags: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,  showResultCount: true,
-        pexelsKey: '', pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
+        pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders', 'brave'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, cardSize: {},
@@ -90,12 +89,12 @@
             downloaded: null, ready: false, inProject: false, ...(extra || {}) });
         const sound = ([title, source, format, license, d], i) => ({ key: `${source}:audio:fx${i}`, source, id: `fx${i}`, kind: 'audio', title, tags: '', author: '', pageUrl: 'https://example.com/', thumb: thumb('wave', i, 'audio'), get preview() { return TONE; },
             duration: d, width: 0, height: 0, format, license, credit: false, category: 'sfx', downloaded: null, ready: false, inProject: false });
-        const image = (ratio, i) => ({ key: `pexels:image:fx${i}`, source: 'pexels', id: `fx${i}`, kind: 'image', title: `Mountain lake ${i + 1}`, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([5, 3, 1, 8, 6, 4, 7, 2, 1, 5, 3, 8][i], 300, Math.round(300 / ratio)), preview: '',
+        const image = (ratio, i) => ({ key: `pixabay:image:fx${i}`, source: 'pixabay', id: `fx${i}`, kind: 'image', title: `Mountain lake ${i + 1}`, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([5, 3, 1, 8, 6, 4, 7, 2, 1, 5, 3, 8][i], 300, Math.round(300 / ratio)), preview: '',
             duration: 0, width: Math.round(1000 * ratio), height: 1000, format: 'jpg', license: 'Free license', downloaded: null, ready: false, inProject: false });
         const cards = {
-            browse: [['Neon street in the rain', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true, author: 'Ana Lima', tags: 'rain, night, bokeh, city', codec: 'H.264', variants: [{ quality: '4k', width: 3840, height: 2160, bytes: 84000000 }],
+            browse: [['Neon street in the rain', 'coverr', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'coverr', 2160, 25, 31, { downloaded: '4k', ready: true, author: 'Ana Lima', tags: 'rain, night, bokeh, city', codec: 'H.264', variants: [{ quality: '4k', width: 3840, height: 2160, bytes: 84000000 }],
                     aiTags: ['rain', 'night', 'bokeh', 'city'].map(name => ({ name, ai: false })) }],
-                ['Tokyo crossing timelapse', 'pexels', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'pexels', 2160, 25, 14]].map(video).concat([{
+                ['Tokyo crossing timelapse', 'coverr', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'coverr', 2160, 25, 14]].map(video).concat([{
                 // Only the YouTube tab lists it: a playlist card for the right-click menu.
                 key: 'youtube:playlist:PLfx', source: 'youtube', id: 'PLfx', kind: 'video', playlist: { id: 'PLfx', count: 24 }, title: 'City rain, long takes', tags: '', author: 'Night Roads', pageUrl: 'https://example.com/',
                 thumb: art(2, 320, 180), embed: 'https://www.youtube-nocookie.com/embed/videoseries?list=PLfx', ytdlp: true, license: 'Standard YouTube license (not free to reuse)', credit: true, duration: 0, width: 0, height: 0 }]),
@@ -107,17 +106,17 @@
         };
         // Which site's answer carries which card (positions in the board's order), from tools: the seeded mix of that day.
         const split = {
-            browse: { pixabay: [0, 4, 6], pexels: [1, 3, 5], archive: [2], nasa: [7], youtube: [8] },
+            browse: { pixabay: [0, 4, 6], coverr: [1, 3, 5], archive: [2], nasa: [7], youtube: [8] },
             sounds: { pixabay: [1, 6, 10, 13], freesound: [0, 2, 3, 4, 5, 7, 8, 9, 11, 12, 14] },
-            images: { pexels: [0, 3, 6, 9, 11], unsplash: [1, 8], pixabay: [2, 4, 7, 10], nasa: [5] },
+            images: { flickr: [0, 3, 6, 9, 11], unsplash: [1, 8], pixabay: [2, 4, 7, 10], nasa: [5] },
         };
         const totals = {
-            browse: { pexels: 412, pixabay: 388, nasa: 96, archive: 144 },
+            browse: { coverr: 412, pixabay: 388, nasa: 96, archive: 144 },
             sounds: { freesound: 204, pixabay: 71 },
-            images: { pexels: 900, pixabay: 800, unsplash: 410, nasa: 200 },
+            images: { flickr: 900, pixabay: 800, unsplash: 410, nasa: 200 },
         };
         const kind = { browse: 'video', sounds: 'audio', images: 'image' }[fixtureName];
-        const sites = { browse: ['pexels', 'pixabay', 'nasa', 'archive', 'youtube'], sounds: ['freesound', 'pixabay', 'openverse'], images: ['pexels', 'pixabay', 'unsplash', 'nasa', 'wikimedia', 'brave'] }[fixtureName];
+        const sites = { browse: ['coverr', 'pixabay', 'nasa', 'archive', 'youtube'], sounds: ['freesound', 'pixabay', 'openverse'], images: ['flickr', 'pixabay', 'unsplash', 'nasa', 'wikimedia', 'brave'] }[fixtureName];
         const notInAll = { browse: ['youtube', 'folders'], sounds: ['openverse', 'folders'], images: ['wikimedia', 'brave', 'folders'] }[fixtureName];
         const extra = { browse: {}, sounds: { freesound: { openverse: 43 } }, images: {} }[fixtureName]; // totals of sites outside All still count in the footer
         return { kind, extra, cards: cards[fixtureName], split: split[fixtureName], totals: totals[fixtureName], sites: [...sites, 'giphy'], notInAll };
@@ -125,22 +124,22 @@
     if (FIXTURE) {
         SOURCES.find(x => x.name === 'pixabay').kinds.push('audio');
         Object.assign(settings, {
-            uiScale: 'fixed', hoverVolume: 0.64, notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [],
+            uiScale: 'fixed', hoverVolume: 0.64, notInAll: FIXTURE.notInAll, coverrKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [],
             disabledSources: SOURCES.map(x => x.name).filter(n => !FIXTURE.sites.includes(n) && n !== 'folders'),
         });
         window.__mixDay = '2026-11-20';
     }
-    // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Pexels, YouTube, Freesound and Unsplash; none for Pixabay or Brave.
+    // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Coverr, YouTube, Freesound and Unsplash; none for Pixabay or Brave.
     if (fixtureName === 'keys') { // only the board's sites, in its order; Your folders stays for the search machinery
-        const keep = ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'freesound', 'archive', 'openverse', 'polyhaven', 'giphy', 'folders'];
+        const keep = ['coverr', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'freesound', 'archive', 'openverse', 'polyhaven', 'giphy', 'folders'];
         const all = SOURCES.splice(0, SOURCES.length);
         keep.forEach(n => { const x = all.find(y => y.name === n); if (x) SOURCES.push(x); });
         const gp = SOURCES.find(y => y.name === 'giphy'); if (gp) gp.needsKey = false; // the board lists no GIPHY key row
     }
-    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy',
-        // SearchSet board: Video max length 1 min; Pexels and YouTube video have their own minimum resolution.
+    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], coverrKey: 'fixture-key-coverr', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy',
+        // SearchSet board: Video max length 1 min; Coverr and YouTube video have their own minimum resolution.
         searchDefaults: { version: 1, common: { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs' },
-            media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { pexels: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
+            media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { coverr: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
     // ?fixture=folders (chunk 218): the Folders board, your disk read-only. Roots: the library and two folders.
     if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'] });
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'] });
@@ -187,7 +186,7 @@
                 pageUrl: 'https://example.com/', thumb: thumb(`${site} ${kind} ${i + 1}`, i + site.length, kind), preview: kind === 'audio' ? TONE : '', previewLarge: '',
                 duration: kind === 'video' ? 8 + (i * 7) % 40 : kind === 'audio' ? 0.4 + (i * 1.7) % 12 : 0,
                 width: kind === 'audio' ? 0 : vertical ? 1080 : 3840, height: kind === 'audio' ? 0 : vertical ? 1920 : 2160,
-                license: site === 'freesound' ? (i % 3 ? 'CC0' : 'CC BY') : `${site === 'pexels' ? 'Pexels' : 'Pixabay Content'} License`,
+                license: site === 'freesound' ? (i % 3 ? 'CC0' : 'CC BY') : `${site === 'coverr' ? 'Coverr' : 'Pixabay Content'} License`,
                 credit: site === 'freesound' && i % 3 === 0,
                 ...(site === 'brave' ? { author: '', rightsUnknown: true, credit: true, license: 'Web image: check the rights at the source' } : {}),
                 texture, ...(illustration ? { illustration: true, tags: `${q}, ${i % 2 ? 'vector' : 'illustration'}` } : {}), ...(site === 'shutterstock' ? { paid: true, license: 'Shutterstock licence (paid)' } : {}), ...(site === 'folders' ? { localFile: 'C:/Textures/x.jpg' } : {}),
@@ -485,7 +484,7 @@
             errors: [], hasMore: false, exhausted: [],
         }),
         randomItems: async ({ kind, count }) => {
-            const items = fake('pexels', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200))
+            const items = fake('pixabay', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200))
                 .map(i => ({ ...i, downloaded: null, ready: false }));
             for (const item of items) all.set(item.key, item);
             return { items, total: 1240 };

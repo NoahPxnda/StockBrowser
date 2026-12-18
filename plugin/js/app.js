@@ -381,7 +381,7 @@
     }
 
     const SITE_WHAT = {
-        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
+        pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
         unsplash: 'images', youtube: 'videos', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',

@@ -1,9 +1,6 @@
 // Compact Settings guides. **bold** marks a button or field.
 // checked records review against public provider pages, including documentation for signed-in steps.
 const KEY_STEPS = {
-    pexels: { url: 'https://www.pexels.com/api/', checked: '2026-12-18',
-        note: 'Pexels has paused new API key requests. You can still use an existing key.',
-        steps: ['Open the Pexels API page and sign in.', 'Find and copy your existing API key.', 'Paste it in the box above and click **Test**.'] },
     pixabay: { url: 'https://pixabay.com/api/docs/', minutes: 2, checked: '2026-12-18',
         note: 'Sign in to see your personal key in the documentation.',
         steps: ['Open the Pixabay API documentation and sign in or create an account.', 'Find **Search Images**. In the **Parameters** table, copy the value next to **key (required)**.', 'Paste it in the box above and click **Test**.'] },
@@ -11,7 +8,7 @@ const KEY_STEPS = {
         note: 'Searches count toward your Google Cloud project’s daily quota.',
         steps: ['Open Google Cloud and sign in with your Google account.', 'Select a project or create one.', 'On the **YouTube Data API v3** page, click **Enable**.', 'Go to **APIs & services** → **Credentials** → **Create credentials** → **API key**.', 'Copy the key, paste it in the box above and click **Test**.'] },
     freesound: { url: 'https://freesound.org/apiv2/apply/', minutes: 5, checked: '2026-12-18',
-        note: 'Search and previews work with an API key. For original files, Stock Browser only supports applications registered before November 2026. Newer apps require PKCE for login.',
+        note: 'Free API access is for noncommercial use. The key enables search and previews. For original files, Stock Browser only supports applications registered before November 2026. Newer apps require PKCE for login.',
         steps: ['Open the Freesound application page and sign in or create an account.', 'Complete and submit the form.', 'Copy the **Client secret / API key**, paste it in the box above and click **Test**.'],
         // Optional second part: the key gives MP3 previews; originals need the Client ID and a one-time authorize on freesound.org.
         more: { title: 'Original files for older applications', url: 'https://freesound.org/home/app_permissions/', label: 'Manage Freesound access',

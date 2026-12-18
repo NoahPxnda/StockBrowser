@@ -17,7 +17,7 @@
 
     // Display order of the key rows, grouped by media type.
     const KEY_GROUPS = [
-        ['Video and photos', [['pixabay', 'Video and photos'], ['pexels', 'Video and photos'], ['unsplash', 'Photos'], ['youtube', 'Video'], ['brave', 'Images from the web']]],
+        ['Video and photos', [['pixabay', 'Video and photos'], ['unsplash', 'Photos'], ['youtube', 'Video'], ['brave', 'Images from the web']]],
         ['Music', [['jamendo', 'Music']]],
         ['Sound', [['freesound', 'Sound effects']]],
         ['GIFs', [['giphy', 'GIFs and stickers']]],

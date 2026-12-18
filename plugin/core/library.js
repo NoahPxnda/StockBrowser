@@ -1,6 +1,6 @@
 // The shared download library. One library for every Resolve project:
 //
-//   <libraryDir>/Videos/pexels/...         the files (each type can go to its own folder, see saveDirs)
+//   <libraryDir>/Videos/pixabay/...         the files (each type can go to its own folder, see saveDirs)
 //   <data>/libraries/<id>/library.json     index of everything downloaded (see appdirs.js; id = the library folder)
 //   <cache>/thumbs/...                     small thumbnails (library tab, drag icon)
 //

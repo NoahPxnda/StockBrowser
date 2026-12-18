@@ -317,12 +317,12 @@ test('Search settings list only usable sites and preserve hidden site defaults',
     const D = require('../plugin/core/searchdefaults');
     const settings = new Settings(path.join(tempDir(), 'settings.json'));
     settings.update({ searchDefaults: D.edit(D.seed(), {}, { source: 'pixabay' }, { maxLength: 30 }) });
-    const usable = new Set(['pexels', 'folders']);
+    const usable = new Set(['coverr', 'folders']);
     const r = renderer(settings, { siteUsable: name => usable.has(name) });
     r.controller.openSettings('search');
     r.state.sources = [
         { name: 'pixabay', label: 'Pixabay', kinds: ['video'] },
-        { name: 'pexels', label: 'Pexels', kinds: ['video'] },
+        { name: 'coverr', label: 'Coverr', kinds: ['video'] },
         { name: 'flickr', label: 'Flickr', kinds: ['image'] },
         { name: 'folders', label: 'Folders', kinds: ['video'] },
     ];
@@ -330,7 +330,7 @@ test('Search settings list only usable sites and preserve hidden site defaults',
     const site = name => descendant(editor, el => el['data-site'] === name);
     const common = () => descendant(editor, el => el.tagName === 'BUTTON' && el.text === 'Common').fire('click');
     await common();
-    assert.ok(site('pexels'));
+    assert.ok(site('coverr'));
     for (const name of ['pixabay', 'flickr', 'folders']) assert.equal(site(name), null);
     assert.equal(descendant(editor, el => el.tagName === 'OPTION' && el.value === 'pixabay'), null);
     usable.add('pixabay');

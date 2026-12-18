@@ -730,6 +730,7 @@ function registerHandlers() {
     // The site's preview file (fetched ahead into the cache), or null: videos hover from disk.
     ipcMain.handle('stock:previewFile', wrap(async (key, which = 'preview') => {
         const a = assetFor(key);
+        if (which === 'local') return libraryStatus([key])[key]?.usePath || null;
         const url = await previewUrl(a, which).catch(() => null);
         return url ? previewCache.file(`${key}|${cacheName(a, which)}`, url) : null;
     }));

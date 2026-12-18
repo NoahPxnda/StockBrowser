@@ -92,6 +92,7 @@ const DEFAULTS = {
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
     smooth4kHover: false,      // true: hover and player videos use hardware decode (smoother 4K, ~190 MB more RAM); read at start-up
+    previewDownloads: true,    // allow local hover playback even when site previews are off
     hoverPreviews: true,       // hover previews on/off
     gifAutoplay: true,         // GIFs on screen play by themselves (off: they play on hover)
     autoLoadMore: true,        // a Load more button on screen presses itself

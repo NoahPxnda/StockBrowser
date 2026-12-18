@@ -4712,6 +4712,12 @@
             for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
         };
         hover.timer = setTimeout(async () => {
+            // Fresh downloads may have a ready flag before the next search supplies localFile.
+            if (!force && (state.settings.noPreview || []).includes(item.source)) {
+                const localFile = item.localFile || await api.previewFile(item.key, 'local').catch(() => null);
+                if (!localFile || hover.card !== card) return;
+                item = { ...item, localFile, hoverImage: null };
+            }
             if (!item.preview && item.lazy && !item.localFile && item.kind !== 'image') {
                 card.classList.add('buffering');
                 const found = await lookUpFiles(item);
@@ -4892,8 +4898,11 @@
             Promise.race([fetchAhead(item).catch(() => {}), giveUp]).finally(() => { aheadBusy--; pumpAhead(); });
         }
     }
-    // Sites switched off under Settings → Sites and Keys → Previews: nothing fetched, nothing plays on hover.
-    function previewsOff(item) { return (state.settings.noPreview || []).includes(item.source); }
+    function previewsOff(item) {
+        if (!(state.settings.noPreview || []).includes(item.source)) return false;
+        // A downloaded section cannot stand in for the full result.
+        return state.settings.previewDownloads === false || !(item.localFile || (item.ready && !/@\d/.test(item.downloaded)));
+    }
     async function fetchAhead(item) {
         if (item.localFile || item.ready || previewsOff(item)) return; // on disk already, or previews off
         if (item.lazy && !(await lookUpFiles(item, { quiet: true }))) return;

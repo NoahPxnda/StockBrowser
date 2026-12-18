@@ -1,11 +1,12 @@
-// Flickr: photos shared under Creative Commons, public domain or "no known copyright". Free key
-// (non-commercial use; commercial use needs Flickr's approval). https://www.flickr.com/services/api/
+// Flickr: photos shared under Creative Commons, public domain or "no known copyright". New API keys
+// require Flickr Pro. Commercial use needs approval. https://www.flickr.com/services/api/
 // Only licences that allow reuse are asked for, never "all rights reserved".
 const { assetKey, SourceError, getJson, licenseInfo } = require('./common');
 
 const NAME = 'flickr';
 const KINDS = ['image'];
 const DEFAULT_OFF = true;
+const PAID = true; // API access only. Photos retain their individual licences.
 
 // Flickr's licence IDs (flickr.photos.licenses.getInfo).
 const CC = 'https://creativecommons.org/licenses';
@@ -72,7 +73,7 @@ function check(data) {
 }
 
 async function search({ query, sort, page, perPage, cc0Only, commercialOnly }, { key, fetchFn }) {
-    if (!key) throw new SourceError(NAME, 'Add a free Flickr API key in Settings to search Flickr.', { needsKey: true });
+    if (!key) throw new SourceError(NAME, 'Add your Flickr API key in Settings. New keys require Flickr Pro.', { needsKey: true });
     const p = new URLSearchParams({
         method: 'flickr.photos.search', api_key: key, format: 'json', nojsoncallback: '1',
         text: query || 'nature', license: cc0Only ? NO_CREDIT : commercialOnly ? COMMERCIAL : ALL,
@@ -86,4 +87,4 @@ async function search({ query, sort, page, perPage, cc0Only, commercialOnly }, {
     return { items, total: Number(photos.total) || 0, hasMore: page < (Number(photos.pages) || 0) };
 }
 
-module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, check, label: 'Flickr', keyUrl: 'https://www.flickr.com/services/api/keys/apply/' };
+module.exports = { NAME, KINDS, DEFAULT_OFF, PAID, search, asset, check, label: 'Flickr', keyUrl: 'https://www.flickr.com/services/api/keys/apply/' };

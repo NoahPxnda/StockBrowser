@@ -890,7 +890,7 @@ window.StockSettings = function createSettings(ctx) {
         const names = missing.map(x => x.label);
         const list = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(' and ').replace(/ and (?=.* and )/g, ', ');
         box.replaceChildren(h('div', { class: 'notice soft' },
-            h('span', { text: `${list} need${missing.length === 1 ? 's' : ''} a free API key to show up here.` }),
+            h('span', { text: `${list} need${missing.length === 1 ? 's' : ''} an API key to show up here.` }),
             h('button', { class: 'btn', type: 'button', text: 'Add keys', onclick: () => openSettings('sites') }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Not now', onclick: () => { reminderHidden = true; paintKeyReminder(); } }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Don\'t remind me again', onclick: async () => {

@@ -187,3 +187,11 @@ test('Searcher: illustration type only asks sources that list it', async () => {
     assert.ok(!s.sourcesFor('all', 'illustration').includes('pexels'));
     assert.equal(kindLabel('illustration'), 'no illustrations');
 });
+
+test('Flickr marks API access as paid without treating photos as paid downloads', async () => {
+    const site = require('../plugin/core/search').sourceInfo().find(s => s.name === 'flickr');
+    assert.equal(site.paid, true);
+    const photo = flickr.asset(FLICKR_PHOTO);
+    assert.ok(!photo.paid && photo.variants.every(v => !v.paid));
+    await assert.rejects(flickr.search({ query: 'sea' }, { key: '' }), /Flickr Pro/);
+});

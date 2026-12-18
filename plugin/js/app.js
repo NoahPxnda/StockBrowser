@@ -1329,7 +1329,7 @@
         // A failed next page stays on offer through the button (scrolling would only repeat the error).
         const back = StockLoadMore.retryPage({ reset, calls: calls.length, errors: agg.errors.length, fresh: agg.fresh || 0, page: state.page });
         if (back !== null) { state.page = back; state.hasMore = true; state.pageFailed = true; }
-        // Sites without a key are simply left out (Settings → Sites says "needs a free key").
+        // Sites without a key are simply left out (Settings → Sites says "needs a key").
         if (reset || agg.errors.length) showNotices(agg.errors);
         updateResultInfo(agg);
         if (scope && !hits && calls.length && answers.length === calls.length && !agg.errors.length && gen === readyGen) keepPage(scope, answers);
@@ -1453,7 +1453,7 @@
             action: e.needsKey ? { label: 'Open settings', run: () => openSettings('sites') } : { label: 'OK' } } : null);
         const site = missingKeys[0];
         if (site && !hintDismissed) {
-            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste a free key to search, or turn the site off.` : 'Paste a free key to search it, or turn it off.', tone: 'muted',
+            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste your key to search, or turn the site off.` : 'Paste your key to search it, or turn it off.', tone: 'muted',
                 action: { label: 'Add key', run: () => { hintDismissed = true; openSettings('sites'); setTimeout(() => document.querySelector(`#settings [aria-label="Add API key for ${site}"]`)?.click(), 80); } }, closable: true });
         } else if (!site) notices.set('key', null);
     }

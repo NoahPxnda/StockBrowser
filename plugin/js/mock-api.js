@@ -16,7 +16,7 @@
         { name: 'brave', label: 'Brave', kinds: ['image'], keyUrl: 'https://api-dashboard.search.brave.com/register', needsKey: true, keySetting: 'braveKey' },
         { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image', 'illustration'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
         { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
-        { name: 'flickr', label: 'Flickr', kinds: ['image'], keyUrl: 'https://www.flickr.com/services/api/keys/apply/', needsKey: true, keySetting: 'flickrKey' },
+        { name: 'flickr', label: 'Flickr', kinds: ['image'], keyUrl: 'https://www.flickr.com/services/api/keys/apply/', needsKey: true, paid: true, keySetting: 'flickrKey' },
         { name: 'smithsonian', label: 'Smithsonian', kinds: ['image'], keyUrl: 'https://api.data.gov/signup/', needsKey: true, keySetting: 'smithsonianKey' },
         { name: 'coverr', label: 'Coverr', kinds: ['video', 'music'], keyUrl: 'https://coverr.co/developers', needsKey: true, paid: false, keySetting: 'coverrKey' },
         { name: 'europeana', label: 'Europeana', kinds: ['video'], keyUrl: 'https://www.europeana.eu/account/api-keys', needsKey: true, paid: false, keySetting: 'europeanaKey' },

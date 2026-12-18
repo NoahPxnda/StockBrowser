@@ -232,7 +232,7 @@
 #settings .tutorial li { padding:3px 0 }
 #settings .guide-links { display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 12px;margin-top:14px }
 #settings .guide-links a { display:inline-block;text-underline-offset:3px }
-#settings .review-date { white-space:nowrap;font-size:12px;color:#a9a9b5 }
+#settings .review-date { flex-basis:100%;white-space:nowrap;font-size:12px;color:#a9a9b5 }
 #settings .key-row { padding:0 0 18px 22px }
 #settings .key-row input { background:var(--field) }
 #settings .folder { border-color:var(--line) }
@@ -523,6 +523,8 @@
 #settings.sheet details.credential .key-row { display: flex; gap: 6px; margin-top: 8px; }
 #settings.sheet details.credential .key-row input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; }
 #settings.sheet details.credential .key-row button { height: 28px; padding: 0 10px; font-size: 12px; }
+.tutorial .ktitle { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
+.tutorial .setup-time { font-size: 12px; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap; }
 #settings.sheet .tutorial .ktitle { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-top: 4px; }
 #settings.sheet .tutorial .kact { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 #settings.sheet .tutorial .kact button { height: 26px; padding: 0 10px; font-size: 12px; }

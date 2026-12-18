@@ -601,7 +601,7 @@ window.StockSettings = function createSettings(ctx) {
     ];
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
-    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', freesound: 'noncommercial', giphy: 'free beta', klipy: 'testing', flickr: 'Pro required', magnific: 'varies', jamendo: 'varies' };
+    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', freesound: 'noncommercial', giphy: 'free beta', klipy: 'testing', flickr: 'paid', magnific: 'varies', jamendo: 'varies' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);

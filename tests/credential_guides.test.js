@@ -65,8 +65,8 @@ test('Settings and the welcome page share one key guide built from core/keysteps
         nodes.filter(n => n.tag === 'button').forEach(b => b.attrs.onclick());
     }
     assert.ok(opened.includes('https://freesound.org/home/app_permissions/'));
-    // Sites without numbered steps fall back to the reviewed credential guide.
-    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].attrs.text, 'Set up your Client ID');
+    // Other sites use their reviewed steps.
+    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].children[0].attrs.text, 'Set up your Client ID');
 });
 
 test('site guides use readable steps, standalone notes and short actions', () => {
@@ -103,4 +103,20 @@ test('retired Pexels cannot search even with saved settings', () => {
     assert.ok(!sourceInfo().some(s => s.name === 'pexels'));
     assert.ok(!Object.hasOwn(DEFAULTS, 'pexelsKey'));
     assert.equal(Welcome.keyHowTo('pexels'), null);
+});
+
+test('all key rows show setup time, named portal, distinct docs and review date', () => {
+    for (const src of sourceInfo().filter(s => s.needsKey)) {
+        const opened = [];
+        const nodes = walk(Welcome.keyGuide(h, src, url => opened.push(url)));
+        const how = Welcome.keyHowTo(src.name);
+        assert.match(nodes.find(n => n.attrs.class === 'setup-time')?.attrs.text || '', /^~[1-9]\d* min$/, src.name);
+        const links = nodes.filter(n => n.tag === 'a');
+        assert.equal(links[0].children[0], 'Open ' + src.label + ' ↗');
+        assert.deepEqual(links.map(n => n.attrs.href), [...new Set([src.keyUrl, how.url])]);
+        for (const a of links) a.attrs.onclick({ preventDefault() {}, stopPropagation() {} });
+        assert.deepEqual(opened, links.map(n => n.attrs.href));
+        assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.datetime === how.reviewed));
+        assert.ok(nodes.some(n => n.tag === 'b' && n.attrs.text === 'Test'), src.name);
+    }
 });

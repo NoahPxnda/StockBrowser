@@ -116,7 +116,7 @@
 .wl-fs a { color: var(--info-text); text-decoration: none; font-size: 12px; }
 .wl-fs a:hover { text-decoration: underline; }
 
-/* Shared tutorial (Welcome.keyGuide); same look for the credentialGuide fallback (Jamendo, GIPHY). */
+/* Shared tutorial (Welcome.keyGuide). */
 .wl-page .tutorial { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px 142px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; }
 .wl-page .tutorial .ktitle, .wl-page .tutorial h4 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 4px 0 0; }
 .wl-page .tutorial .ktitle:first-child, .wl-page .tutorial h4:first-child { margin-top: 0; }
@@ -130,12 +130,12 @@
 .wl-page .tutorial .kact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .wl-page .tutorial .kact button { min-height: 28px; padding: 4px 10px; font-size: 12px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r); cursor: pointer; }
 .wl-page .tutorial .kact button:hover { background: var(--hover); }
-.wl-page .tutorial .knote { flex: 1 1 180px; font-size: 11.5px; color: var(--text-3); }
+.wl-page .tutorial .knote { flex: none; font-size: 11.5px; color: var(--text-3); }
 .wl-page .guide-links { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .wl-page .guide-links a, .wl-page .review-date { white-space: nowrap; }
-.wl-page .guide-links a { color: var(--info-text); text-decoration: none; }
+.wl-page .guide-links a { color: var(--info-text); text-decoration: underline; text-underline-offset: 3px; }
 .wl-page .guide-links a:hover { text-decoration: underline; }
-.wl-page .review-date { margin-left: auto; color: var(--text-3); font-size: 11px; }
+.wl-page .review-date { flex-basis: 100%; color: var(--text-3); font-size: 11px; }
 
 /* Footer: one readiness line and one button. */
 .wl-foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); }

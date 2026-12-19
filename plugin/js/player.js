@@ -1,7 +1,7 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
+    const { api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
@@ -116,6 +116,15 @@ window.StockPlayer = function createPlayer(ctx) {
             return;
         }
         stage.className = 'stage' + (item.kind === 'audio' && !embedded ? ' audio' : '');
+        // This site's previews are off: only its picture. In / out still work, from the length the site gives.
+        if (item.kind !== 'image' && !local && previewsOff(item)) {
+            playerMedia = null;
+            stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '',
+                ...(canMark(item) && item.duration ? buildTransport(item, null, false) : []));
+            paintYtRow(item);
+            paintPlayerMarks(item);
+            return;
+        }
         if (embedded) {
             // YouTube before downloading (videos and sounds): their own player.
             playerMedia = null;
@@ -273,7 +282,8 @@ window.StockPlayer = function createPlayer(ctx) {
             h('span', { class: 'marks mono', title: 'Mark In / Out with I and O, or right-drag on the picture' }, mark('in', 'In'), mark('out', 'Out')),
             h('button', { class: 'btn ghost sm', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'),
         ];
-        $('#pTransport').replaceChildren(...row);
+        // No media (previews off): just the length and the marks.
+        $('#pTransport').replaceChildren(...(media ? row : [h('span', { class: 'tc mono t3', text: Marks.timecode(item.duration) }), ...row.slice(-3)]));
         applyVolume();
 
         // Two right-clicks within 400 ms on a handle or readout value remove that one point.
@@ -298,7 +308,7 @@ window.StockPlayer = function createPlayer(ctx) {
             e.preventDefault();
             const handle = e.target.closest('.handle');
             if (handle) drag = { mode: handle.classList.contains('h-in') ? 'in' : 'out' };
-            else if (e.shiftKey) drag = { mode: 'range', from: at(e) };
+            else if (e.shiftKey || !media) drag = { mode: 'range', from: at(e) };
             else { drag = { mode: 'scrub', wasPlaying: !media.paused && shuttleRate >= 0 }; setShuttle(0); seekTo(at(e)); }
             bar.setPointerCapture(e.pointerId);
             bar.classList.add('dragging');
@@ -324,6 +334,7 @@ window.StockPlayer = function createPlayer(ctx) {
         bar.addEventListener('pointerup', end);
         bar.addEventListener('pointercancel', end);
 
+        if (!media) { line.querySelector('.ph').remove(); return [line]; }
         media.addEventListener('loadedmetadata', () => paintMarks(item));
         for (const ev of ['play', 'pause', 'ratechange']) media.addEventListener(ev, paintSpeed);
         paintSpeed();
@@ -621,7 +632,7 @@ window.StockPlayer = function createPlayer(ctx) {
         if (clear) { setMark(item, null); return; }
         const dur = media && Number.isFinite(media.duration) ? media.duration : 0;
         if (!media || !dur) {
-            if (!$('#player').hidden) toast('In / out need the preview playing here: download it first, or open it once the preview loads.');
+            if (!$('#player').hidden) toast(previewsOff(item) ? 'Previews are off for this site: right-drag on the picture to mark In and Out.' : 'In / out need the preview playing here: download it first, or open it once the preview loads.');
             return;
         }
         markAt(item, act === 'mark.in' ? 'in' : 'out', media.currentTime, dur);

@@ -738,7 +738,7 @@ window.StockSettings = function createSettings(ctx) {
                     const all = h('input', { type: 'checkbox', 'data-all': src.name, 'aria-label': `Include ${src.label} in All` });
                     on.addEventListener('change', () => { c.onDirty = true; disableRevision.set(src.name, (disableRevision.get(src.name) || 0) + 1); all.disabled = !on.checked; });
                     all.addEventListener('change', () => { c.allDirty = true; });
-                    const pv = h('input', { type: 'checkbox', 'data-pv': src.name, 'aria-label': `Hover previews for ${src.label}` });
+                    const pv = h('input', { type: 'checkbox', 'data-pv': src.name, 'aria-label': `Previews for ${src.label}` });
                     pv.addEventListener('change', () => { c.pvDirty = true; });
                     c = { add, needed, on, all, pv, identity, row: h('div', { class: 'provider', 'data-site': src.name, 'data-setting': src.label }, identity, h('label', { class: 'provider-option' }, on), h('label', { class: 'provider-option dependent-option' }, all), h('label', { class: 'provider-option dependent-option' }, pv)) };
                     providerRows.set(src.name, c);

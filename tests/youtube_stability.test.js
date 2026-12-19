@@ -285,3 +285,24 @@ test('bot notice opens Site cookies without enabling account access', () => {
     notice.action.run();
     assert.deepEqual(actions, ['downloads', 'focus']);
 });
+
+test('player: a site with previews off shows its picture and can still be marked, but loads nothing', () => {
+    const src = require('fs').readFileSync(require.resolve('../plugin/js/player.js'), 'utf8');
+    const open = off => {
+        const asked = [], transports = [], nodes = {};
+        const item = { key: 'v', kind: 'video', source: 'youtube', ytdlp: true, embed: 'https://x.test/e', title: 'Clip', thumb: 'pic.jpg', duration: 90 };
+        const $ = s => nodes[s] ||= { classList: { toggle() {} }, replaceChildren(...c) { this.children = c; } };
+        require('node:vm').runInNewContext(
+            src.slice(src.indexOf('function buildStage'), src.indexOf("// ---------- the player's transport")) + '\nbuildStage()',
+            { $, ui: { playerSession: {} }, current: () => item, previewsOff: () => off, canMark: () => true, playerMedia: null, playerRaf: 0, shuttleRate: 0, cancelAnimationFrame() {}, paintYtRow() {}, paintPlayerMarks() {},
+              buildTransport: (i, media) => { transports.push(media); return ['line']; },
+              h: (tag, attrs) => ({ tag, ...attrs }), videoStream: i => { asked.push(i.key); return new Promise(() => {}); }, quickly: p => p });
+        return { asked, transports, children: nodes['#pStage'].children };
+    };
+    assert.deepEqual(open(false).asked, ['v']);
+    const held = open(true);
+    assert.deepEqual(held.asked, []);
+    assert.deepEqual(held.transports, [null]);
+    assert.equal(held.children[0].src, 'pic.jpg');
+    assert.equal(held.children[1], 'line');
+});

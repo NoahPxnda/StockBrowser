@@ -58,7 +58,7 @@ const DEFAULTS = {
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip
     disabledSources: [],       // sites switched off in Settings: no tab, not searched by "All"
     notInAll: ['folders', 'brave'], // sites that keep their tab but stay out of "All"
-    noPreview: [],             // sites whose hover previews are off (nothing fetched ahead, nothing plays on hover)
+    noPreview: [],             // sites whose previews are off (nothing fetched ahead or on hover; the player shows only the picture)
     knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav

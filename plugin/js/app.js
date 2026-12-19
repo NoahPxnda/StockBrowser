@@ -1463,14 +1463,24 @@
     // lookups, instead of previews quietly not playing.
     let botUntil = 0;
     function paintBotNotice() {
-        const mins = Math.max(1, Math.ceil((botUntil - Date.now()) / 60000));
-        notices.set('bot', Date.now() >= botUntil ? null : { title: `YouTube paused for ${mins} minute${mins === 1 ? '' : 's'}`, text: 'It asked for a not-a-bot check. Other sites keep working.', tone: 'danger', action: { label: 'OK' } });
+        const until = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        notices.set('bot', Date.now() >= botUntil ? null : {
+            title: `YouTube paused until ${until}`,
+            text: 'YouTube requested verification. Try again after the pause or review your sign-in settings.',
+            tone: 'danger', closable: true,
+            action: { label: 'Site cookies', run: () => {
+                openSettings('downloads');
+                const field = $('#setting-ytdlpCookies');
+                field.scrollIntoView({ block: 'center' });
+                field.focus();
+            } },
+        });
     }
     api.onYtdlpNotice(({ botCheckUntil, resumed }) => {
         const fresh = Date.now() >= botUntil;
         botUntil = botCheckUntil;
         paintBotNotice();
-        if (fresh && !resumed) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
+        if (fresh && !resumed) toast('YouTube requested verification. Previews and downloads are paused.', 'err');
         clearTimeout(paintBotNotice.timer);
         paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });
@@ -4847,16 +4857,18 @@
     const AHEAD_AT_ONCE = 6;
     const AHEAD_MAX_SECONDS = 30 * 60;
     const AHEAD_GIVE_UP_MS = 90 * 1000;
-    // YouTube sounds are streamed and decoded in full to draw their waveform: only short ones ahead
+    // Streamed audio is decoded in full for waveforms. Only fetch short clips ahead
     // (long ones get theirs once hovered or opened).
-    const AHEAD_MAX_YT_SECONDS = 8 * 60;
-    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_YT_SECONDS : AHEAD_MAX_SECONDS);
+    const AHEAD_MAX_STREAM_SECONDS = 8 * 60;
+    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_STREAM_SECONDS : AHEAD_MAX_SECONDS);
     // A card that comes into view goes to the front of the queue.
     function aheadFirst(item) {
         const i = aheadQueue.indexOf(item);
         if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
     }
-    const aheadWanted = items => items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
+    // A background YouTube lookup can pause downloads too. Wait for hover or Player.
+    const aheadWanted = items => items.filter(i => i.source !== 'youtube' &&
+        !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
     // Links not looked up yet start when their card nears the screen (cards rebuilt by a repaint need watching again).
     function observeAhead(items) {
         const need = aheadWanted(items).filter(i => i.ytdlp && !i.preview);
@@ -4914,9 +4926,7 @@
             if (w && w.peaks) setPeaks(item, w.peaks, true);
             // The measurement may be remembered from an earlier day: make sure the file is here too.
             if (await api.previewFile(item.key).catch(() => null)) { cachedAhead.add(item.key); capSize(cachedAhead); }
-        } else if (item.ytdlp) {
-            if (item.source === 'youtube') await videoStream(item);
-        } else if (item.preview) {
+        } else if (!item.ytdlp && item.preview) {
             const f = await api.previewFile(item.key).catch(() => null);
             if (f) item.previewFile = f;
         }
@@ -5164,8 +5174,8 @@
             (async () => {
                 try {
                     if (item.lazy && !item.localFile) await lookUpFiles(item, { quiet: true });
-                    // YouTube sounds: only the link now (so hovering plays at once); their waveform comes
-                    // from the audio once you've listened.
+                    // YouTube waveforms come from playback. Tiles can enter this queue independently of cards.
+                    if (item.source === 'youtube' && !item.localFile && !item.ready) return;
                     if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { await stream(item); return; }
                     const which = whichFor(item);
                     const w = which && await backgroundWave(item, which);

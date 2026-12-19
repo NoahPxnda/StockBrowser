@@ -192,3 +192,77 @@ test('player: a pasted YouTube link falls back to YouTube\'s player like a card'
     assert.doesNotMatch(embedded, /direct/);
     assert.match(embedded, /ytVideo \? item\.noVideoStream/);
 });
+
+test('browsing skips YouTube preview lookups but keeps other previews queued', () => {
+    const src = require('fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const queued = [], observed = [];
+    const items = ['audio', 'video'].map(kind => ({ key: kind, kind, source: 'youtube', ytdlp: true }));
+    items.push({ key: 'other', kind: 'audio', source: 'link', ytdlp: true });
+    items.push({ key: 'direct', kind: 'video', preview: 'clip.mp4' });
+    const fetchAll = require('node:vm').runInNewContext(
+        src.slice(src.indexOf('const aheadWanted'), src.indexOf('const nearObserver')) + '\nfetchAllAhead',
+        { aheadQueue: queued, pumpAhead() {}, tooLongAhead: () => false,
+          document: { querySelectorAll: () => items.map(dataset => ({ dataset })) },
+          nearObserver: { observe: card => observed.push(card.dataset.key) } });
+    fetchAll(items);
+    assert.deepStrictEqual(observed, ['other']);
+    assert.deepStrictEqual(queued.map(i => i.key), ['direct']);
+});
+
+test('drawing a YouTube audio tile never requests a stream before playback', () => {
+    const src = require('fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const calls = [];
+    const waveQueue = [{ source: 'youtube', kind: 'audio', ytdlp: true }];
+    require('node:vm').runInNewContext(
+        src.slice(src.indexOf('async function pumpWaves'), src.indexOf('function fmtGain')) + '\npumpWaves()',
+        { waveQueue, waves: new Map(), waveBusy: 0, stream: item => calls.push(item) });
+    assert.equal(waveQueue.length, 0);
+    assert.equal(calls.length, 0);
+});
+
+test('age verification stays local to the video and does not trigger a bot pause', async () => {
+    const y = fakeYtdlp();
+    y.run = async () => ['', 'ERROR: [youtube] abc: Sign in to confirm your age'];
+    await assert.rejects(y.info('https://youtu.be/aaaaaaaaaaa'), /Site cookies/);
+    assert.equal(y.paused(), false);
+});
+
+test('YouTube metadata and downloads share spacing, other sites and cancellation stay responsive', async t => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 });
+    const y = fakeYtdlp();
+    y.find = async () => 'nonexistent-test-downloader';
+    const starts = [];
+    y.run = async () => { starts.push(Date.now()); return ['{}', '']; };
+    await y.info('https://youtu.be/aaaaaaaaaaa');
+    const next = y.info('https://youtu.be/bbbbbbbbbbb');
+    const ac = new AbortController();
+    const download = y.download(YT, 'x', {}, null, ac.signal);
+    await y.info('https://vimeo.com/1');
+    ac.abort();
+    await assert.rejects(download, e => e.cancelled);
+    t.mock.timers.tick(4999);
+    assert.deepEqual(starts, [10000, 10000]);
+    t.mock.timers.tick(1);
+    await next;
+    assert.deepEqual(starts, [10000, 10000, 15000]);
+});
+
+test('Windows bot message with a damaged apostrophe still pauses YouTube', () => {
+    const y = fakeYtdlp();
+    assert.equal(y.noteBotCheck('ERROR: [youtube] abc: Sign in to confirm you\ufffdre not a bot.'), true);
+    assert.ok(y.paused());
+});
+
+test('bot notice opens Site cookies without enabling account access', () => {
+    const src = require('fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const actions = [];
+    let notice;
+    const field = { focus() { actions.push('focus'); }, scrollIntoView() {} };
+    require('node:vm').runInNewContext(
+        src.slice(src.indexOf('function paintBotNotice'), src.indexOf('api.onYtdlpNotice')) + '\npaintBotNotice()',
+        { botUntil: Date.now() + 60000, notices: { set: (_, n) => { notice = n; } },
+          openSettings: page => actions.push(page), $: selector => selector === '#setting-ytdlpCookies' && field });
+    assert.equal(notice.action.label, 'Site cookies');
+    notice.action.run();
+    assert.deepEqual(actions, ['downloads', 'focus']);
+});

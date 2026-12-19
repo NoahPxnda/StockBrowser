@@ -6,7 +6,7 @@ const path = require('path');
 const vm = require('vm');
 
 test('a group card is found under its real key right after adoptRealIds', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8').replace(/\r\n/g, '\n');
     // One top-level declaration, from its first line to the closing brace of the function that follows it.
     const slice = from => { const at = src.indexOf(from); return src.slice(at, src.indexOf('\n    }\n', at) + 7); };
     const code = [

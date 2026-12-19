@@ -72,6 +72,7 @@ class LocalMedia {
         this.sigMemo = new CappedMap(); // path -> file signature (cachedTags)
         this.tagMemo = new CappedMap(); // file signature -> tags read earlier (or null)
         this.audioHeaders = new CappedMap(); // measured input durations, keyed by the current file signature
+        this.videoDurations = new CappedMap(); // any-stream durations (video), kept apart: they prove no audio stream
     }
 
     cacheDir() {
@@ -225,6 +226,7 @@ class LocalMedia {
         try {
             sig = fileSig(file);
             if (this.audioHeaders.has(sig)) return { ...this.audioHeaders.get(sig) };
+            if (anyStream && this.videoDurations.has(sig)) return { ...this.videoDurations.get(sig) };
         } catch { return { state: 'unavailable', reason: 'unavailable' }; }
         if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
         const result = await new Promise(resolve => {
@@ -267,6 +269,7 @@ class LocalMedia {
             try { if (fileSig(file) !== sig) return { state: 'unavailable', reason: 'changed' }; }
             catch { return { state: 'unavailable', reason: 'changed' }; }
             if (!anyStream) this.audioHeaders.set(sig, result); // the cache is evidence of an audio stream
+            else if (!/^(\\\\|\/\/)/.test(file)) this.videoDurations.set(sig, result); // shortcut: a network path may change without its size or date moving, so it is probed every time
         }
         return { ...result };
     }

@@ -178,3 +178,22 @@ test('startup enforces five logs and ten bounded reports and monitoring ignores 
     assert.equal(data.filter(r => r.event === 'loop.stall').reduce((n, r) => n + r.count, 0), 1);
     assert.equal(data.filter(r => r.event === 'sampling.gap').length, 1);
 });
+
+test('each freeze entry carries its own delay, longest operation and longest load or grouping step', () => {
+    const dir = require('./helpers').tempDir();
+    const log = new (require('../plugin/core/devlog').DevLog)(dir);
+    const minute = (delay, steps) => {
+        steps();
+        log.loopDelay = { max: delay * 1e6, reset() {}, disable() {} };
+        log.lastSample = Date.now();
+        log.sample();
+        log.flush();
+    };
+    minute(700, () => { log.note('step', 'groups.refresh', 640); log.info('ipc', 'stock:browse', { event: 'stock:browse', ms: 900 }); log.note('step', 'index.load', 90); });
+    minute(300, () => log.info('ipc', 'stock:search', { event: 'stock:search', ms: 250 }));
+    minute(400, () => {});
+    log.close();
+    const stalls = require('../tools/newlogs').readLines(dir).filter(r => r.event === 'loop.stall')
+        .map(r => [r.delayMs, r.operation, r.operationMs, r.step, r.stepMs]);
+    assert.deepEqual(stalls, [[700, 'stock:browse', 900, 'groups.refresh', 640], [300, 'stock:search', 250, undefined, undefined], [400, undefined, undefined, undefined, undefined]]);
+});

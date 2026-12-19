@@ -8,8 +8,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EVENT = 16 * 1024;
 const SLOW_MS = 800;
 const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
-const NUMBERS = new Set('modules ready window didFinishLoad renderer_stateLoaded renderer_firstPaint renderer_firstResults ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs batch relations skipped salvaged windows calls skippedRelations'.split(' '));
-const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step division name'.split(' '));
+const NUMBERS = new Set('modules ready window didFinishLoad renderer_stateLoaded renderer_firstPaint renderer_firstResults ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs batch relations skipped salvaged windows calls skippedRelations operationMs stepMs'.split(' '));
+const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step division name operation'.split(' '));
 const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled', 'fast']);
 for (const key of ['workingSetMiB', 'deltaMiB', 'growthMiB', 'privateMiB', 'peakWorkingSetMiB', 'freeSystemMiB', 'processCount', 'pid',
     'cpuPercent', 'page', 'viewId', 'cardCount', 'rendererHeapMiB', 'blinkMiB']) NUMBERS.add(key);
@@ -96,6 +96,7 @@ class DevLog {
         this.reportPending = false;
         this.lastReportWrite = 0;
         this.totalDropped = 0;
+        this.longest = {}; // since the last sample: { operation, operationMs, step, stepMs }
         this.context = new AsyncLocalStorage();
     }
     write(lvl, area, msg, extra = {}) {
@@ -107,6 +108,7 @@ class DevLog {
             const operationId = this.context.getStore()?.operationId;
             if (operationId) row.operationId = operationId;
             row.count = 1;
+            if (row.event !== 'sampling.gap') this.note('operation', row.event, row.ms);
             const key = `${row.area}|${row.event}|${row.code || row.status || ''}|${row.stack?.split('\n')[0] || ''}`;
             const incident = lvl === 'error' || row.event === 'loop.stall';
             if (row.area !== 'memory' && (!incident || !this.repeats.has(key))) { // RAM samples would push out the real operation history
@@ -119,7 +121,9 @@ class DevLog {
                 if (this.incidents.size > 64) this.incidents.delete(this.incidents.keys().next().value);
                 this.reportPending = true;
                 const repeat = this.repeats.get(key);
-                if (repeat) { repeat.count++; repeat.lastTime = row.t; }
+                // Each freeze entry carries its own minute's numbers, not the first one's.
+                if (repeat && row.event === 'loop.stall') this.repeats.set(key, { ...row, count: repeat.count + 1, firstTime: repeat.firstTime, lastTime: row.t });
+                else if (repeat) { repeat.count++; repeat.lastTime = row.t; }
                 else {
                     if (this.repeats.size >= 256) { const k = this.repeats.keys().next().value; const r = this.repeats.get(k); if (r.count) this.enqueue(r); this.repeats.delete(k); }
                     this.repeats.set(key, { ...row, count: 0, firstTime: row.t, lastTime: row.t });
@@ -139,6 +143,10 @@ class DevLog {
             } else this.enqueue(row);
             if (!this.timer) { this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 1000); this.timer.unref(); }
         } catch { /* diagnostics must not change operation behavior */ }
+    }
+    // Keeps the longest name and duration seen since the last sample, for the next freeze entry.
+    note(slot, name, ms) {
+        if (Number.isFinite(ms) && !(ms <= this.longest[`${slot}Ms`])) Object.assign(this.longest, { [slot]: name, [`${slot}Ms`]: Math.round(ms) });
     }
     enqueue(row) {
         const line = JSON.stringify({ ...row, seq: this.seq + 1 }) + '\n', bytes = Buffer.byteLength(line);
@@ -334,11 +342,13 @@ class DevLog {
         this.lastSample = now;
         const delayMs = Math.round((this.loopDelay?.max || 0) / 1e6);
         this.loopDelay?.reset();
+        const longest = this.longest;
+        this.longest = {};
         if (gap > 90000) { this.info('app', 'sampling gap', { event: 'sampling.gap', ms: gap }); return; }
         const rssMB = Math.round(process.memoryUsage().rss / 1048576);
         const s = this.samples || (this.samples = { samples: 0, maxRssMB: 0, maxDelayMs: 0 });
         s.samples++; s.maxRssMB = Math.max(s.maxRssMB, rssMB); s.maxDelayMs = Math.max(s.maxDelayMs, delayMs);
-        if (delayMs >= 200 || rssMB > 2048) this.error('app', 'abnormal sample', { event: delayMs >= 200 ? 'loop.stall' : 'memory.spike', delayMs, rssMB });
+        if (delayMs >= 200 || rssMB > 2048) this.error('app', 'abnormal sample', { event: delayMs >= 200 ? 'loop.stall' : 'memory.spike', delayMs, rssMB, ...(delayMs >= 200 && longest) });
         if (s.samples >= 5) { this.snapshot(s); this.samples = null; }
     }
 }

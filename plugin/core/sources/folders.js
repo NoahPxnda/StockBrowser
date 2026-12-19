@@ -375,12 +375,15 @@ function typeAllows(settings) {
 
 const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).digest('hex').slice(0, 16);
 
+let freesoundFromName; // looked up once, on first use: freesound.js needs this file
 // A file that yt-dlp downloaded from YouTube (the video ID is in its name) knows its original page.
 function sourcePage(f) {
     if (f.kind === 'image') return '';
     const id = videoIdFromName(f.name);
     if (id) return `https://www.youtube.com/watch?v=${id}`;
-    const snd = f.kind === 'audio' && require('./freesound').freesoundFromName(f.name); // lazy: freesound.js needs this file
+    if (f.kind !== 'audio') return '';
+    freesoundFromName ||= require('./freesound').freesoundFromName;
+    const snd = freesoundFromName(f.name);
     return snd ? `https://freesound.org/s/${snd.id}/` : '';
 }
 

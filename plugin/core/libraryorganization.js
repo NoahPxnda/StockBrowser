@@ -333,7 +333,8 @@ class LibraryOrganization {
 
     project(files) {
         const { state, revision } = this.doc;
-        const raw = new Map(files.map(f => [require('./sources/folders').fileKey(f), f]));
+        const { fileKey } = require('./sources/folders'); // once: a lookup per file is slow in Resolve's Electron
+        const raw = new Map(files.map(f => [fileKey(f), f]));
         for (const a of this.inventory.values()) if (!raw.has(a.key)) raw.set(a.key, { key: a.key, asset: a, path: a.localFile, kind: a.kind, name: a.title, rel: a.title, top: path.dirname(a.localFile || '.'), root: path.dirname(a.localFile || '.') });
         const sections = new Map(state.sections.map(s => [s.id, s.label.value]));
         const byId = new Map();
@@ -354,11 +355,17 @@ class LibraryOrganization {
             sectionsByGroup.get(s.groupId).push(s);
         }
         const rank = (a, b) => rankOf(a) - rankOf(b) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
+        const episodes = new Map(); // each name is parsed once, not once per comparison
+        const episodeOf = f => {
+            let e = episodes.get(f);
+            if (!e) episodes.set(f, e = episodeNumber(f.name || f.path));
+            return e;
+        };
         const memberRank = (a, b) => {
             if (a.order?.origin === 'manual' || b.order?.origin === 'manual') return (a.order?.origin === 'manual' ? a.order.value : Infinity) - (b.order?.origin === 'manual' ? b.order.value : Infinity);
             const left = raw.get(a.assetKey), right = raw.get(b.assetKey);
             if (left?.kind === 'video' && right?.kind === 'video') {
-                const x = episodeNumber(left.name || left.path), y = episodeNumber(right.name || right.path);
+                const x = episodeOf(left), y = episodeOf(right);
                 if (x.episode != null || y.episode != null) return (x.season ?? Infinity) - (y.season ?? Infinity) || (x.episode ?? Infinity) - (y.episode ?? Infinity);
             }
             return natural(left?.name || a.assetKey, right?.name || b.assetKey) || natural(a.assetKey, b.assetKey);

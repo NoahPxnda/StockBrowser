@@ -67,6 +67,8 @@ function readSetup(text) {
     validateFolders(data.settings);
     const patch = {};
     for (const [k, v] of Object.entries(data.settings)) if (Object.hasOwn(DEFAULTS, k) && !ALWAYS_DROPPED.has(k) && !LOCAL_ONLY.has(k)) patch[k] = v;
+    // Backups from before music had its own setting.
+    if ('normalizeSounds' in patch && !('normalizeMusic' in patch)) patch.normalizeMusic = patch.normalizeSounds;
     return patch;
 }
 

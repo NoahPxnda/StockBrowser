@@ -75,7 +75,7 @@ function timelineHandler(bridge, { transfer, confirm, convert = false, partOnly 
         chooseProfile: () => convert ? 'copy' : null, cancellable: (_, fn) => fn(),
         converter: { convert: async () => ({ path: 'C:/Lib/copy.mp4' }) },
         conversions: { record: (_, info, project) => records.push({ ...project }) },
-        saveGroup: () => 'video', DEFAULT_BINS: { video: 'Videos' }, soundSettings: () => ({}),
+        saveGroup: () => 'video', DEFAULT_BINS: { video: 'Videos' }, timelineNormalize: () => null,
         mainWindow: {}, dialog: { showMessageBox: async (_, options) => {
             prompts.push(options);
             return { response: await confirm(options, prompts.length) };
@@ -898,10 +898,31 @@ test('a sound is normalized by Resolve on the timeline, not by a copy on disk', 
     assert.deepEqual(f.log.find(l => l[0] === 'Normalize'), ['Normalize', 1, { normalizationMode: 'ITU-R BS.1770-4', targetLoudness: -16, setLevelMode: 'independent' }]);
     await b.addToTimeline('C:\Lib\p.mp3', 'audio', 1, { normalize: { mode: 'peak', target: -1 } });
     assert.equal(f.log.filter(l => l[0] === 'Normalize')[1][2].normalizationMode, 'Sample Peak Program');
-    await b.addToTimeline('C:\Lib\v.mp4', 'video', 1, { normalize: { mode: 'peak', target: -1 } });
-    assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'videos are left alone');
     await b.addToTimeline('C:\Lib\off.mp3', 'audio', 1);
     assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'setting off: no normalizing');
+});
+
+test("a video's linked sound is normalized; silent and picture-only videos are left alone", async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const normalize = { mode: 'peak', target: -1 };
+    const count = () => f.log.filter(l => l[0] === 'Normalize').length;
+    assert.equal((await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize })).normalized, true);
+    await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize, media: 'audio' });
+    assert.equal(count(), 2);
+    await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize, media: 'video' });
+    await b.addToTimeline('C:/Lib/silent.mp4', 'video', 1, { normalize });
+    assert.equal(count(), 2);
+});
+
+test('music, sounds and videos each use their own normalize setting', () => {
+    const { timelineNormalize } = require('../plugin/core/normalize');
+    const values = { normalizeMusic: 'loudness', normalizeSounds: 'peak', normalizeVideo: 'off' };
+    const of = group => timelineNormalize({ get: k => values[k] }, group);
+    assert.deepEqual(of('music'), { mode: 'loudness', target: -16 });
+    assert.deepEqual(of('sfx'), { mode: 'peak', target: -1 });
+    assert.equal(of('video'), null);
+    assert.equal(of('image'), null);
 });
 
 test('two imports of the same file started together import it once', async () => {

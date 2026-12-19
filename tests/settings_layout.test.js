@@ -53,7 +53,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         general: ['uiScale', 'theme', 'hideHelp', 'animations', 'updateChecks'],
         browsing: ['hoverKey', 'hoverPreviews', 'previewDownloads', 'smooth4kHover', 'gifAutoplay', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'autoLoadMore', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
-        downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'copySiteTags', 'youtubeMode', 'ytdlpCookies', 'ytdlpPath', 'normalizeSounds', 'sa.lufs', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],
+        downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'copySiteTags', 'youtubeMode', 'ytdlpCookies', 'ytdlpPath', 'normalizeMusic', 'normalizeSounds', 'normalizeVideo', 'sa.lufs', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],
         library: ['onlineCovers'],
         places: ['movePlayhead', 'creditsStyle', 'openWithResolve', 'quitWithResolve'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],

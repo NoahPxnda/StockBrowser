@@ -35,7 +35,7 @@ const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
-const { Normalizer, soundSettings } = require('./core/normalize');
+const { Normalizer, soundSettings, timelineNormalize } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
@@ -1255,10 +1255,7 @@ function registerHandlers() {
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        // Sounds: Resolve's Normalize Audio Levels on the placed clip (Settings > Downloads > Normalize sounds).
-        const mode = settings.get('normalizeSounds');
-        const sa = soundSettings(settings.get('soundAdvanced'));
-        const normalize = mode === 'peak' || mode === 'loudness' ? { mode, target: mode === 'peak' ? sa.peak : sa.lufs } : null;
+        const normalize = timelineNormalize(settings, saveGroup(r.asset));
         const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
         let noTimeline = opts?.destination?.poolOnly ? 'pool' : null;
         for (;;) {

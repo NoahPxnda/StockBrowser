@@ -29,6 +29,14 @@ function soundSettings(raw) {
     return out;
 }
 
+// How Resolve should level a clip of this save group on the timeline (Settings > Downloads > Processing), or null.
+function timelineNormalize(settings, group) {
+    const mode = settings.get({ music: 'normalizeMusic', sfx: 'normalizeSounds', video: 'normalizeVideo' }[group]);
+    if (mode !== 'peak' && mode !== 'loudness') return null;
+    const s = soundSettings(settings.get('soundAdvanced'));
+    return { mode, target: mode === 'peak' ? s.peak : s.lufs };
+}
+
 function candidates(custom) {
     const list = [];
     if (custom) list.push(custom);
@@ -249,4 +257,4 @@ class Normalizer {
     }
 }
 
-module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings };
+module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, timelineNormalize };

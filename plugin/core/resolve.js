@@ -461,7 +461,7 @@ class ResolveBridge {
     // 'video' picture only, 'audio' sound only.
     // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
     // stays in the Media Pool).
-    // normalize: { mode: 'peak' | 'loudness', target } levels a sound on the timeline (Resolve's Normalize
+    // normalize: { mode: 'peak' | 'loudness', target } levels the placed sound (a video's linked sound too) on the timeline (Resolve's Normalize
     // Audio Levels), so the library keeps one file per sound.
     addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null, noTimeline, confirm } = {}) {
         return this.inTurn(async () => {
@@ -541,11 +541,13 @@ class ResolveBridge {
             }
             // Placement is committed. A closed project can invalidate even reads from the new item.
             let audioTrack = null;
+            let sounds = soundOnly ? [newItem] : [];
             // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
             try {
-                if (both && (await newItem.GetLinkedItems?.())?.length) audioTrack = track;
+                if (both) sounds = (await newItem.GetLinkedItems?.()) || [];
+                if (both && sounds.length) audioTrack = track;
             } catch { /* linked sound unknown */ }
-            const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize, check) : undefined;
+            const normalized = normalize && sounds.length ? await normalizeLevel(this.resolve, tl, sounds, normalize, check) : undefined;
             // AppendToTimeline moves the playhead on its own: put it back when it should stay.
             try {
                 const end = movePlayhead && newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
@@ -558,9 +560,9 @@ class ResolveBridge {
     }
 }
 
-// Resolve's Normalize Audio Levels on one timeline item. False when this Resolve can't (before 21) or refuses:
+// Resolve's Normalize Audio Levels on timeline items. False when this Resolve can't (before 21) or refuses:
 // the clip stays placed at its own level.
-async function normalizeLevel(resolve, tl, item, { mode, target }, check) {
+async function normalizeLevel(resolve, tl, items, { mode, target }, check) {
     try {
         if (!tl.NormalizeAudioLevel || !tl.GetNormalizeAudioModes) return false;
         const modes = (await tl.GetNormalizeAudioModes()) || [];
@@ -570,7 +572,7 @@ async function normalizeLevel(resolve, tl, item, { mode, target }, check) {
         const independent = resolve && await resolve.NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT;
         if (independent != null) opts.setLevelMode = independent;
         await check();
-        return !!(await tl.NormalizeAudioLevel([item], opts));
+        return !!(await tl.NormalizeAudioLevel(items, opts));
     } catch { return false; }
 }
 

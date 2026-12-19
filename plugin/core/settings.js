@@ -77,7 +77,10 @@ const DEFAULTS = {
     youtubeFolders: [],        // folders only checked for earlier yt-dlp downloads (not searchable, not in the library)
     ytdlpPath: '',             // empty = find it on PATH
     ytdlpCookies: '',          // '' | firefox | file: signed-in cookies yt-dlp may use for downloads and pasted links
-    normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
+    // Resolve's Normalize Audio Levels on clips added to the timeline, per type: off | peak | loudness
+    normalizeMusic: 'off',
+    normalizeSounds: 'off',
+    normalizeVideo: 'off',
     convertVideo: '',          // '' | dnxhr | prores | mp4: videos are converted when added to the timeline / Media Pool (needs ffmpeg)
     convertAudio: '',          // '' | wav
     convertSaveTo: 'library',  // library (<library>Converted) | beside (next to the original; those copies are never cleaned up)
@@ -170,6 +173,8 @@ class Settings {
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
         this.vaulted = pick(saved, VAULTED);
         Object.assign(this.data, editChoices(this.data), choiceValues(this.data));
+        // normalizeSounds used to cover music too.
+        if (Object.hasOwn(saved, 'normalizeSounds') && !Object.hasOwn(saved, 'normalizeMusic')) this.data.normalizeMusic = saved.normalizeSounds;
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !Object.hasOwn(saved, 'welcomeDone')) this.data.welcomeDone = true;
     }

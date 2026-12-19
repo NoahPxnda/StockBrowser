@@ -27,7 +27,7 @@ async function search({ from = 0, whileLoading = () => {} }) {
         StockSiteSplit: { mixLists: lists => ({ items: lists.flat(), carry: lists.map(() => []) }) },
         StockSearchWait: { SOFT_BUDGET_MS: 3000 }, StockLoadMore: { retryPage: () => null, filteredRetries: () => 0 },
         performance, setTimeout, clearTimeout, h: () => ({}), browseVisible: items => items, cardFor: i => i,
-        searchQuery: () => '', isLink: () => false, libViewKey: () => 'v', readyScope: () => null, warmPics: async () => {},
+        searchQuery: () => '', isLink: () => false, libViewKey: () => 'v', readyScope: () => null, warmPics: async () => {}, fetchBands: async () => {},
         editMode: false, bandsApplied: false, readyFill: false, readyGen: 0, bandsOn: () => false, groupSel: new Set(), inlineOpen: new Set(), inlineCache: new Map(), inlineStale: new Set(), bandLoading: new Set(),
         asksYoutube: () => false, mixSeed: () => 1,
     };

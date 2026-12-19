@@ -1140,7 +1140,7 @@
     function markReady() { readyFill = true; $('#grid').dataset.ready = '1'; }
     // The first cards' pictures are cached: show them in the same frame.
     function showReadyPics() {
-        for (const img of [...$('#grid').querySelectorAll('img[data-src]')].slice(0, 12)) if (!img.getAttribute('src')) img.src = img.dataset.src;
+        for (const img of [...$('#grid').querySelectorAll('img[data-src]')].slice(0, 36)) if (!img.getAttribute('src')) img.src = img.dataset.src;
     }
     const answerOf = (c, response) => ({ name: c.name, key: readyPages.keyOf(c.name, c.args), response });
     const fetchAnswers = calls => Promise.all(calls.map(async c => answerOf(c, await c.run())));
@@ -1151,6 +1151,7 @@
         return Promise.all(answers.map(a => fillLocalThumbs(a.response.items || sortedFiles(a.response.files))));
     }
     async function fillLocalThumbs(items, n = 12) {
+        fetchBands(items);
         const need = items.slice(0, n).filter(i => i.source === 'folders' && !i.localThumb && !i.thumb && (i.kind !== 'audio' || i.playlist));
         await Sel.pool(need, 4, async item => {
             const p = await api.localThumb(item.key).catch(() => null);
@@ -1296,7 +1297,7 @@
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
             if (scope && !hits) answers.push(answerOf(c, structuredClone(r))); // before the panel changes the items
-            if (reset && !keep && !hits) await warmPics(r.items, Math.ceil(36 / calls.length) + 2);
+            if (reset && !keep && !hits) await Promise.all([warmPics(r.items, Math.ceil(36 / calls.length) + 2), fetchBands(r.items)]);
             if (req !== state.reqId) return;
             if (r.counts && state.page === 1) state.libCounts = r.counts;
             buffered.push({ name: c.name, items: r.items });
@@ -1760,6 +1761,8 @@
             if (card.dataset.role !== 'head') { card.style.setProperty('--ratio', card.dataset.closedRatio); queueMasonry(); }
             return;
         }
+        const own = card && itemByKey(card.dataset.key);
+        if (own?.source === 'folders' && own.kind === 'video' && !own.width) return learnShape(own, img.naturalWidth, img.naturalHeight); // a video's thumbnail has its shape
         if (!card || card.dataset.ratioKnown) return;
         card.style.setProperty('--ratio', (img.naturalWidth / img.naturalHeight).toFixed(4));
         card.dataset.ratioKnown = '1';
@@ -6171,14 +6174,27 @@
         bandBucket = new Map();
         for (const i of state.items) if (i.inlineOf) { const list = bandBucket.get(i.inlineOf); if (list) list.push(i); else bandBucket.set(i.inlineOf, [i]); }
     }
+    // A franchise's last answer: a new visit draws it at once (header covers, counts) while the fresh one loads.
+    const bandAnswers = new Map();
+    function keepBand(f, res) { if (f.source === 'folders') { bandAnswers.set(f.key, res); capSize(bandAnswers); } }
+    // The first franchises' albums and header covers, read before their bands are drawn (at most `ms`).
+    function fetchBands(items, ms = 300) {
+        const first = items.filter(i => i.source === 'folders' && LV.isFranchise(i) && !bandAnswers.has(i.key)).slice(0, 12);
+        if (!first.length) return Promise.resolve();
+        return Promise.race([
+            Promise.allSettled(first.map(async f => { const res = await api.openPlaylist(f.key, { category: f.category }); keepBand(f, res); await warmPics(res.items, 4, ms); })),
+            new Promise(r => setTimeout(r, ms)),
+        ]);
+    }
     function startBandLoad(f) {
+        if (!editMode && !inlineCache.has(f.key) && bandAnswers.has(f.key)) { inlineCache.set(f.key, bandAnswers.get(f.key)); inlineStale.add(f.key); }
         const r = inlineCache.get(f.key);
         if ((!r || inlineStale.has(f.key)) && !bandLoading.has(f.key)) {
             bandLoading.add(f.key); inlineStale.delete(f.key);
             const req = state.reqId; // a new search started meanwhile: this answer belongs to the old one
             api.openPlaylist(f.key, { category: f.category }).then(res => {
                 if (req !== state.reqId) return;
-                inlineCache.set(f.key, res);
+                inlineCache.set(f.key, res); keepBand(f, res);
                 state.items = LV.removeMembers(state.items, f.key);
             }).catch(() => { if (req === state.reqId) inlineCache.set(f.key, { items: [], sections: [] }); })
                 // A stale answer still frees the key (a soft reset keeps bandLoading) and repaints, so the new search loads the band itself.

@@ -188,6 +188,14 @@ class LocalMedia {
         return peaks ? this.keep(sig, { peaks, gainDb: null }) : null;
     }
 
+    // The picture thumb() or embeddedCover() saved earlier, without making one: a path, null (known to have none)
+    // or undefined (not looked at yet).
+    saved(file, cover = false) {
+        let out;
+        try { out = path.join(this.cacheDir(), `${fileSig(file)}${cover ? '.cover' : ''}.jpg`); } catch { return null; }
+        return fs.existsSync(out) ? out : cover && fs.existsSync(`${out}.none`) ? null : undefined;
+    }
+
     // A small JPEG for an image or video, or null. Uses Windows' thumbnail maker first
     // (fast, also knows video frames), ffmpeg as a fallback.
     async thumb(file, kind, { spawnFn = spawn } = {}) {

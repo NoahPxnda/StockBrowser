@@ -51,7 +51,7 @@ const { YtDlp, cookiesFile, saveCookies, qualityLabel, videoIdFromName, youtubeS
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
-const { groupCover, coverCandidates, albumExists } = require('./core/covers');
+const { groupCover, savedGroupCover, coverCandidates, albumExists } = require('./core/covers');
 const { clean: cleanOrganizationName, DIVISIONS, TAG_LIMIT } = require('./core/organization');
 const { importDrop, undoDrop, replanDrop, wavDuration } = require('./core/dropimport');
 const { within } = require('./core/diskview');
@@ -294,12 +294,14 @@ async function decorate(items) {
     const inProject = new Set((await bridge.inProject(paths, { onFresh: poolFresh }).catch(() => [])).map(p => p.toLowerCase()));
     const fixes = library.categoryOverrides();
     const albumCovers = new Map();
-    return Promise.all(items.map(async a => {
+    return Promise.all(items.map(async (a, i) => {
         a = org().asset(a);
         const s = status[a.key];
         return {
             ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
+            // The first cards only: a folder can hold thousands, and each picture is a disk check.
+            ...(i < 60 ? await savedPicture(a) : null),
             ...(await trackCover(a, albumCovers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             // A downloaded part never stands in for the clip in the player: marks count from the clip's start.
@@ -485,8 +487,16 @@ function manualGroupCover(g) {
     const reviewed = org().coverOverride(g.id);
     return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, org().doc?.migration) : reviewed;
 }
-function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
+function folderCover(group, find = groupCover) {
+    return find(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
+}
+
+// A listed folder card's picture, when it was saved earlier: the card then draws with it instead of asking afterwards.
+async function savedPicture(a) {
+    if (a.source !== 'folders' || a.localThumb || a.thumb) return null;
+    const p = a.group ? await folderCover(a.group, savedGroupCover).catch(() => null)
+        : a.localFile && a.kind !== 'audio' ? localMedia.saved(a.localFile) : null;
+    return p ? { localThumb: p } : null;
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can

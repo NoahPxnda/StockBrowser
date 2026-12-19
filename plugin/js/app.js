@@ -4915,8 +4915,10 @@
         // A downloaded section cannot stand in for the full result.
         return state.settings.previewDownloads === false || !(item.localFile || (item.ready && !/@\d/.test(item.downloaded)));
     }
+    // Play on hover off, or this site's previews off: only opening or playing an item loads its preview.
+    const aheadOff = item => state.settings.hoverPreviews === false || previewsOff(item);
     async function fetchAhead(item) {
-        if (item.localFile || item.ready || previewsOff(item)) return; // on disk already, or previews off
+        if (item.localFile || item.ready || aheadOff(item)) return; // on disk already, or previews off
         if (item.lazy && !(await lookUpFiles(item, { quiet: true }))) return;
         if (tooLongAhead(item)) return; // its length may only be known now
         if (item.kind === 'audio') {
@@ -5176,7 +5178,7 @@
                     if (item.lazy && !item.localFile) await lookUpFiles(item, { quiet: true });
                     // YouTube waveforms come from playback. Tiles can enter this queue independently of cards.
                     if (item.source === 'youtube' && !item.localFile && !item.ready) return;
-                    if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { await stream(item); return; }
+                    if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { if (!aheadOff(item)) await stream(item); return; }
                     const which = whichFor(item);
                     const w = which && await backgroundWave(item, which);
                     if (w && w.peaks) setPeaks(item, w.peaks);

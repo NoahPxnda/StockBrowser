@@ -220,6 +220,25 @@ test('drawing a YouTube audio tile never requests a stream before playback', () 
     assert.equal(calls.length, 0);
 });
 
+test('previews turned off: nothing is fetched ahead, for every site or just one', async () => {
+    const src = require('fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const run = async settings => {
+        const calls = [];
+        const item = { key: 'v', kind: 'video', source: 'pixabay', preview: 'clip.mp4' };
+        const link = { key: 'a', kind: 'audio', source: 'link', ytdlp: true };
+        const fetchAhead = require('node:vm').runInNewContext(
+            src.slice(src.indexOf('function previewsOff'), src.indexOf('// Levels already measured')) +
+            src.slice(src.indexOf('async function pumpWaves'), src.indexOf('function fmtGain')) + '\npumpWaves(); fetchAhead',
+            { state: { settings }, tooLongAhead: () => false, waveQueue: [link], waves: new Map(), waveBusy: 0,
+              stream: async i => { calls.push(i.key); }, api: { previewFile: async key => { calls.push(key); } } });
+        await fetchAhead(item);
+        return calls.sort();
+    };
+    assert.deepEqual(await run({}), ['a', 'v']);
+    assert.deepEqual(await run({ hoverPreviews: false }), []);
+    assert.deepEqual(await run({ noPreview: ['pixabay', 'link'] }), []);
+});
+
 test('age verification stays local to the video and does not trigger a bot pause', async () => {
     const y = fakeYtdlp();
     y.run = async () => ['', 'ERROR: [youtube] abc: Sign in to confirm your age'];

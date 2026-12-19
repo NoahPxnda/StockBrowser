@@ -93,5 +93,12 @@
         return h ? `${h}:${pad(m)}:${rest}` : `${m}:${rest}`;
     }
 
-    return { snap, setIn, setOut, isSet, clearOne, toPart, guessFps, shuttle, timecode, MAX_SHUTTLE };
+    // Left edge of a card's waveform, measured in the box that holds `mark` (its playline or mark band).
+    // The canvas sits inside .audio-face, which may itself be inset in that box.
+    function waveLeft(wave, mark) {
+        const face = wave.offsetParent;
+        return wave.offsetLeft + (face && face !== mark.parentElement ? face.offsetLeft : 0);
+    }
+
+    return { snap, setIn, setOut, isSet, clearOne, toPart, guessFps, shuttle, timecode, waveLeft, MAX_SHUTTLE };
 });

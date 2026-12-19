@@ -586,7 +586,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const b = Math.min(1, (m.out ?? dur) / dur);
         const wave = item.kind === 'audio' && card.querySelector('canvas.wave');
         if (wave && wave.offsetWidth) {
-            band.style.left = `${wave.offsetLeft + a * wave.offsetWidth}px`;
+            band.style.left = `${Marks.waveLeft(wave, band) + a * wave.offsetWidth}px`;
             band.style.width = `${(b - a) * wave.offsetWidth}px`;
         } else {
             band.style.left = `${a * 100}%`;

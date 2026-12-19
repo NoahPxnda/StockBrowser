@@ -27,6 +27,12 @@ test('clearOne removes just that point', () => {
     assert.equal(Marks.isSet(Marks.clearOne(null, 'in')), false);
 });
 
+test('waveLeft counts the inset of the box around a card waveform', () => {
+    const media = {}, face = { offsetLeft: 14 };
+    assert.equal(Marks.waveLeft({ offsetParent: face, offsetLeft: 10 }, { parentElement: media }), 24);
+    assert.equal(Marks.waveLeft({ offsetParent: media, offsetLeft: 10 }, { parentElement: media }), 10, 'waveform directly in the same box');
+});
+
 test('J K L shuttle, frame rate guess and timecode', () => {
     assert.deepEqual([0, 1, 2, 4, 8].map(r => Marks.shuttle(r, 'l')), [1, 2, 4, 8, 8]);
     assert.deepEqual([0, 2, -1, -4].map(r => Marks.shuttle(r, 'j')), [-1, -1, -2, -8]);

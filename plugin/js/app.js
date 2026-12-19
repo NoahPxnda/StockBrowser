@@ -4801,9 +4801,7 @@
                     // Across the waveform only (it starts after the cover, if the card has one); at its
                     // start while the sound is still loading.
                     const at = playFraction(a);
-                    // The canvas sits inside .audio-face, which may itself be inset in .media (the playline's parent).
-                    const faceX = wave.offsetParent && wave.offsetParent !== line.offsetParent ? wave.offsetParent.offsetLeft : 0;
-                    line.style.left = `${faceX + wave.offsetLeft + at * wave.offsetWidth}px`;
+                    line.style.left = `${Marks.waveLeft(wave, line) + at * wave.offsetWidth}px`;
                     hover.raf = requestAnimationFrame(tick);
                 };
                 tick();

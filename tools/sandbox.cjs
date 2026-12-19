@@ -7,7 +7,7 @@
 //   --port   control API port on 127.0.0.1
 //
 // API (all JSON unless noted):
-//   GET  /health                         { ok, ready }
+//   GET  /health                         { ok, ready, visible }
 //   POST /eval      body: JS expression   { value } | { error }   (awaited; runs in the panel page)
 //   POST /cdp       { method, params }    raw Chrome DevTools Protocol result (Accessibility.*, Input.*, Emulation.* ...)
 //   POST /key       { key, mods: ['control','shift','alt'] }      real key press (keyDown, char, keyUp)
@@ -153,7 +153,7 @@ const cdp = async (method, params) => {
 };
 
 const routes = {
-    'GET /health': async () => ({ ok: true, ready: !!win && !win.webContents.isLoading() }),
+    'GET /health': async () => ({ ok: true, ready: !!win && !win.webContents.isLoading(), visible: !!win && win.isVisible() }),
     'POST /eval': async body => {
         try {
             const value = await win.webContents.executeJavaScript(`(async () => (${body}))()`, true);

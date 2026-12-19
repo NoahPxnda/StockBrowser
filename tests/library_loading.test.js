@@ -145,3 +145,67 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     assert.deepEqual(stages.slice(0, 5).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.reconcile', 'entry.list', 'entry.decorate']);
     t.diagnostic(JSON.stringify({ stages }));
 });
+
+// Chunk 327: a warm listing reuses each entry's resolved path instead of joining it again, and every
+// listing still matches a fresh Library (cold caches) after root switches, other writers and file changes.
+test('Warm listings reuse resolved paths and match a fresh Library after every change', async t => {
+    const { pageOf } = require('../plugin/core/librarypage');
+    const { countsOf } = require('../plugin/core/libraryview');
+    const dir = tempDir();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const settings = require('./helpers').settingsFor(path.join(dir, 'a'));
+    const write = (root, rel, body = 'media') => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, body); };
+    const items = {}, overrides = {};
+    for (const root of ['a', 'b']) {
+        for (let i = 0; i < 300; i++) {
+            const rel = path.join('Videos', `src ${i % 7}`, i % 5 ? `v${i}.mp4` : `ciel é ${i}.mp4`);
+            if (i % 23) write(path.join(dir, root), rel, i % 41 || root === 'b' ? 'media' : ''); // missing and empty files
+            if (i % 2) write(path.join(dir, root), path.join('.thumbs', `t${i}.jpg`));
+            const key = `fixture:${i % 4 ? 'video' : 'audio'}:${i}`;
+            const files = { '1080p': { file: rel } };
+            if (i % 11 === 0) files['720p'] = { file: rel };
+            if (i % 13 === 0) files['1080p@10-20'] = { file: rel };
+            if (i % 37 === 0) files['4k'] = { file: `Q:\\gone drive\\clip-${i}.mp4` };
+            if (i % 17 === 0) overrides[key] = 'sfx';
+            items[key] = { asset: { key, source: 'fixture', kind: i % 4 ? 'video' : 'audio', title: `Item ${i}`, tags: '', author: '' },
+                files, thumb: path.join('.thumbs', `t${i}.jpg`), used: i % 3 === 0, projects: i % 6 === 0 ? { p1: 'One' } : undefined,
+                lastUsedAt: new Date(1700000000000 + ((i * 7) % 300) * 1000).toISOString() };
+        }
+    }
+    const library = new Library(settings);
+    fs.mkdirSync(path.dirname(library.indexFile), { recursive: true });
+    fs.writeFileSync(library.indexFile, JSON.stringify({ version: 1, items, overrides }));
+    let tagged = new Set(['fixture:video:5']);
+    const params = () => [{}, { kind: 'video' }, { project: 'p1' }, { tag: 'Sea', tagsOf: k => (tagged.has(k) ? ['Sea'] : []) }, { query: 'item 1' }];
+    const same = label => {
+        const fresh = new Library(settings);
+        for (const p of params()) {
+            const warm = library.list(p), cold = fresh.list(p);
+            assert.deepEqual(warm, cold, `${label}: ${JSON.stringify(p)}`);
+            const pages = [];
+            for (let n = 1, more = true; more; n++) { const pg = pageOf(warm, n, 37); pages.push(...pg.items); more = pg.hasMore; }
+            assert.deepEqual(pages, cold, `${label}: pages`);
+            assert.deepEqual(countsOf(warm), countsOf(cold), `${label}: counts`);
+        }
+    };
+    same('first');
+    const realJoin = path.join;
+    let joins = 0;
+    path.join = (...args) => { joins++; return realJoin(...args); };
+    try { library.list(); } finally { path.join = realJoin; }
+    assert.ok(joins < 30, `a warm listing joins every path again: ${joins} calls for 300 entries`);
+
+    tagged = new Set(['fixture:video:6']); // tag change
+    same('tag change');
+    settings.update({ libraryDir: path.join(dir, 'b') }); // root switch: same relative refs, other files
+    same('root switch');
+    settings.update({ libraryDir: path.join(dir, 'a') });
+    same('root back');
+    const other = new Library(settings); // a concurrent writer (the other running copy)
+    other.mutate(idx => { delete idx.items['fixture:video:1']; idx.items['fixture:video:2'].lastUsedAt = '2030-01-01T00:00:00.000Z'; });
+    same('other writer');
+    fs.rmSync(path.join(dir, 'a', 'Videos', 'src 3', 'v3.mp4')); // (a file emptied in place keeps its folder date: not re-checked, by design)
+    write(path.join(dir, 'a'), path.join('Videos', 'src 2', 'v23.mp4')); // a missing file came back
+    await new Promise(r => setTimeout(r, 600)); // past the directory freshness window
+    same('files changed');
+});

@@ -41,6 +41,20 @@ function fixture(kind) {
         move(x) { emit('pointermove', { altKey: true, clientX: x }); } };
 }
 
+test('hover shows the playhead before playback and clears it on early exit', () => {
+    for (const kind of ['audio', 'video']) {
+        const f = fixture(kind);
+        const line = f.card.querySelector('.playline');
+        line.offsetLeft = 32;
+        line.style.left = '90px';
+        f.context.preview.startHover(f.card, f.item);
+        assert.equal(line.style.display, 'block');
+        assert.equal(line.style.left, kind === 'audio' ? '32px' : '0px');
+        f.context.preview.stopHover();
+        assert.equal(line.style.display, '');
+    }
+});
+
 test('video hover plays on an "In project" card with no duration badge', async () => {
     const f = fixture('video');
     // Only badge is nested in .flags, as on a folder file: the DOM refuses it as an insertBefore reference.

@@ -4739,8 +4739,22 @@
         if (!force && previewsOff(item)) return;
         stopHover();
         hover.card = card;
+        // Show the starting position immediately, keeping the dwell delay for media work.
+        const timed = (item.kind === 'audio' || item.kind === 'video') && !item.playlist &&
+            !item.hoverImage && !/\.gif$/i.test(item.localFile || '') &&
+            (item.preview || item.previewFile || item.localFile || item.lazy || item.ytdlp || item.downloaded);
+        const pending = timed && card.querySelector('.playline');
+        if (pending) {
+            const wave = item.kind === 'audio' && card.querySelector('canvas.wave');
+            pending.style.display = 'block';
+            pending.style.left = wave ? `${Marks.waveLeft(wave, pending)}px` : '0px';
+            hover.pendingLine = pending;
+        }
         // A second visit to the same card can overtake a pending lookup from the first.
-        const timer = hover.timer = setTimeout(async () => {
+        const timer = hover.timer = setTimeout(() => begin().finally(() => {
+            if (hover.timer === timer) clearPendingLine();
+        }), item.kind === 'audio' ? 120 : 220);
+        async function begin() {
             // Fresh downloads may have a ready flag before the next search supplies localFile.
             if (!force && (state.settings.noPreview || []).includes(item.source)) {
                 const localFile = item.localFile || await api.previewFile(item.key, 'local').catch(() => null);
@@ -4823,7 +4837,12 @@
                 };
                 tick();
             }
-        }, item.kind === 'audio' ? 120 : 220);
+        }
+    }
+
+    function clearPendingLine() {
+        if (hover.pendingLine) hover.pendingLine.style.display = '';
+        hover.pendingLine = null;
     }
 
     // The audio link of a yt-dlp result (YouTube...), or null. A failed lookup (timed out, dropped by
@@ -5245,6 +5264,7 @@
     function stopHover(card) {
         if (card && hover.card !== card) return;
         clearTimeout(hover.timer);
+        clearPendingLine();
         hover.timer = null;
         cancelAnimationFrame(hover.raf);
         if (hover.video) { unloadMedia(hover.video); hover.video.remove(); }

@@ -141,6 +141,16 @@ class Searcher {
         if (!ok.length) return runs[0];
         const seen = new Set();
         const lists = ok.map(r => r.items.filter(a => !seen.has(a.key) && seen.add(a.key)));
+        // A site may support only one of the merged kinds. Only sites still paging have
+        // a total in a run without also appearing in that run's exhausted list.
+        const totals = new Map();
+        const paging = new Set();
+        for (const run of ok) {
+            for (const [name, total] of Object.entries(run.totals || {})) {
+                totals.set(name, (totals.get(name) || 0) + total);
+                if (!run.exhausted.includes(name)) paging.add(name);
+            }
+        }
         return { ...ok[0],
             items: interleave(lists),
             hidden: ok.reduce((n, r) => n + (r.hidden || 0), 0),
@@ -148,8 +158,8 @@ class Searcher {
             missingKeys: [...new Set(ok.flatMap(r => r.missingKeys || []))],
             errors: ok.flatMap(r => r.errors || []),
             hasMore: ok.some(r => r.hasMore),
-            exhausted: ok[0].exhausted.filter(n => ok.every(r => r.exhausted.includes(n))),
-            totals: Object.fromEntries(Object.keys(ok[0].totals || {}).map(n => [n, ok.reduce((t, r) => t + (r.totals?.[n] || 0), 0)])),
+            exhausted: [...new Set(ok.flatMap(r => r.exhausted))].filter(n => !paging.has(n)),
+            totals: Object.fromEntries(totals),
             ...(ok.every(r => r.counts) ? { counts: Object.fromEntries(['n', 'groups', 'ungrouped'].map(k => [k, ok.reduce((t, r) => t + r.counts[k], 0)])) } : {}) };
     }
 

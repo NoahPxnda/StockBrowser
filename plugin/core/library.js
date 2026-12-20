@@ -99,7 +99,7 @@ class Library {
         this.inflight = new Map(); // key -> Promise, so double clicks share one download
         this.presence = new Map(); // directory -> (abs file -> present?)
         this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
-        this.indexCache = null; // { mtime, data } for the parsed index file
+        this.indexCache = null; // { stat, data } for the parsed index file
         this.keysVersion = 0; // changes when entries are added/removed/recategorised, or the other running copy wrote
         // shortcut: pending licences live only until restart; persist them if a busy index ever outlasts a session
         this.pendingLicences = new Map(); // key -> bought licence the index could not store yet
@@ -152,15 +152,21 @@ class Library {
 
     readIndex() {
         const file = this.indexFile;
-        let mtime = null;
-        try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
-        if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        const cached = this.indexCache?.stat;
+        // Two panels can atomically replace equal-sized files within one timestamp tick.
+        if (stat && cached && stat.ino === cached.ino && stat.dev === cached.dev &&
+            stat.mtimeMs === cached.mtimeMs && stat.ctimeMs === cached.ctimeMs && stat.size === cached.size) return this.indexCache.data;
+        this.indexCache = null;
         let broken = null;
-        const data = readJson(file, null, copy => { broken = copy; });
+        const data = readJson(file, undefined, copy => { broken = copy; });
         // A corrupt index (or its kept .bad-* copy, after a restart) blocks saves until a valid index is back.
-        this.indexBroken = broken || (data ? null : this.findBadCopy());
-        if (!data || !data.items) return { version: 1, items: {} };
-        if (mtime !== null) { this.indexCache = { mtime, data }; this.keysVersion++; }
+        if (!data?.items || typeof data.items !== 'object' || Array.isArray(data.items)) {
+            this.indexBroken = broken || (data === undefined ? this.findBadCopy() : file);
+            return { version: 1, items: {} };
+        }
+        this.indexBroken = null;
+        if (stat) { this.indexCache = { stat, data }; this.keysVersion++; }
         return data;
     }
 
@@ -238,7 +244,7 @@ class Library {
                     this.indexCache = null;
                     throw error;
                 }
-                this.indexCache = { mtime: fs.statSync(this.indexFile).mtimeMs, data: idx };
+                this.indexCache = { stat: fs.statSync(this.indexFile), data: idx };
                 return out;
             } finally {
                 try { fs.rmSync(tmp, { force: true }); }

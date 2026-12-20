@@ -96,3 +96,31 @@ test('discard: Remove forgets entries and keeps files; Delete trashes files, not
     assert.equal(r.failed[0].key, 'a:video:3');
     assert.ok(lib.readIndex().items['a:video:3']);
 });
+
+test('a malformed index structure blocks writes and preserves recoverable data', () => {
+    const lib = new Library(tempSettings());
+    lib.createCollection('saved');
+    const original = fs.readFileSync(lib.indexFile, 'utf8');
+    for (const items of [null, [], 'invalid', 2]) {
+        const damaged = JSON.stringify({ ...JSON.parse(original), items });
+        fs.writeFileSync(lib.indexFile, damaged);
+        assert.throws(() => lib.createCollection('new'), /Library index could not be read/);
+        assert.equal(fs.readFileSync(lib.indexFile, 'utf8'), damaged);
+    }
+    fs.writeFileSync(lib.indexFile, original);
+    lib.createCollection('new');
+});
+
+test('same-time index replacements by a second panel preserve both writes', () => {
+    const settings = tempSettings();
+    const first = new Library(settings);
+    const second = new Library(settings);
+    first.mutate(add('a:video:1'));
+    const stamp = new Date(1700000000000);
+    fs.utimesSync(first.indexFile, stamp, stamp);
+    first.readIndex();
+    second.mutate(idx => { delete idx.items['a:video:1']; add('a:video:2')(idx); });
+    fs.utimesSync(first.indexFile, stamp, stamp);
+    first.mutate(add('a:video:3'));
+    assert.deepEqual(Object.keys(new Library(settings).readIndex().items).sort(), ['a:video:2', 'a:video:3']);
+});

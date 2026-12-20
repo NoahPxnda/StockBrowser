@@ -83,3 +83,18 @@ test('music keeps the normalize choice made when one setting covered music and s
     const { readSetup } = require('../plugin/core/setupfile');
     assert.equal(readSetup(JSON.stringify({ app: 'StockBrowser', settings: { normalizeSounds: 'peak' } })).normalizeMusic, 'peak');
 });
+
+test('invalid settings shapes allow startup but block saves and resets until repaired', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    for (const raw of ['null', '[]', 'false', '"wrong"']) {
+        fs.writeFileSync(file, raw);
+        const settings = new Settings(file);
+        assert.equal(settings.get('theme'), DEFAULTS.theme);
+        assert.throws(() => settings.update({ theme: 'light' }), /unreadable/);
+        assert.throws(() => settings.resetToDefaults({ keepKeys: true, keepLibrary: true }), /unreadable/);
+        assert.equal(fs.readFileSync(file, 'utf8'), raw);
+        fs.writeFileSync(file, '{}');
+        settings.update({ theme: 'light' });
+        assert.equal(new Settings(file).get('theme'), 'light');
+    }
+});

@@ -161,12 +161,18 @@ function choiceValues(patch) {
     return out;
 }
 
+function readSettings(file, onBad) {
+    const saved = readJson(file, {}, onBad);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Saved settings are unreadable.');
+    return saved;
+}
+
 class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
         const existing = fs.existsSync(file);
         let saved = {};
-        try { saved = readJson(file, {}); } catch { /* locked: start with defaults; update() re-reads and refuses to overwrite */ }
+        try { saved = readSettings(file); } catch { /* Start with defaults. Writes re-check the file. */ }
         this.data = { ...DEFAULTS };
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
@@ -185,7 +191,7 @@ class Settings {
 
     resetToDefaults({ keepKeys, keepLibrary } = {}) {
         if (typeof keepKeys !== 'boolean' || typeof keepLibrary !== 'boolean') throw new Error('Choose what to keep before resetting.');
-        const disk = readJson(this.file, {}, () => { throw new Error('Saved settings are unreadable.'); });
+        const disk = readSettings(this.file, () => { throw new Error('Saved settings are unreadable.'); });
         const next = structuredClone(DEFAULTS);
         const kept = [...(keepKeys ? Object.keys(DEFAULTS).filter(key => key !== 'hoverKey' && isSecret(key)) : []),
             ...(keepLibrary ? LIBRARY_SETTINGS : [])];
@@ -198,7 +204,7 @@ class Settings {
     update(patch) {
         // Re-read so keys saved meanwhile by another running copy are kept.
         let bad = false;
-        const disk = readJson(this.file, {}, () => { bad = true; });
+        const disk = readSettings(this.file, () => { bad = true; });
         const known = {};
         for (const [k, v] of Object.entries(disk)) if (k in DEFAULTS) known[k] = v;
         const mine = {};

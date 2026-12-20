@@ -17,7 +17,8 @@
 
     // ---------- Cards arrive: each waits for its picture, then rises in grid order; slower than 500 ms it shows with a shimmer ----------
     const thumbOf = c => c.querySelector('.media img.thumb');
-    const ready = img => !img || (img.getAttribute('src') && img.complete && img.naturalWidth > 0);
+    // A failed request is finished too. No further load/error event will arrive.
+    const ready = img => !img || (img.getAttribute('src') && img.complete);
     function whenReady(card, cb) {
         const img = thumbOf(card);
         if (ready(img)) return cb();
@@ -31,7 +32,8 @@
         media.append(s);
         whenReady(card, () => {
             anim(s, [{ opacity: 1 }, { opacity: 0 }], 160, { fill: 'forwards' }).onfinish = () => s.remove();
-            anim(thumbOf(card), [{ opacity: 0, transform: 'scale(1.03)' }, { opacity: 1, transform: 'scale(1)' }], 220);
+            const img = thumbOf(card);
+            if (img?.naturalWidth) anim(img, [{ opacity: 0, transform: 'scale(1.03)' }, { opacity: 1, transform: 'scale(1)' }], 220);
         });
     }
     let slot = 0;
@@ -40,13 +42,17 @@
     function together(cards) {
         const loaded = new Set();
         let p = 0, capped = false;
-        const reveal = (c, late) => setTimeout(() => {
-            c.classList.remove('m-hide');
-            if (waiting.get(c.dataset.key) === c) waiting.delete(c.dataset.key);
-            if (!c.isConnected) return;
-            anim(c, [{ opacity: 0, transform: tf(c, 'translateY(6px)') }, { opacity: 1, transform: tf(c) }], 160);
-            if (late) shimmer(c);
-        }, at(24));
+        const reveal = (c, late) => {
+            if (waiting.get(c.dataset.key) !== c) return;
+            setTimeout(() => {
+                if (waiting.get(c.dataset.key) !== c) return;
+                waiting.delete(c.dataset.key);
+                c.classList.remove('m-hide');
+                if (!c.isConnected) return;
+                anim(c, [{ opacity: 0, transform: tf(c, 'translateY(6px)') }, { opacity: 1, transform: tf(c) }], 160);
+                if (late) shimmer(c);
+            }, at(24));
+        };
         const pump = () => { while (p < cards.length && (capped || loaded.has(cards[p]))) { reveal(cards[p], !loaded.has(cards[p])); p++; } };
         cards.forEach(c => whenReady(c, () => { loaded.add(c); pump(); }));
         setTimeout(() => { capped = true; pump(); }, 500);
@@ -57,6 +63,26 @@
         seen.forEach(c => io.unobserve(c));
         if (seen.length) together(seen);
     });
+
+    function finishArrivals() {
+        for (const card of waiting.values()) {
+            io.unobserve(card);
+            card.classList.remove('m-hide');
+        }
+        waiting.clear();
+        slot = 0;
+    }
+    // A fling can pass hundreds of cards faster than the stagger can reveal them.
+    const scroller = D.getElementById('scroller');
+    let lastTop = 0, fastUntil = 0;
+    scroller.addEventListener('scroll', () => {
+        const top = scroller.scrollTop, now = performance.now();
+        if (Math.abs(top - lastTop) > scroller.clientHeight / 4 || slot > now + 500) {
+            finishArrivals();
+            fastUntil = now + 200;
+        }
+        lastTop = top;
+    }, { passive: true });
 
     // ---------- A card leaves: its ghost fades, neighbours glide into the gap ----------
     const cardsNow = () => [...grid.querySelectorAll('.card[data-key]')];
@@ -132,18 +158,16 @@
         prevKeys = keys;
         added.forEach(remember);
         if (grid.classList.contains('galleries') && !fresh) return; // the Gallery keeps its own motion
-        if (fresh) {
-            for (const card of waiting.values()) {
-                io.unobserve(card);
-                card.classList.remove('m-hide');
-            }
-            waiting.clear();
-            slot = 0;
-        }
+        if (fresh) finishArrivals();
         // A view that redraws its cards before they have arrived (the Library does) hides the new nodes too.
-        if (on() && !grid.dataset.ready) for (const c of cards) { // a kept page has already arrived
+        if (on() && !grid.dataset.ready && performance.now() >= fastUntil) for (const c of cards) { // a kept page has already arrived
             const k = c.dataset.key;
-            if (!added.includes(c) && (!waiting.has(k) || waiting.get(k) === c)) continue;
+            const previous = waiting.get(k);
+            if (!added.includes(c) && (!previous || previous === c)) continue;
+            if (previous) {
+                io.unobserve(previous);
+                previous.classList.remove('m-hide');
+            }
             waiting.set(k, c); c.classList.add('m-hide'); io.observe(c);
         }
         if (!fresh && removed.length) leave(removed, cards.filter(c => !added.includes(c)));

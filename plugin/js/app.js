@@ -4739,18 +4739,20 @@
         if (!force && previewsOff(item)) return;
         stopHover();
         hover.card = card;
-        hover.timer = setTimeout(async () => {
+        // A second visit to the same card can overtake a pending lookup from the first.
+        const timer = hover.timer = setTimeout(async () => {
             // Fresh downloads may have a ready flag before the next search supplies localFile.
             if (!force && (state.settings.noPreview || []).includes(item.source)) {
                 const localFile = item.localFile || await api.previewFile(item.key, 'local').catch(() => null);
-                if (!localFile || hover.card !== card) return;
+                if (!localFile || hover.timer !== timer) return;
                 item = { ...item, localFile, hoverImage: null };
             }
             if (!item.preview && item.lazy && !item.localFile && item.kind !== 'image') {
                 card.classList.add('buffering');
                 const found = await lookUpFiles(item);
-                if (hover.card === card) card.classList.remove('buffering');
-                if (!found || hover.card !== card) return;
+                if (hover.timer !== timer) return;
+                card.classList.remove('buffering');
+                if (!found) return;
             }
             const picture = item.hoverImage || (/\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
             if (picture) {
@@ -4767,8 +4769,8 @@
             if (!src && item.ytdlp && (item.kind === 'audio' || (item.kind === 'video' && item.source === 'youtube'))) {
                 card.classList.add('loading', 'buffering');
                 src = await (item.kind === 'audio' ? stream(item, true) : videoStream(item, true));
+                if (hover.timer !== timer) return;
                 card.classList.remove('loading', 'buffering');
-                if (hover.card !== card) return;
             }
             if (!src || item.kind === 'image') return;
             if (item.kind === 'video') {
@@ -4795,7 +4797,7 @@
                 // Files on disk, and sites' previews already measured (fetched ahead), play levelled from
                 // the start; the rest start quietly and glide to their level once it's measured.
                 const level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
-                if (hover.card !== card) return;
+                if (hover.timer !== timer) return;
                 const a = hoverAudio(level ? level.url : src);
                 if (level) {
                     window.PreviewLevel.attach(a, level.gainDb);
@@ -5073,11 +5075,12 @@
 
     // onlyNew: peaks that come with the levelling (hover, player) only fill in a missing waveform;
     // they'd look a bit different from the site's picture, so a drawn waveform isn't redrawn.
-    function setPeaks(item, peaks, onlyNew = false) {
+    function setPeaks(item, peaks, onlyNew = false, entering = null) {
         if (!peaks || (onlyNew && waves.has(item.key))) return;
         waves.set(item.key, peaks);
-        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`);
-        if (card) drawWave(card.querySelector('canvas.wave'), peaks);
+        // A late measurement must not reallocate a bitmap released by waveObserver.
+        const canvas = entering || document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`)?.querySelector('canvas.wave');
+        if (entering || canvas?.width) drawWave(canvas, peaks);
         if (currentPlayerItem() === item) drawWave($('#pStage canvas.wave'), peaks);
         clearTimeout(wavesSave);
         const write = () => {
@@ -5138,8 +5141,13 @@
             const img = card.isConnected && card.querySelector('img.pending');
             if (!img) continue;
             thumbBusy++;
-            api.localThumb(card.dataset.key).then(p => {
-                if (!p) return;
+            api.localThumb(card.dataset.key).catch(() => null).then(p => {
+                if (!p) {
+                    // No URL means there will be no native error to end the card's shimmer.
+                    img.remove();
+                    img.dispatchEvent(new Event('error'));
+                    return;
+                }
                 const it = itemByKey(card.dataset.key);
                 if (it) it.localThumb = p;
                 img.onload = () => {
@@ -5179,7 +5187,7 @@
             gone.delete(item);
             aheadFirst(item);
             if (waves.has(item.key)) { drawWave(canvas, waves.get(item.key)); continue; }
-            if (item.peaks) { setPeaks(item, item.peaks); continue; }
+            if (item.peaks) { setPeaks(item, item.peaks, false, canvas); continue; }
             drawWave(canvas, null);
             if (!queued.has(item)) { queued.add(item); waveQueue.push(item); }
         }
@@ -5237,11 +5245,12 @@
     function stopHover(card) {
         if (card && hover.card !== card) return;
         clearTimeout(hover.timer);
+        hover.timer = null;
         cancelAnimationFrame(hover.raf);
         if (hover.video) { unloadMedia(hover.video); hover.video.remove(); }
         if (hover.audio) unloadMedia(hover.audio);
         if (hover.img && hover.img.dataset.still) hover.img.src = hover.img.dataset.still;
-        if (hover.card) hover.card.classList.remove('playing', 'buffering');
+        if (hover.card) hover.card.classList.remove('playing', 'buffering', 'loading');
         hover.card = hover.video = hover.audio = hover.img = null;
     }
 

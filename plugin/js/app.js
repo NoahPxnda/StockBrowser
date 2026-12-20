@@ -1221,7 +1221,11 @@
             closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
             // Kept franchises show their old albums until the new ones arrive.
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
-            else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); bandLoading.clear(); }
+            else {
+                bandsApplied = false; bandShown = null; bandCache.clear();
+                $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+                inlineCache.clear(); inlineStale.clear(); bandLoading.clear();
+            }
         }
         if (isLink(state.query)) return runLink(state.query, resolvedLink);
         const req = ++state.reqId;
@@ -4710,6 +4714,23 @@
         el.pause();
         if (el.hasAttribute('src')) { el.removeAttribute('src'); el.load?.(); }
     }
+    // Web Audio can retain an unloaded element. Its listeners must never capture a card
+    // (and thereby the entire detached grid), or update a later hover on that card.
+    function hoverAudio(src) {
+        const audio = trackPreview(new Audio(src), () => hover.audio === audio);
+        audio.addEventListener('ended', () => {
+            if (hover.audio === audio) hover.card.classList.remove('playing');
+        });
+        return audio;
+    }
+
+    function waitForHover(el) {
+        hover.card.classList.add('buffering');
+        const done = () => {
+            if (hover.audio === el || hover.video === el) hover.card.classList.remove('buffering');
+        };
+        for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
+    }
     // Closing the player leaves the pointer over a card: no preview starts from that for a moment.
 
     // force: asked for with the preview key, so neither the off switch nor the quiet moment applies.
@@ -4718,12 +4739,6 @@
         if (!force && previewsOff(item)) return;
         stopHover();
         hover.card = card;
-        // Spinner until the preview actually plays (downloading, buffering, or a lookup).
-        const wait = el => {
-            card.classList.add('buffering');
-            const done = () => card.classList.remove('buffering');
-            for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
-        };
         hover.timer = setTimeout(async () => {
             // Fresh downloads may have a ready flag before the next search supplies localFile.
             if (!force && (state.settings.noPreview || []).includes(item.source)) {
@@ -4765,7 +4780,7 @@
                 media.insertBefore(v, media.querySelector(':scope > .badge, :scope > .flags'));
                 v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
                 hover.video = v;
-                wait(v);
+                waitForHover(v);
                 if (!altHoverSeeking) v.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
@@ -4781,7 +4796,7 @@
                 // the start; the rest start quietly and glide to their level once it's measured.
                 const level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
                 if (hover.card !== card) return;
-                const a = trackPreview(new Audio(level ? level.url : src), () => hover.audio === a && hover.card === card);
+                const a = hoverAudio(level ? level.url : src);
                 if (level) {
                     window.PreviewLevel.attach(a, level.gainDb);
                     if (level.peaks) setPeaks(item, level.peaks, true);
@@ -4792,7 +4807,7 @@
                 }
                 skipLeadingSilence(a, item);
                 hover.audio = a;
-                wait(a);
+                waitForHover(a);
                 if (!altHoverSeeking) a.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
@@ -4805,7 +4820,6 @@
                     hover.raf = requestAnimationFrame(tick);
                 };
                 tick();
-                a.addEventListener('ended', () => card.classList.remove('playing'));
             }
         }, item.kind === 'audio' ? 120 : 220);
     }
@@ -5156,12 +5170,16 @@
         for (const en of entries) {
             const item = itemByKey(en.target.dataset.key);
             if (!item) { waveObserver.unobserve(en.target); continue; }
-            if (!en.isIntersecting) { gone.add(item); queued.delete(item); continue; }
+            const canvas = en.target.querySelector('canvas.wave');
+            // Keep the peaks, but release the bitmap once the card leaves the preload area.
+            if (!en.isIntersecting) {
+                if (canvas && canvas.width) canvas.width = 0;
+                gone.add(item); queued.delete(item); continue;
+            }
             gone.delete(item);
             aheadFirst(item);
-            const canvas = en.target.querySelector('canvas.wave');
-            if (waves.has(item.key)) { waveObserver.unobserve(en.target); drawWave(canvas, waves.get(item.key)); continue; }
-            if (item.peaks) { waveObserver.unobserve(en.target); setPeaks(item, item.peaks); continue; }
+            if (waves.has(item.key)) { drawWave(canvas, waves.get(item.key)); continue; }
+            if (item.peaks) { setPeaks(item, item.peaks); continue; }
             drawWave(canvas, null);
             if (!queued.has(item)) { queued.add(item); waveQueue.push(item); }
         }

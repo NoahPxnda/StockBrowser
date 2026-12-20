@@ -43,6 +43,7 @@
         const reveal = (c, late) => setTimeout(() => {
             c.classList.remove('m-hide');
             if (waiting.get(c.dataset.key) === c) waiting.delete(c.dataset.key);
+            if (!c.isConnected) return;
             anim(c, [{ opacity: 0, transform: tf(c, 'translateY(6px)') }, { opacity: 1, transform: tf(c) }], 160);
             if (late) shimmer(c);
         }, at(24));
@@ -131,7 +132,14 @@
         prevKeys = keys;
         added.forEach(remember);
         if (grid.classList.contains('galleries') && !fresh) return; // the Gallery keeps its own motion
-        if (fresh) waiting.clear();
+        if (fresh) {
+            for (const card of waiting.values()) {
+                io.unobserve(card);
+                card.classList.remove('m-hide');
+            }
+            waiting.clear();
+            slot = 0;
+        }
         // A view that redraws its cards before they have arrived (the Library does) hides the new nodes too.
         if (on() && !grid.dataset.ready) for (const c of cards) { // a kept page has already arrived
             const k = c.dataset.key;

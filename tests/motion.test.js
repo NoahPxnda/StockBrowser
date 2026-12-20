@@ -24,3 +24,15 @@ test('animations run only with the setting on and no reduced-motion wish', () =>
     assert.deepStrictEqual(run(), [false, 0, 0]);
     assert.strictEqual(require('../plugin/core/settings').DEFAULTS.animations, true);
 });
+
+test('a queued reveal does not animate a card after a page switch', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../plugin/js/motion.js'), 'utf8');
+    const tasks = [], played = [];
+    const card = { dataset: { key: 'a' }, isConnected: true, classList: { remove() {} } };
+    const ctx = { card, performance, whenReady: (_, fn) => fn(), setTimeout: fn => tasks.push(fn),
+        anim: c => played.push(c), tf: () => 'none' };
+    vm.runInNewContext(source.slice(source.indexOf('let slot ='), source.indexOf('const io =')) + 'together([card]);', ctx);
+    card.isConnected = false;
+    tasks.forEach(fn => fn());
+    assert.equal(played.length, 0);
+});

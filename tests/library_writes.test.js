@@ -71,3 +71,56 @@ test('setCategory on many keys inside a batch is one index write, and the catego
     const idx = lib.readIndex();
     for (const key of keys) assert.equal(idx.items[key].asset.category, 'sfx');
 });
+
+test('discard: Remove forgets entries and keeps files; Delete trashes files, note and thumb first', async () => {
+    const path = require('path');
+    const lib = new Library(tempSettings());
+    fs.mkdirSync(lib.root, { recursive: true });
+    const put = name => { const f = path.join(lib.root, name); fs.writeFileSync(f, 'x'); return f; };
+    const clip = put('a.mp4'), note = put('a.txt'), thumb = put('a.jpg'), kept = put('b.mp4');
+    lib.mutate(idx => {
+        idx.items['a:video:1'] = { asset: { key: 'a:video:1', kind: 'video' }, thumb: 'a.jpg', files: { hd: { file: 'a.mp4' } } };
+        idx.items['a:video:2'] = { asset: { key: 'a:video:2', kind: 'video' }, files: { hd: { file: 'b.mp4' } } };
+    });
+    const trashed = [];
+    const trashItem = async f => { trashed.push(f); fs.rmSync(f); };
+    assert.deepEqual(await lib.discard(['a:video:2', 'nope'], { trash: false, trashItem }), { removed: 1, failed: [] });
+    assert.ok(fs.existsSync(kept));
+    assert.deepEqual(await lib.discard(['a:video:1'], { trash: true, trashItem }), { removed: 1, failed: [] });
+    assert.deepEqual(trashed.sort(), [clip, note, thumb].sort());
+    assert.deepEqual(Object.keys(lib.readIndex().items), []);
+    // A file that cannot be trashed keeps its entry.
+    lib.mutate(idx => { idx.items['a:video:3'] = { asset: { key: 'a:video:3' }, files: { hd: { file: 'b.mp4' } } }; });
+    const r = await lib.discard(['a:video:3'], { trash: true, trashItem: async () => { throw new Error('in use'); } });
+    assert.equal(r.removed, 0);
+    assert.equal(r.failed[0].key, 'a:video:3');
+    assert.ok(lib.readIndex().items['a:video:3']);
+});
+
+test('a malformed index structure blocks writes and preserves recoverable data', () => {
+    const lib = new Library(tempSettings());
+    lib.createCollection('saved');
+    const original = fs.readFileSync(lib.indexFile, 'utf8');
+    for (const items of [null, [], 'invalid', 2]) {
+        const damaged = JSON.stringify({ ...JSON.parse(original), items });
+        fs.writeFileSync(lib.indexFile, damaged);
+        assert.throws(() => lib.createCollection('new'), /Library index could not be read/);
+        assert.equal(fs.readFileSync(lib.indexFile, 'utf8'), damaged);
+    }
+    fs.writeFileSync(lib.indexFile, original);
+    lib.createCollection('new');
+});
+
+test('same-time index replacements by a second panel preserve both writes', () => {
+    const settings = tempSettings();
+    const first = new Library(settings);
+    const second = new Library(settings);
+    first.mutate(add('a:video:1'));
+    const stamp = new Date(1700000000000);
+    fs.utimesSync(first.indexFile, stamp, stamp);
+    first.readIndex();
+    second.mutate(idx => { delete idx.items['a:video:1']; add('a:video:2')(idx); });
+    fs.utimesSync(first.indexFile, stamp, stamp);
+    first.mutate(add('a:video:3'));
+    assert.deepEqual(Object.keys(new Library(settings).readIndex().items).sort(), ['a:video:2', 'a:video:3']);
+});

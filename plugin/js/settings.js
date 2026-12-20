@@ -413,6 +413,7 @@ window.StockSettings = function createSettings(ctx) {
     if (api.resetToDefaults) {
         const open = $('#devResetOpen'), dialog = $('#devResetDlg'), resetForm = dialog.querySelector('form');
         const keys = $('#devResetKeepKeys'), library = $('#devResetKeepLibrary'), error = $('#devResetError');
+        const websites = $('#devResetKeepWebsites');
         const cancel = $('#devResetCancel'), go = $('#devResetGo');
         open.hidden = false;
         open.addEventListener('click', () => {
@@ -425,8 +426,8 @@ window.StockSettings = function createSettings(ctx) {
         resetForm.addEventListener('submit', async event => {
             event.preventDefault();
             if (go.disabled) return;
-            const options = { keepKeys: keys.checked, keepLibrary: library.checked };
-            go.disabled = cancel.disabled = keys.disabled = library.disabled = true;
+            const options = { keepKeys: keys.checked, keepLibrary: library.checked, keepWebsites: websites.checked };
+            go.disabled = cancel.disabled = keys.disabled = library.disabled = websites.disabled = true;
             go.textContent = 'Resetting…';
             error.hidden = true;
             try {
@@ -437,7 +438,7 @@ window.StockSettings = function createSettings(ctx) {
                 error.textContent = e.message;
                 error.hidden = false;
                 go.textContent = 'Reset and restart';
-                go.disabled = cancel.disabled = keys.disabled = library.disabled = false;
+                go.disabled = cancel.disabled = keys.disabled = library.disabled = websites.disabled = false;
                 go.focus();
             }
         });
@@ -594,13 +595,13 @@ window.StockSettings = function createSettings(ctx) {
     // ---------- sites and keys ----------
     // Stable media categories include every site, including sites awaiting a key.
     const SITE_GROUPS = [
-        ['Video and images', ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'flickr', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
+        ['Video and images', ['pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'flickr', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
         ['Sound and music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
         ['Textures and GIFs', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'giphy', 'klipy']],
     ];
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
-    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid' };
+    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', freesound: 'noncommercial', giphy: 'free beta', klipy: 'testing', flickr: 'paid', magnific: 'varies', jamendo: 'varies' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
@@ -737,7 +738,7 @@ window.StockSettings = function createSettings(ctx) {
                     const all = h('input', { type: 'checkbox', 'data-all': src.name, 'aria-label': `Include ${src.label} in All` });
                     on.addEventListener('change', () => { c.onDirty = true; disableRevision.set(src.name, (disableRevision.get(src.name) || 0) + 1); all.disabled = !on.checked; });
                     all.addEventListener('change', () => { c.allDirty = true; });
-                    const pv = h('input', { type: 'checkbox', 'data-pv': src.name, 'aria-label': `Hover previews for ${src.label}` });
+                    const pv = h('input', { type: 'checkbox', 'data-pv': src.name, 'aria-label': `Previews for ${src.label}` });
                     pv.addEventListener('change', () => { c.pvDirty = true; });
                     c = { add, needed, on, all, pv, identity, row: h('div', { class: 'provider', 'data-site': src.name, 'data-setting': src.label }, identity, h('label', { class: 'provider-option' }, on), h('label', { class: 'provider-option dependent-option' }, all), h('label', { class: 'provider-option dependent-option' }, pv)) };
                     providerRows.set(src.name, c);
@@ -803,7 +804,7 @@ window.StockSettings = function createSettings(ctx) {
     function paintKeys() {
         const s = state.settings;
         // The board's sites first, in its order; other keyed sites follow in one list.
-        const KEY_ORDER = ['pixabay', 'pexels', 'youtube', 'freesound', 'unsplash', 'brave'];
+        const KEY_ORDER = ['pixabay', 'youtube', 'freesound', 'unsplash', 'brave'];
         const needing = state.sources.filter(x => x.needsKey), keyed = KEY_ORDER.map(n => needing.find(x => x.name === n)).filter(Boolean);
         const more = needing.filter(x => !KEY_ORDER.includes(x.name)).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
         const freesoundExtras = $('#freesoundExtras'), shutterstockExtras = $('#shutterstockExtras');
@@ -889,7 +890,7 @@ window.StockSettings = function createSettings(ctx) {
         const names = missing.map(x => x.label);
         const list = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(' and ').replace(/ and (?=.* and )/g, ', ');
         box.replaceChildren(h('div', { class: 'notice soft' },
-            h('span', { text: `${list} need${missing.length === 1 ? 's' : ''} a free API key to show up here.` }),
+            h('span', { text: `${list} need${missing.length === 1 ? 's' : ''} an API key to show up here.` }),
             h('button', { class: 'btn', type: 'button', text: 'Add keys', onclick: () => openSettings('sites') }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Not now', onclick: () => { reminderHidden = true; paintKeyReminder(); } }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Don\'t remind me again', onclick: async () => {
@@ -1069,15 +1070,27 @@ window.StockSettings = function createSettings(ctx) {
                 healthCheck(); runSearch(true);
             } catch (e) { toast(e.message, 'err'); }
         } }, label);
+        const review = (preview, offlineRoot) => h('button', { class: 'btn', type: 'button', onclick: () => {
+            const keys = preview.map(e => e.key);
+            const confirm = fix(offlineRoot ? 'Confirm forget' : 'Confirm removal', { action: 'remove', keys, preview, offlineRoot });
+            const cancel = h('button', { type: 'button', onclick: () => body.replaceChildren(...rows) }, 'Cancel');
+            body.replaceChildren(
+                h('p', {}, (offlineRoot ? 'Forget offline entries from ' + offlineRoot : 'Remove missing entries from the Library') + '?'),
+                h('p', {}, 'Only the listed Library entries will be removed. Files stay on disk.'),
+                h('ul', { style: 'max-height:40vh;overflow:auto;overflow-wrap:anywhere' },
+                    ...preview.map(e => h('li', {}, e.title + ' — ' + e.file))),
+                h('div', { class: 'set-actions' }, cancel, confirm));
+            cancel.focus();
+        } }, offlineRoot ? 'Forget offline entries' : 'Remove from library');
         const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
         if (r.missing.length) {
             const keys = r.missing.map(m => m.key);
             group(`${n(r.missing.length, 'file is', 'files are')} missing: ${r.missing.slice(0, 3).map(m => m.title).join(', ')}${r.missing.length > 3 ? '…' : ''}`,
-                [fix('Find them in a folder…', { action: 'relink', keys }), fix('Download again', { action: 'redownload', keys }), fix('Remove from library', { action: 'remove', keys })]);
+                [fix('Find them in a folder…', { action: 'relink', keys }), fix('Download again', { action: 'redownload', keys }), review(r.missing)]);
         }
         for (const o of r.offline) {
             group(`${o.root} seems to be offline: ${n(o.keys.length, 'file', 'files')}. Reconnect it, or point to where the files are now.`,
-                [fix('Find them in a folder…', { action: 'relink', keys: o.keys }), fix('Remove from library', { action: 'remove', keys: o.keys })]);
+                [fix('Find them in a folder…', { action: 'relink', keys: o.keys }), review(o.entries, o.root)]);
         }
         if (r.poolBroken.length) {
             group(`${n(r.poolBroken.length, 'Media Pool clip points', 'Media Pool clips point')} to a file that moved: ${r.poolBroken.slice(0, 3).map(p => p.name).join(', ')}${r.poolBroken.length > 3 ? '…' : ''}`,
@@ -1101,7 +1114,7 @@ window.StockSettings = function createSettings(ctx) {
                 const p = picks[g.id];
                 const gone = g.copies.filter(c => p.keep && c.key !== p.keep && !c.used.length);
                 const bytes = gone.reduce((n, c) => n + c.bytes, 0);
-                const doIt = h('button', { class: 'btn', type: 'button', disabled: !gone.length, onclick: () => {
+                const doIt = h('button', { class: 'btn', type: 'button', disabled: !r.poolChecked || !gone.length, onclick: () => {
                     const ok = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
                         try {
                             const out = await api.dupApply({ groupId: g.id, keep: p.keep, remove: gone.map(c => c.key) });
@@ -1121,7 +1134,11 @@ window.StockSettings = function createSettings(ctx) {
                 h('span', {}, `${c.title} · ${c.source} · ${c.quality} · ${size(c.bytes)}${c.used.length ? ` · Used in ${c.used.join(', ')}` : ''}`)));
             return h('div', { class: 'set-row' }, h('p', { class: 'muted small' }, `${g.kind === 'exact' ? 'Identical files' : 'Look the same'}. ${g.suggest.reason}`), ...copies, act);
         });
-        body.replaceChildren(...(rows.length ? [h('p', { class: 'muted small' }, `${rows.length} group${rows.length === 1 ? '' : 's'} found.${r.poolChecked ? '' : ' Resolve is not connected, so Media Pool use was not checked.'}`), ...rows] : [h('p', {}, 'No duplicates found.')]));
+        const usage = r.poolChecked
+            ? 'Only the current project’s Media Pool was checked. Other projects may use these files.'
+            : 'Could not verify Media Pool use in the current project. Recycling is disabled. Connect to Resolve and scan again.';
+        const count = rows.length ? `${rows.length} group${rows.length === 1 ? '' : 's'} found.` : 'No duplicates found.';
+        body.replaceChildren(h('p', { class: 'muted small' }, count + ' ' + usage), ...rows);
     }
     $('#dupOpen').addEventListener('click', dupCheck);
     $('#healthOpen').addEventListener('click', healthCheck);
@@ -1349,7 +1366,9 @@ window.StockSettings = function createSettings(ctx) {
         for (const b of format.querySelectorAll('button')) b.disabled = noAudio;
         format.closest('.row')?.classList.toggle('off', noAudio);
         hint('#audioFormatHint', noAudio ? 'Only used with Audio only.' : '');
-        hint('#normalizeHint', { peak: 'Best for short hits.', loudness: 'Best for longer sounds.' }[s.normalizeSounds] || 'Resolve evens out each sound you add to the timeline. Your file stays as is.');
+        for (const [key, what] of [['normalizeMusic', 'each song'], ['normalizeSounds', 'each sound effect'], ['normalizeVideo', 'the sound of each video']]) {
+            hint(`#${key}Hint`, { peak: 'Best for short hits.', loudness: 'Best for longer sounds.' }[s[key]] || `Resolve evens out ${what} you add to the timeline. Your file stays as is.`);
+        }
         const beside = s.convertSaveTo === 'beside';
         hint('#convertSaveHint', beside ? 'Copies next to an original are never cleaned up.' : 'In the Library’s Converted folder.');
         form.elements.cleanConverted.disabled = beside;

@@ -22,7 +22,7 @@ test('scanHealth reports a missing file and an offline root, nothing for a prese
     const exists = f => fs.existsSync(path.isAbsolute(f) ? f : path.join(dir, f)) && fs.statSync(path.isAbsolute(f) ? f : path.join(dir, f)).size > 0;
     const r = scanHealth({ items, roots: [gone, dir], exists, poolPaths: [] });
     assert.deepStrictEqual(r.missing.map(m => m.key), ['b']);
-    assert.deepStrictEqual(r.offline, [{ root: gone, keys: ['c'] }]);
+    assert.deepStrictEqual(r.offline, [{ root: gone, keys: ['c'], entries: [{ key: 'c', title: 'C', file: items.c.files['720p'].file }] }]);
 });
 
 test('findMovedMany finds a moved file by name and size', () => {
@@ -93,4 +93,45 @@ test('findMovedMany finds several files in one walk', () => {
     assert.strictEqual(found.get('two.mp4|4'), path.join(dir, 'y', 'two.mp4'));
     assert.strictEqual(found.has('none.mp4|1'), false);
     assert.strictEqual(walks, 3); // root, x, y
+});
+
+test('316: unavailable project and incomplete Pool traversal differ from an empty Pool', async () => {
+    const bridge = new ResolveBridge(fakeResolve({ clips: [] }).wi, 'id');
+    assert.deepEqual(await bridge.poolFiles(), []);
+    bridge.project = async () => null;
+    await assert.rejects(bridge.poolFiles(), /project/i);
+    const root = { GetClipList: async () => null, GetSubFolderList: async () => [] };
+    await assert.rejects(bridge.poolFiles({ GetMediaPool: () => ({ GetRootFolder: () => root }) }));
+});
+
+test('316: health removal rechecks the preview, root state and recovered files', async () => {
+    const settings = tempSettings(), library = new Library(settings);
+    const root = path.join(tempDir(), 'offline');
+    settings.update({ linkedPaths: [root] });
+    const file = path.join(root, 'clip.mp4');
+    library.mutate(idx => { idx.items.a = item(file); idx.items.b = item('gone.mp4'); });
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const start = main.indexOf("ipcMain.handle('stock:healthFix'");
+    let fix;
+    require('node:vm').runInNewContext(main.slice(start, main.indexOf('\n    }));', start) + 9), {
+        settings, library, scanHealth, fs, ipcMain: { handle: (_, fn) => { fix = fn; } }, wrap: fn => fn,
+    });
+    const choice = { action: 'remove', keys: ['a'], preview: [{ key: 'a', file }] };
+    await assert.rejects(fix(choice), /changed/);
+    await assert.rejects(fix({ ...choice, offlineRoot: root, preview: [] }), /changed/);
+    fs.mkdirSync(root);
+    await assert.rejects(fix({ ...choice, offlineRoot: root }), /changed/);
+    assert.equal(library.exists(file), false); // prime the negative presence cache
+    fs.writeFileSync(file, 'abc');
+    await assert.rejects(fix(choice), /changed/);
+    assert.ok(library.readIndex().items.a);
+    await fix({ action: 'remove', keys: ['b'], preview: [{ key: 'b', file: 'gone.mp4' }] });
+    assert.equal(library.readIndex().items.b, undefined);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'abc');
+    const other = path.join(tempDir(), 'offline');
+    settings.update({ linkedPaths: [other] });
+    const lost = path.join(other, 'lost.mp4');
+    library.mutate(idx => { idx.items.c = item(lost); });
+    await fix({ action: 'remove', keys: ['c'], offlineRoot: other, preview: [{ key: 'c', file: lost }] });
+    assert.deepEqual(Object.keys(library.readIndex().items), ['a']);
 });

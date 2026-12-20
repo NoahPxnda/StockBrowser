@@ -216,3 +216,31 @@ test('ccmixter: downloads and previews send the Referer the site demands', async
     assert.ok(await new PreviewCache(tempDir(), { fetchFn: f }).file('k', url));
     assert.deepEqual(referers, ['https://ccmixter.org/', 'https://ccmixter.org/']);
 });
+
+test('nasa sound: panel skips NASA in All but keeps explicit Sound and All Video and Images', () => {
+    const app = require('fs').readFileSync(require.resolve('../plugin/js/app'), 'utf8');
+    const state = { sources: require('../plugin/core/search').sourceInfo(), settings: {}, kind: 'audio', query: 'chirp', exhausted: [] };
+    const callsFor = require('vm').runInNewContext('(' + app.match(/function callsFor\([\s\S]*?\n    }/)[0] + ')', {
+        state, StockKinds: require('../plugin/core/kinds'), searchParams: () => ({}), siteOn: () => true, hasKey: () => true,
+    });
+    const names = site => callsFor(site, 1).calls.map(c => c.name);
+    assert.ok(names('all').includes('openverse'));
+    assert.ok(!names('all').includes('nasa'));
+    assert.deepEqual(names('nasa'), ['nasa']);
+    for (state.kind of ['video', 'image']) assert.ok(names('all').includes('nasa'));
+});
+
+test('nasa sound: per-Site All dispatch makes zero requests, explicit Sound makes one', async () => {
+    const calls = [];
+    const searcher = new Searcher(tempSettings({ knownSources: Object.keys(SOURCES), notInAll: [] }), async url => {
+        calls.push(new URL(url));
+        return { ok: true, json: async () => ({ collection: { items: [] } }) };
+    });
+    const args = { site: 'nasa', kind: 'audio', query: 'chirp', page: 1 };
+    await searcher.search({ ...args, forAll: true });
+    assert.equal(calls.length, 0);
+    assert.deepEqual((await searcher.search(args)).errors, []);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].hostname, 'images-api.nasa.gov');
+    assert.equal(calls[0].searchParams.get('media_type'), 'audio');
+});

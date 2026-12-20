@@ -83,4 +83,4 @@ async function license(a, { key, fetchFn, settings }) {
     return { url: row.download.url, ext: 'jpg' };
 }
 
-module.exports = { NAME, KINDS, DEFAULT_OFF, PAID, search, asset, license, label: 'Shutterstock', keyUrl: 'https://www.shutterstock.com/developers/apps' };
+module.exports = { NAME, KINDS, DEFAULT_OFF, PAID, search, asset, license, label: 'Shutterstock', keyUrl: 'https://www.shutterstock.com/account/developers/apps' };

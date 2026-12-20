@@ -1,6 +1,7 @@
 // Runs yt-dlp for YouTube downloads. Formats are picked for Resolve: H.264 video and
 // AAC audio in MP4 where YouTube has them, so clips open without converting.
 const { execFile, spawn } = require('child_process');
+const timers = require('node:timers/promises');
 const fs = require('fs');
 const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
@@ -28,7 +29,7 @@ const BUDGET_WINDOW_MS = 10 * 60000;
 const MISS_MS = 15 * 60000; // a lookup that found nothing isn't repeated for this long
 // A download with no output for this long is stuck: killed, so it can't hold a slot forever.
 const STALL_MS = 3 * 60 * 1000;
-const BOT_CHECK = /confirm you.re not a bot|sign in to confirm/i;
+const BOT_CHECK = /confirm you(?:.re| are) not a bot/i;
 function pausedMessage(until) {
     const at = new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return `Paused: YouTube asked for a bot check. Try again after ${at}.`;
@@ -134,12 +135,17 @@ function explain(stderr, { cookies } = {}) {
     // yt-dlp names the site in its errors: "ERROR: [soundcloud] 293: ..."
     const ex = (/ERROR:\s*\[([\w:]+)\]/.exec(s) || [])[1] || 'youtube';
     const site = /^youtube/i.test(ex) ? 'YouTube' : ex.charAt(0).toUpperCase() + ex.slice(1);
-    if (BOT_CHECK.test(s)) return { message: `${site} asked for a sign-in check (bot protection). ${cookies === undefined ? 'Try again later, or update yt-dlp.' : signIn}`, update: true };
+    if (BOT_CHECK.test(s)) {
+        const advice = cookies === undefined ? 'Try again later.' : cookies
+            ? 'Try again later or check Site cookies in Settings > Downloads.'
+            : 'Try again later or use Site cookies in Settings > Downloads to sign in.';
+        return { message: `${site} requested a bot check. ${advice}`, update: false };
+    }
     if (site !== 'YouTube' && /Requested format is not available/i.test(s)) return { message: `${site} doesn't offer this one for download.`, update: false };
     if (/HTTP Error 403|nsig|signature|Unable to extract|Requested format is not available|precondition/i.test(s)) return { message: `${site} changed something and yt-dlp can't download right now. Updating yt-dlp usually fixes it.`, update: true };
     if (/Private video|Video unavailable|removed/i.test(s)) return { message: 'This video is private or no longer available.', update: false };
     if (/could not find firefox cookies database|failed to load cookies|cookies file/i.test(s)) return { message: "Couldn't read the site cookies. Check Settings > Downloads.", update: false };
-    if (/only works when logged-in|only available for (?:logged-in|registered) users|login required|--cookies|account credentials/i.test(s)) return { message: signIn, update: false };
+    if (/sign in to confirm your age|only works when logged-in|only available for (?:logged-in|registered) users|login required|--cookies|account credentials/i.test(s)) return { message: signIn, update: false };
     if (/ffmpeg/i.test(s) && /not found|not installed/i.test(s)) return { message: 'This download needs ffmpeg (for joining video and audio). Install it with: winget install ffmpeg', update: false };
     const last = s.trim().split('\n').filter(l => /ERROR/.test(l)).pop() || s.trim().split('\n').pop() || 'yt-dlp failed.';
     return { message: last.replace(/^ERROR:\s*/, ''), update: false };
@@ -265,10 +271,24 @@ class YtDlp {
         return true;
     }
 
-    // Throws while paused (YouTube links only); otherwise counts one extraction.
+    // Check before discovery and again after waiting, in case another run hit a challenge.
     guardYouTube(link) {
         if (!isYouTubeLink(link)) return;
         if (this.paused()) throw Object.assign(new Error(pausedMessage(this.pausedUntil)), { botCheck: true });
+    }
+
+    // Separate yt-dlp processes cannot share its built-in sleep between videos.
+    async paceYouTube(link, signal) {
+        if (!isYouTubeLink(link)) return;
+        for (;;) {
+            throwIfCancelled(signal);
+            this.guardYouTube(link);
+            const remaining = (this.nextYouTubeStart || 0) - this.now();
+            if (remaining <= 0) break;
+            try { await timers.setTimeout(remaining, undefined, { signal: signal || undefined }); }
+            catch (err) { throwIfCancelled(signal); throw err; }
+        }
+        this.nextYouTubeStart = this.now() + 5000;
         this.spend(1);
     }
 
@@ -324,6 +344,7 @@ class YtDlp {
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
             ...formatArgs(opts), '-o', `${stem.replace(/%/g, '%%')}.%(ext)s`];
         const ff = await this.ffmpegPath();
+        await this.paceYouTube(linkFor(videoId), signal);
         throwIfCancelled(signal); // a cancel during the awaits above has no listener yet
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
         args.push('--', linkFor(videoId));
@@ -547,6 +568,7 @@ class YtDlp {
     async info(url, { playlist = false } = {}) {
         this.guardYouTube(linkFor(url));
         const bin = await this.find();
+        await this.paceYouTube(linkFor(url));
         const args = [...this.baseArgs({ auth: true }), '-J','--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', '--', url];
         const [out, errOut] = await this.run(bin, args, { what: 'info', maxBuffer: 64 * 1024 * 1024, timeout: 90000 });
         try { return JSON.parse(out); } catch { /* an error instead */ }

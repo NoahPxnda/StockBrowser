@@ -1,6 +1,6 @@
 // The shared download library. One library for every Resolve project:
 //
-//   <libraryDir>/Videos/pexels/...         the files (each type can go to its own folder, see saveDirs)
+//   <libraryDir>/Videos/pixabay/...         the files (each type can go to its own folder, see saveDirs)
 //   <data>/libraries/<id>/library.json     index of everything downloaded (see appdirs.js; id = the library folder)
 //   <cache>/thumbs/...                     small thumbnails (library tab, drag icon)
 //
@@ -26,6 +26,8 @@ const INDEX = 'library.json';
 // within it one listing costs one stat per directory rather than per file. Downloads clear the
 // caches through `mutate`, and any added/renamed/deleted file changes its directory anyway.
 const DIR_WINDOW = 500;
+// Resolved index paths kept per root and index revision (about two per entry); a bigger set starts over.
+const PATH_MEMO_MAX = 200000;
 // Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
 // A reply labelled text/html is only refused when it really is a page: Jamendo's file server labels
 // every MP3 as text/html (the body starts with "ID3"), so the label alone can't be trusted.
@@ -97,7 +99,7 @@ class Library {
         this.inflight = new Map(); // key -> Promise, so double clicks share one download
         this.presence = new Map(); // directory -> (abs file -> present?)
         this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
-        this.indexCache = null; // { mtime, data } for the parsed index file
+        this.indexCache = null; // { stat, data } for the parsed index file
         this.keysVersion = 0; // changes when entries are added/removed/recategorised, or the other running copy wrote
         // shortcut: pending licences live only until restart; persist them if a busy index ever outlasts a session
         this.pendingLicences = new Map(); // key -> bought licence the index could not store yet
@@ -111,6 +113,22 @@ class Library {
 
     // Index paths are relative to the library folder, or absolute for files saved elsewhere.
     abs(ref) { return path.isAbsolute(ref) ? ref : path.join(this.root, ref); }
+
+    // abs() and its folder for an index path. Pure for one root: reused until the root or the index revision changes.
+    resolved(ref) {
+        const root = this.root;
+        let memo = this.paths;
+        if (!memo || memo.root !== root || memo.version !== this.keysVersion || memo.map.size >= PATH_MEMO_MAX) {
+            memo = this.paths = { root, version: this.keysVersion, map: new Map() };
+        }
+        let known = memo.map.get(ref);
+        if (!known) {
+            const abs = this.abs(ref);
+            known = { abs, dir: path.dirname(abs) };
+            memo.map.set(ref, known);
+        }
+        return known;
+    }
 
     ref(absPath) {
         const rel = path.relative(this.root, absPath);
@@ -134,15 +152,21 @@ class Library {
 
     readIndex() {
         const file = this.indexFile;
-        let mtime = null;
-        try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
-        if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        const cached = this.indexCache?.stat;
+        // Two panels can atomically replace equal-sized files within one timestamp tick.
+        if (stat && cached && stat.ino === cached.ino && stat.dev === cached.dev &&
+            stat.mtimeMs === cached.mtimeMs && stat.ctimeMs === cached.ctimeMs && stat.size === cached.size) return this.indexCache.data;
+        this.indexCache = null;
         let broken = null;
-        const data = readJson(file, null, copy => { broken = copy; });
+        const data = readJson(file, undefined, copy => { broken = copy; });
         // A corrupt index (or its kept .bad-* copy, after a restart) blocks saves until a valid index is back.
-        this.indexBroken = broken || (data ? null : this.findBadCopy());
-        if (!data || !data.items) return { version: 1, items: {} };
-        if (mtime !== null) { this.indexCache = { mtime, data }; this.keysVersion++; }
+        if (!data?.items || typeof data.items !== 'object' || Array.isArray(data.items)) {
+            this.indexBroken = broken || (data === undefined ? this.findBadCopy() : file);
+            return { version: 1, items: {} };
+        }
+        this.indexBroken = null;
+        if (stat) { this.indexCache = { stat, data }; this.keysVersion++; }
         return data;
     }
 
@@ -220,7 +244,7 @@ class Library {
                     this.indexCache = null;
                     throw error;
                 }
-                this.indexCache = { mtime: fs.statSync(this.indexFile).mtimeMs, data: idx };
+                this.indexCache = { stat: fs.statSync(this.indexFile), data: idx };
                 return out;
             } finally {
                 try { fs.rmSync(tmp, { force: true }); }
@@ -238,12 +262,16 @@ class Library {
     }
 
     exists(rel) {
-        const abs = this.abs(rel);
-        const dir = path.dirname(abs);
+        const { abs, dir } = this.resolved(rel);
         const now = Date.now();
         let stamp = this.dirStamp.get(dir);
         if (!stamp || now - stamp.at > DIR_WINDOW) {
-            try { stamp = { mtime: fs.statSync(dir).mtimeMs, at: now }; } catch { return false; }
+            // throwIfNoEntry: a missing file or folder is the common case and costs no exception.
+            try {
+                const st = fs.statSync(dir, { throwIfNoEntry: false });
+                if (!st) return false;
+                stamp = { mtime: st.mtimeMs, at: now };
+            } catch { return false; }
             const before = this.dirStamp.get(dir);
             if (!before || before.mtime !== stamp.mtime) this.presence.delete(dir);
             this.dirStamp.set(dir, stamp);
@@ -253,7 +281,7 @@ class Library {
         let known = byFile.get(abs);
         if (!known) {
             let size = 0;
-            try { size = fs.statSync(abs).size; } catch { /* missing or unreadable */ }
+            try { size = fs.statSync(abs, { throwIfNoEntry: false })?.size || 0; } catch { /* unreadable */ }
             known = { present: size > 0 };
             byFile.set(abs, known);
         }
@@ -265,7 +293,7 @@ class Library {
         if (!entry) return [];
         return Object.entries(entry.files || {})
             .filter(([, f]) => this.exists(f.file))
-            .map(([quality, f]) => ({ quality, ...f, path: this.abs(f.file) }))
+            .map(([quality, f]) => ({ quality, ...f, path: this.resolved(f.file).abs }))
             .sort((a, b) => rank(b.quality) - rank(a.quality));
     }
 
@@ -691,6 +719,27 @@ class Library {
     removeEntries(keys) { this.mutate(idx => { for (const k of keys) delete idx.items[k]; }); }
     removeEntry(key) { this.removeEntries([key]); }
 
+    // Library pick bar: Remove forgets entries (files stay on disk); trash: true (Delete) first moves each
+    // entry's files, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
+    async discard(keys, { trash = false, trashItem } = {}) {
+        let removed = 0;
+        const failed = [];
+        for (const key of keys) {
+            const entry = this.readIndex().items[key];
+            if (!entry) continue;
+            try {
+                if (trash) {
+                    const files = Object.values(entry.files || {}).map(f => this.abs(f.file));
+                    const paths = [...new Set([...files, ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])];
+                    for (const f of paths) if (fs.existsSync(f)) await trashItem(f);
+                }
+                this.removeEntries([key]);
+                removed++;
+            } catch (error) { failed.push({ key, error: error.message }); }
+        }
+        return { removed, failed };
+    }
+
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
     // the removed entries (index only; the caller has already dealt with their files).
     mergeEntries(keepKey, removeKeys, mergedEntry) {
@@ -823,7 +872,7 @@ class Library {
                     const whole = files.find(f => !/@\d/.test(f.quality));
                     return {
                         ...e.asset,
-                        localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
+                        localThumb: e.thumb && this.exists(e.thumb) ? this.resolved(e.thumb).abs : null,
                         localFile: whole ? whole.path : null,
                         localQuality: (whole || files[0]).quality,
                     };

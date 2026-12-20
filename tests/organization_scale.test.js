@@ -7,6 +7,8 @@ const { LibraryOrganization, dropEmptied } = require('../plugin/core/libraryorga
 const diskview = require('../plugin/core/diskview');
 const { FolderIndex } = require('../plugin/core/sources/folders');
 
+// CPU time: the suite runs files in parallel, so wall time would also count other tests' work.
+const cpuMs = from => { const u = process.cpuUsage(from); return Math.round((u.user + u.system) / 1000); };
 const val = value => ({ value, origin: 'manual' });
 function bigState(files = 20000, groups = 2000) {
     const state = { assets: [], placements: [], groups: [], sections: [], exclusions: [], pending: [] };
@@ -21,9 +23,9 @@ function bigState(files = 20000, groups = 2000) {
 test('dropEmptied removes emptied groups, keeps the rest, fast at 20k placements', () => {
     const before = bigState(), after = JSON.parse(JSON.stringify(before));
     after.placements = after.placements.filter(p => p.groupId.value !== 'g7' && p.groupId.value !== 'g9');
-    const t = Date.now();
+    const t = process.cpuUsage();
     dropEmptied(before, after);
-    const ms = Date.now() - t;
+    const ms = cpuMs(t);
     assert.equal(after.groups.length, 1998);
     assert.ok(!after.groups.some(g => g.id === 'g7' || g.id === 'g9'));
     assert.ok(ms < 500, `dropEmptied took ${ms} ms`);
@@ -35,9 +37,9 @@ test('project() sorts 2k groups under 500 ms', () => {
     for (let g = 1; g < 1500; g++) state.groups[g].parent = val('g0');
     const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
     org.doc = { state, revision: 1 };
-    const t = Date.now();
+    const t = process.cpuUsage();
     const out = org.project([]);
-    const ms = Date.now() - t;
+    const ms = cpuMs(t);
     assert.ok(out.groups.length > 0);
     assert.ok(ms < 500, `project took ${ms} ms`);
     console.log(`scale: project ${ms} ms`);
@@ -49,9 +51,9 @@ test('diskview.view: tiles, totals and a capped search at 20k files', () => {
     for (let s = 0; s < 50; s++) dirs.set(path.resolve(`/lib/sub${s}`), { files: [] });
     dirs.set(path.resolve('/lib'), { files: [] });
     const roots = [{ path: path.resolve('/lib'), name: 'Lib' }];
-    const t = Date.now();
+    const t = process.cpuUsage();
     const v = diskview.view(dirs, roots, path.resolve('/lib'), {});
-    const ms = Date.now() - t;
+    const ms = cpuMs(t);
     assert.equal(v.subs.length, 50);
     assert.equal(v.total, 20000);
     assert.equal(v.subs[0].files, 400);

@@ -105,3 +105,17 @@ test('thumbnails never wait behind busy sound decoding', async () => {
     assert.equal(thumb, 'thumb');
     for (const res of stuck) res();
 });
+
+test('a second pass over more than 5,000 unchanged audio files reads no file data again', () => {
+    const dir = tempDir();
+    const lm = new LocalMedia(tempSettings(), async () => { throw new Error('no ffmpeg'); }, null);
+    const files = Array.from({ length: 5100 }, (_, i) => path.join(dir, `${i}.mp3`));
+    for (const f of files) fs.writeFileSync(f, '');
+    const pass = () => files.forEach(f => lm.cachedTags(f));
+    pass();
+    const real = { statSync: fs.statSync, readFileSync: fs.readFileSync };
+    let reads = 0;
+    for (const name of Object.keys(real)) fs[name] = (...args) => { reads++; return real[name](...args); };
+    try { pass(); } finally { Object.assign(fs, real); }
+    assert.equal(reads, 0);
+});

@@ -48,12 +48,14 @@ test('hover lookups never carry cookies; link info does', async () => {
 test('sign-in errors point at Site cookies, or say the cookies did not work', () => {
     const wall = 'ERROR: [vimeo] 1: This video is only available for logged-in users. Use --cookies';
     const bot = 'ERROR: [youtube] abc: Sign in to confirm you’re not a bot.';
-    for (const text of [wall, bot]) {
+    for (const text of [wall, 'Sign in to confirm your age']) {
         assert.match(explain(text, { cookies: false }).message, /Turn on Site cookies in Settings > Downloads/);
         assert.match(explain(text, { cookies: true }).message, /cookies didn't work.*import fresh ones/);
         assert.doesNotMatch(explain(text).message, /cookies didn't work/);
     }
     assert.match(explain(bot).message, /bot/);
+    assert.match(explain(bot, { cookies: false }).message, /Site cookies/);
+    assert.doesNotMatch(explain(bot, { cookies: true }).message, /out of date|update yt-dlp/);
     assert.match(explain('ERROR: could not find firefox cookies database in "x"', { cookies: true }).message, /Couldn't read the site cookies/);
 });
 

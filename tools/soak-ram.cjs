@@ -18,6 +18,8 @@
 // Measures private MB per process (main, GPU, panel, other) from app.getAppMetrics() in the main process (reached through
 // --inspect), DOM nodes, and the sizes of the panel's Maps (found with Runtime.queryObjects; the caches are closure-private).
 // Verdict: slope of "total after leaving" over cycles (first 3 are warm-up when there are 8+) and the highest total.
+// Also per cycle: card pictures decoded and whether the window is shown. A GPU-process restart fails the run; a hidden window makes it
+// INVALID (a never-shown window, e.g. show() stubbed out, keeps ~100 MB of GPU memory per cycle that a shown window frees), and so does a cycle with no cards.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -99,7 +101,8 @@ async function main() {
 
     const base = `http://127.0.0.1:${port}`;
     const call = async (method, p, body) => {
-        const r = await fetch(base + p, { method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+        // A dead or hung panel never answers: give up instead of waiting forever (main().catch then ends the run).
+        const r = await fetch(base + p, { method, signal: AbortSignal.timeout(90000), body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
         return r.json();
     };
     const ev = async expr => { const r = await call('POST', '/eval', expr); if (r.error) throw new Error(r.error); return r.value; };
@@ -118,16 +121,17 @@ async function main() {
     const winMetrics = () => {
         // Descendants of the sandbox process, typed by their command line; PrivateMemorySize64 = private bytes.
         const ps = `$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine; $ids = @(${child.pid}); do { $n = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object { $_.ProcessId }); $ids += $n } while ($n.Count); `
-            + `$ids | ForEach-Object { $id = $_; $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $c = ($all | Where-Object { $_.ProcessId -eq $id }).CommandLine; [pscustomobject]@{ priv = $p.PrivateMemorySize64; type = if ($c -match '--type=gpu-process') { 'GPU' } elseif ($c -match '--type=renderer') { 'Tab' } elseif ($c -match '--type=') { 'Utility' } else { 'Browser' } } } } | ConvertTo-Json -Compress`;
+            + `$ids | ForEach-Object { $id = $_; $p = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($p) { $c = ($all | Where-Object { $_.ProcessId -eq $id }).CommandLine; [pscustomobject]@{ pid = $id; priv = $p.PrivateMemorySize64; type = if ($c -match '--type=gpu-process') { 'GPU' } elseif ($c -match '--type=renderer') { 'Tab' } elseif ($c -match '--type=') { 'Utility' } else { 'Browser' } } } } | ConvertTo-Json -Compress`;
         const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8' });
-        const v = JSON.parse(r.stdout); return (Array.isArray(v) ? v : [v]).map(m => ({ type: m.type, priv: m.priv / 1024 }));
+        const v = JSON.parse(r.stdout); return (Array.isArray(v) ? v : [v]).map(m => ({ pid: m.pid, type: m.type, priv: m.priv / 1024 }));
     };
     const metrics = async () => {
-        const list = ws ? JSON.parse(await mainEval(`JSON.stringify(process.mainModule.require('electron').app.getAppMetrics().map(m => ({ type: m.type, priv: m.memory.privateBytes })))`)) : winMetrics();
+        const list = ws ? JSON.parse(await mainEval(`JSON.stringify(process.mainModule.require('electron').app.getAppMetrics().map(m => ({ pid: m.pid, type: m.type, priv: m.memory.privateBytes })))`)) : winMetrics();
         const mb = t => Math.round(list.filter(m => m.type === t).reduce((s, m) => s + m.priv, 0) / 1024);
         const o = { main: mb('Browser'), gpu: mb('GPU'), panel: mb('Tab') };
         o.other = Math.round(list.reduce((s, m) => s + m.priv, 0) / 1024) - o.main - o.gpu - o.panel;
         o.total = o.main + o.gpu + o.panel + o.other;
+        o.gpuPid = list.filter(m => m.type === 'GPU').map(m => m.pid).join(','); // a new pid = the GPU process restarted, not freed memory
         return o;
     };
     const gc = async () => {
@@ -237,6 +241,14 @@ async function main() {
     const base0 = await metrics();
     console.log(`start: total ${base0.total} MB (main ${base0.main}, GPU ${base0.gpu}, panel ${base0.panel})`);
     const cons0 = (await call('GET', '/console?since=0')).next;
+    // A crashed panel renderer stops the run at once as a failure (its calls would otherwise only time out).
+    const crashWatch = setInterval(async () => {
+        const crash = ((await call('GET', '/console?since=' + cons0).catch(() => null))?.events || []).find(e => e.kind === 'crash');
+        if (!crash) return;
+        clearInterval(crashWatch);
+        console.log(`\nPanel renderer crashed (${crash.text}) after ${results.length} cycles\nVERDICT: FAIL`);
+        await quit(); process.exit(1);
+    }, 2000);
     const head = 'cycle  peak  after  main   gpu panel other   nodes  cards  bgWaves streams waves  secs';
     console.log(head);
     for (let c = 1; c <= cycles; c++) {
@@ -244,6 +256,9 @@ async function main() {
         await openHeavy();
         await scrollToEnd();
         const cards = await cardCount();
+        // Pictures actually decoded, and whether the window is shown: a never-shown window keeps GPU frames it never presents.
+        const imgs = await ev(`[...document.querySelectorAll('.card img')].filter(i => i.complete && i.naturalWidth > 0).length`);
+        const visible = (await call('GET', '/health')).visible === false ? 'hidden' : 'visible'; // the page itself says visible either way
         const hovered = await hover(hoverN);
         const peak = (await metrics()).total;
         await leave();
@@ -253,13 +268,13 @@ async function main() {
         const m = await metrics(), nodes = await domNodes(), cs = await caches();
         const hu = await cdp('Runtime.getHeapUsage').catch(() => null); // panel JS heap: separates JS growth from decode/GPU memory
         if (flag('objs')) console.log('  objs ' + JSON.stringify(await objCounts()));
-        const row = { cycle: c, jsHeap: hu ? Math.round(hu.usedSize / 1048576) : -1, peak, ...m, nodes, cards, hovered, bgWaves: cs.bgWaves, streams: cs.promiseMaps[0] ?? 0, waves: cs.waves, blobs: cs.blobs, secs: Math.round((Date.now() - tc) / 1000) };
+        const row = { cycle: c, imgs, visible, jsHeap: hu ? Math.round(hu.usedSize / 1048576) : -1, peak, ...m, nodes, cards, hovered, bgWaves: cs.bgWaves, streams: cs.promiseMaps[0] ?? 0, waves: cs.waves, blobs: cs.blobs, secs: Math.round((Date.now() - tc) / 1000) };
         results.push(row);
-        console.log(`${String(c).padStart(5)} ${String(peak).padStart(5)} ${String(m.total).padStart(6)} ${String(m.main).padStart(5)} ${String(m.gpu).padStart(5)} ${String(m.panel).padStart(5)} ${String(m.other).padStart(5)} ${String(nodes).padStart(7)} ${String(cards).padStart(6)} ${String(cs.bgWaves).padStart(8)} ${String(row.streams).padStart(7)} ${String(cs.waves).padStart(5)} ${String(row.secs).padStart(5)}   js ${row.jsHeap} MB`);
+        console.log(`${String(c).padStart(5)} ${String(peak).padStart(5)} ${String(m.total).padStart(6)} ${String(m.main).padStart(5)} ${String(m.gpu).padStart(5)} ${String(m.panel).padStart(5)} ${String(m.other).padStart(5)} ${String(nodes).padStart(7)} ${String(cards).padStart(6)} ${String(cs.bgWaves).padStart(8)} ${String(row.streams).padStart(7)} ${String(cs.waves).padStart(5)} ${String(row.secs).padStart(5)}   js ${row.jsHeap} MB, imgs ${imgs}${visible === 'visible' ? '' : ', window ' + visible}`);
     }
     const events = (await call('GET', '/console?since=' + cons0)).events;
     const crashes = events.filter(e => e.kind === 'crash' || e.kind === 'unresponsive').length, errors = events.filter(e => e.kind === 'console' && e.level >= 3).length;
-    await quit(); if (ws) ws.close();
+    clearInterval(crashWatch); await quit(); if (ws) ws.close();
 
     // ---------- verdict ----------
     const skip = results.length >= 8 ? 3 : 0, fit = results.slice(skip);
@@ -273,21 +288,25 @@ async function main() {
     const capMB = Number(arg('max-total', major >= 45 ? 550 : 1000)), capSlope = Number(arg('max-slope', 2));
     const okSlope = slope < capSlope, okTotal = maxAfter <= capMB;
     const cacheOk = results.every(r => r.bgWaves <= 2000 && r.streams <= 2000 && r.waves <= 1500) && synth.every(s => s.ok);
-    const verdict = okSlope && okTotal && cacheOk && !crashes ? 'PASS' : 'FAIL';
+    const gpuRestarts = results.filter((r, i) => i && r.gpuPid !== results[i - 1].gpuPid).length, hidden = results.filter(r => r.visible !== 'visible').length;
+    const empty = results.filter(r => !r.cards).length; // nothing listed (e.g. a fixture whose Library folder moved): nothing was browsed
+    const verdict = hidden || empty ? 'INVALID' : okSlope && okTotal && cacheOk && !crashes && !gpuRestarts ? 'PASS' : 'FAIL';
     const lines = [
         '', `Electron ${electronVersion} · ${view} · ${results.length} cycles · ${Math.round((Date.now() - t0) / 60000)} min`,
         `Slope of total after leaving (cycles ${fit[0] && fit[0].cycle}-${fit.at(-1) && fit.at(-1).cycle}): ${slope.toFixed(2)} MB/cycle (limit ${capSlope}) ${okSlope ? 'ok' : 'FAIL'}`,
         `Highest total after leaving: ${maxAfter} MB (limit ${capMB}) ${okTotal ? 'ok' : 'FAIL'}; highest peak ${maxTotal} MB; first/last after-leaving ${results[0]?.total}/${results.at(-1)?.total} MB`,
         `Caches: bgWaves max ${Math.max(...results.map(r => r.bgWaves))}, streams max ${Math.max(...results.map(r => r.streams))}, waves max ${Math.max(...results.map(r => r.waves))} ${cacheOk ? 'ok' : 'FAIL'}`,
-        `Page errors ${errors}, crashes/unresponsive ${crashes}`, `VERDICT: ${verdict}`];
+        `Page errors ${errors}, crashes/unresponsive ${crashes}, GPU-process restarts ${gpuRestarts}`,
+        ...(hidden ? [`Window hidden in ${hidden} cycles: a never-shown window holds GPU memory a shown one frees (chunk 325), so these numbers say nothing about the panel`] : []),
+        ...(empty ? [`No cards in ${empty} cycles: the view listed nothing, so nothing was browsed (check the fixture's Library folder)`] : []), `VERDICT: ${verdict}`];
     report(lines);
     const out = arg('report', '');
     if (out) {
-        const md = [`# Soak run — ${new Date().toISOString().slice(0, 10)}`, '', '```', ...lines.filter(Boolean), '```', '', '| cycle | peak | after | main | GPU | panel | other | nodes | cards | bgWaves | streams | waves | s |', '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
-            ...results.map(r => `| ${r.cycle} | ${r.peak} | ${r.total} | ${r.main} | ${r.gpu} | ${r.panel} | ${r.other} | ${r.nodes} | ${r.cards} | ${r.bgWaves} | ${r.streams} | ${r.waves} | ${r.secs} |`)].join('\n');
+        const md = [`# Soak run — ${new Date().toISOString().slice(0, 10)}`, '', '```', ...lines.filter(Boolean), '```', '', '| cycle | peak | after | main | GPU | panel | other | nodes | cards | bgWaves | streams | waves | imgs | s |', '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+            ...results.map(r => `| ${r.cycle} | ${r.peak} | ${r.total} | ${r.main} | ${r.gpu} | ${r.panel} | ${r.other} | ${r.nodes} | ${r.cards} | ${r.bgWaves} | ${r.streams} | ${r.waves} | ${r.imgs} | ${r.secs} |`)].join('\n');
         fs.writeFileSync(path.resolve(out), md);
         console.log('written ' + out);
     }
     process.exit(verdict === 'PASS' ? 0 : 1);
 }
-main().catch(e => { console.error(e); process.exit(1); });
+main().catch(e => { console.error(e); console.log(`VERDICT: FAIL (run stopped: ${e.message})`); process.exit(1); });

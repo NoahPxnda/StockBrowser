@@ -71,7 +71,9 @@ console.log(`entries: ${N}  index size: ${(fs.statSync(index).size / 1024).toFix
 
 show('readIndex', await time(() => lib.readIndex()));
 // chunk 132: one small write (touch) plus the read that follows it
-show('touch+read', await time(() => { lib.touch('pexels:video:1'); lib.readIndex(); }));
+show('touch', await time(() => { lib.touch('pexels:video:1'); }));
+show('flushTouches', await time(() => { lib.touch('pexels:video:1'); lib.flushTouches(); })); // the pending touch's write, apart from reads
+show('readIndex 2', await time(() => lib.readIndex()));
 show('list (no q)', await time(() => lib.list({ kind: 'video', tagsOf: () => [] })));
 show('list query', await time(() => lib.list({ kind: 'video', query: 'sky 500', tagsOf: () => [] })));
 const keys = lib.list({ kind: 'video', tagsOf: () => [] }).map(i => i.key);

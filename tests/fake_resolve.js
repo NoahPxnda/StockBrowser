@@ -2,11 +2,21 @@
 const { framesToTimecode } = require('../plugin/core/resolve');
 function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null, timelines = [] } = {}) {
     const log = [];
-    const mkClip = p => ({
-        path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
-        SetMarkInOut: async (i, o) => { log.push(['MarkInOut', p, i, o]); return true; },
-        ClearMarkInOut: async () => { log.push(['ClearMarkInOut', p]); return true; },
-    });
+    const mkClip = p => {
+        let marks = {};
+        return {
+            path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
+            GetMarkInOut: async () => structuredClone(marks),
+            SetMarkInOut: async (i, o, type) => {
+                for (const track of type ? [type] : ['video', 'audio']) marks[track] = { in: i, out: o };
+                log.push(['MarkInOut', p, i, o]); return true;
+            },
+            ClearMarkInOut: async type => {
+                if (type) delete marks[type]; else marks = {};
+                log.push(['ClearMarkInOut', p]); return true;
+            },
+        };
+    };
     const mkFolder = (name, clipList = [], subs = []) => ({
         name, clips: clipList, subs,
         GetName: async () => name, GetClipList: async () => clipList, GetSubFolderList: async () => subs,
@@ -16,6 +26,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     const tl = {
         tracks, playhead, calls: 0,
         GetName: async () => 'Timeline 1',
+        GetUniqueId: async () => 't1',
         GetSettings: async () => ({ timelineFrameRate: String(fps) }),
         GetCurrentTimecode: async () => tl.playhead,
         SetCurrentTimecode: async tc => { tl.playhead = tc; return true; },
@@ -56,6 +67,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     project.GetTimelineCount = async () => timelines.length;
     project.GetTimelineByIndex = async i => timelines[i - 1];
     const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT: 'independent', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
+    resolve.GetCurrentPage = async () => 'edit';
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };
     return { wi, log, root, tl, pool };
 }

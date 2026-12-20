@@ -375,12 +375,15 @@ function typeAllows(settings) {
 
 const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).digest('hex').slice(0, 16);
 
+let freesoundFromName; // looked up once, on first use: freesound.js needs this file
 // A file that yt-dlp downloaded from YouTube (the video ID is in its name) knows its original page.
 function sourcePage(f) {
     if (f.kind === 'image') return '';
     const id = videoIdFromName(f.name);
     if (id) return `https://www.youtube.com/watch?v=${id}`;
-    const snd = f.kind === 'audio' && require('./freesound').freesoundFromName(f.name); // lazy: freesound.js needs this file
+    if (f.kind !== 'audio') return '';
+    freesoundFromName ||= require('./freesound').freesoundFromName;
+    const snd = freesoundFromName(f.name);
     return snd ? `https://freesound.org/s/${snd.id}/` : '';
 }
 
@@ -744,14 +747,18 @@ async function diskView(settings, dir, kind = '', query = '') {
         } catch { /* unreadable: the view opens the first root */ }
     }
     const v = require('../diskview').view(dirs, roots, dir, { kind, query });
-    // Dates only for what is listed (the index keeps none): this folder's subfolders and files, for "Date modified".
+    // Read modified dates and file sizes only for the current listing. The index keeps neither.
     const subs = v.subs.map(s => ({ ...s })), files = v.files.map(f => ({ ...asset(f) }));
     const todo = [...subs.map(s => [s, s.path]), ...files.map((f, i) => [f, v.files[i].path])];
     let next = 0;
     const run = async () => {
         while (next < todo.length) {
             const [o, p] = todo[next++];
-            try { o.mtime = (await fs.promises.stat(p)).mtimeMs; } catch { o.mtime = 0; }
+            try {
+                const stat = await fs.promises.stat(p);
+                o.mtime = stat.mtimeMs;
+                if (stat.isFile()) o.bytes = stat.size;
+            } catch { o.mtime = 0; }
         }
     };
     await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, todo.length) }, run));

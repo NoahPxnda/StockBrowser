@@ -17,7 +17,7 @@
 
     // Display order of the key rows, grouped by media type.
     const KEY_GROUPS = [
-        ['Video and photos', [['pixabay', 'Video and photos'], ['pexels', 'Video and photos'], ['unsplash', 'Photos'], ['youtube', 'Video'], ['brave', 'Images from the web']]],
+        ['Video and photos', [['pixabay', 'Video and photos'], ['unsplash', 'Photos'], ['youtube', 'Video'], ['brave', 'Images from the web']]],
         ['Music', [['jamendo', 'Music']]],
         ['Sound', [['freesound', 'Sound effects']]],
         ['GIFs', [['giphy', 'GIFs and stickers']]],
@@ -210,8 +210,8 @@
                 const guide = show ? keyGuide(src) : null;
                 // Freesound: the Client ID box replaces the guide's last button, right under the steps that mention it.
                 if (guide && fs) {
-                    const acts = guide.querySelectorAll('.kact');
-                    if (acts.length > 1) acts[acts.length - 1].replaceWith(fs.box); else guide.append(fs.box);
+                    const manage = guide.querySelector('.kact');
+                    if (manage) manage.replaceWith(fs.box); else guide.append(fs.box);
                     fs.paint();
                 }
                 guideSlot.replaceChildren(guide || '');

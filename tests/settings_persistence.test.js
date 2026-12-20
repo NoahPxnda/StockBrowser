@@ -72,3 +72,29 @@ test('a corrupt settings file does not drop vaulted keys on the next save', () =
     settings.update({});
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).aiKeys, { openai: 'fixture-ai' });
 });
+
+test('music keeps the normalize choice made when one setting covered music and sounds', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ normalizeSounds: 'loudness' }));
+    const settings = new Settings(file);
+    assert.equal(settings.get('normalizeMusic'), 'loudness');
+    settings.update({ normalizeSounds: 'off' });
+    assert.equal(new Settings(file).get('normalizeMusic'), 'loudness');
+    const { readSetup } = require('../plugin/core/setupfile');
+    assert.equal(readSetup(JSON.stringify({ app: 'StockBrowser', settings: { normalizeSounds: 'peak' } })).normalizeMusic, 'peak');
+});
+
+test('invalid settings shapes allow startup but block saves and resets until repaired', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    for (const raw of ['null', '[]', 'false', '"wrong"']) {
+        fs.writeFileSync(file, raw);
+        const settings = new Settings(file);
+        assert.equal(settings.get('theme'), DEFAULTS.theme);
+        assert.throws(() => settings.update({ theme: 'light' }), /unreadable/);
+        assert.throws(() => settings.resetToDefaults({ keepKeys: true, keepLibrary: true }), /unreadable/);
+        assert.equal(fs.readFileSync(file, 'utf8'), raw);
+        fs.writeFileSync(file, '{}');
+        settings.update({ theme: 'light' });
+        assert.equal(new Settings(file).get('theme'), 'light');
+    }
+});

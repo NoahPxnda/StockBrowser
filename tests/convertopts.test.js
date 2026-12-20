@@ -64,3 +64,67 @@ test('dialog output line follows the Save next to the original switch', () => {
     assert.equal(O.outputLine({ saveTo: 'beside', title: 'Neon street', format: 'prores', folder: 'Rain' }), 'Rain / Neon street.mov');
     assert.equal(O.outputLine({ saveTo: 'beside', title: 'Whoosh', format: 'wav' }), 'Next to the original / Whoosh.wav');
 });
+
+test('Convert to stages destination until submit and discards edits on Cancel or Escape', async () => {
+    const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const source = app.slice(app.indexOf('function canConvert('), app.indexOf('function openAddMenu('));
+    const saved = { convertSaveTo: 'library' };
+    const state = { settings: { ...saved } };
+    const events = [];
+    const dialog = { showModal() { this.open = true; }, close() { this.open = false; } };
+    const controls = { '#convertDlg': dialog, '#convertBody': { replaceChildren(...rows) { this.rows = rows; } },
+        '#convertGo': {}, '#convertCancel': {}, '#convertForm': {}, '#convertKind': {} };
+    const h = (tag, props, ...children) => ({ ...props, children: children.filter(Boolean) });
+    const api = { async saveSettings(patch) {
+        events.push('save');
+        await Promise.resolve();
+        Object.assign(saved, patch);
+    } };
+    const noop = () => {};
+    const open = require('node:vm').runInNewContext(source + '\nopenConvertDialog', {
+        StockConvertOpts: O, state, api, h, $: id => controls[id], SITE_LABEL: {}, hasSound: () => true,
+        document: { getElementById: () => null }, icon: noop, stopHover: noop, player: { pausePlayback: noop },
+        doAction: (action, key, opts) => events.push([action, key, saved.convertSaveTo, opts.convert, opts.convertOptions.crf]),
+        toast: message => events.push(message),
+    });
+    function find(predicate, nodes = controls['#convertBody'].rows) {
+        for (const node of nodes) {
+            const match = predicate(node) ? node : find(predicate, node.children);
+            if (match) return match;
+        }
+    }
+    const toggle = () => find(n => n.role === 'switch');
+    const submit = () => controls['#convertForm'].onsubmit({ preventDefault: noop });
+    const edit = () => {
+        open({ kind: 'video', title: 'Rain', key: 'clip' }, () => ({}));
+        assert.equal(toggle()['aria-checked'], 'false');
+        assert.equal(find(n => n['data-value'] === 'dnxhr')['aria-checked'], 'true');
+        toggle().onclick();
+        find(n => n['data-value'] === 'mp4').onclick();
+        find(n => n['data-value'] === '23').onclick();
+        assert.equal(toggle()['aria-checked'], 'true');
+        assert.ok(find(n => n.text === 'Next to the original / Rain.mp4'));
+        assert.equal(state.settings.convertSaveTo, 'library');
+    };
+    edit();
+    controls['#convertCancel'].onclick();
+    assert.equal(dialog.open, false);
+    edit();
+    dialog.oncancel?.({ preventDefault: noop });
+    dialog.close(); // Native Escape closes a dialog without submitting its form.
+    await Promise.resolve();
+    assert.deepEqual(events, []);
+    assert.equal(saved.convertSaveTo, 'library');
+    edit();
+    await submit();
+    assert.deepEqual(events, ['save', ['add', 'clip', 'beside', 'mp4', 23]]);
+    assert.equal(state.settings.convertSaveTo, 'beside');
+
+    open({ kind: 'audio', title: 'Sound' }, () => ({}));
+    assert.equal(toggle()['aria-checked'], 'true');
+    toggle().onclick();
+    api.saveSettings = async () => { throw new Error('Save failed'); };
+    await submit();
+    assert.equal(state.settings.convertSaveTo, 'beside');
+    assert.deepEqual(events.slice(2), ['Save failed']);
+});

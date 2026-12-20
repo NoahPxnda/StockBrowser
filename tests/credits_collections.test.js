@@ -7,6 +7,44 @@ const { Library } = require('../plugin/core/library');
 const { format, STYLES, groupCredits } = require('../plugin/core/credits');
 const { tempSettings } = require('./helpers');
 
+test('Credits copy only the chosen scope, clear stale results and distinguish empty from failed reads', async () => {
+    const src = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const nodes = {}, copied = [], list = ['Timeline clip', 'Other clip'].map((title, i) => ({ title, license: 'CC0', onTimeline: !i }));
+    const $ = id => nodes[id] ||= {
+        addEventListener(_, fn) { this.click = fn; }, showModal() { this.open = true; },
+        replaceChildren(...children) { this.children = children; },
+    };
+    let read = async () => ({ list: [] });
+    const ctx = { $, window: { StockCredits: require('../plugin/core/credits') }, state: { settings: { creditsStyle: 'plain' } },
+        h: (_, attrs) => attrs, toast() {}, api: { timelineCredits: scope => scope === 'library' ? { list } : read(), copyText: text => copied.push(text) } };
+    vm.runInNewContext(src.slice(src.indexOf('const Credits = window.StockCredits'), src.indexOf('// ---------- updates ----------')), ctx);
+    const copy = $('#creditsCopyAll'), toggle = $('#creditsScope'), open = $('#creditsBtn').click;
+    await open();
+    assert.match($('#creditsBody').children[0].text, /No Library clips/);
+    assert.ok(copy.disabled);
+    await toggle.onclick();
+    await copy.click();
+    assert.match(copied[0], /Other clip/);
+    read = async () => { throw new Error('Host busy'); };
+    await toggle.onclick();
+    assert.match($('#creditsBody').children[0].text, /Host busy/);
+    assert.ok(copy.disabled);
+    await copy.click();
+    assert.equal(copied.length, 1);
+    let finish;
+    read = () => new Promise(resolve => { finish = resolve; });
+    const slow = open();
+    await toggle.onclick();
+    finish({ list: [] });
+    await slow;
+    assert.ok(!copy.disabled);
+    read = async () => ({ list });
+    await toggle.onclick();
+    await copy.click();
+    assert.match(copied[1], /Timeline clip/);
+    assert.doesNotMatch(copied[1], /Other clip/);
+});
+
 test('Collections has a scope button and removing a checked item requires confirmation', async () => {
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');

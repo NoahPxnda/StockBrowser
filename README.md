@@ -1,6 +1,6 @@
-# DaVinci Stock Browser
+# Stock Browser
 
-![DaVinci Stock Browser. Add B-roll in one click.](docs/media/banner.png)
+![Stock Browser. Add B-roll in one click.](docs/media/banner.png)
 
 **A free stock media panel for DaVinci Resolve Studio.** Search several sites in one place and send the part you want straight to the timeline.
 
@@ -54,7 +54,7 @@ The Online and Credits examples use items from the Library. The Folders example 
 
 ## Free to use
 
-Find stock media from Pexels, Pixabay, NASA, Internet Archive, Openverse, Freesound, and more. Some sites work right away. For sites that require an API key, bring your own and paste it into **Settings → Sites and keys**. Many keys are free.
+Find stock media from Pixabay, NASA, Internet Archive, Openverse, Freesound, and more. Some sites work right away. For sites that require an API key, bring your own and paste it into **Settings → Sites and keys**. Many keys are free.
 
 ## Install
 

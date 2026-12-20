@@ -4,6 +4,337 @@ const assert = require('node:assert');
 const { ResolveBridge, timecodeToFrames, framesToTimecode } = require('../plugin/core/resolve');
 const { fakeResolve } = require('./fake_resolve');
 
+async function switchableResolve() {
+    const a = fakeResolve(), b = fakeResolve();
+    const host = await a.wi.GetResolve();
+    const manager = await host.GetProjectManager();
+    const first = await manager.GetCurrentProject();
+    const second = await (await (await b.wi.GetResolve()).GetProjectManager()).GetCurrentProject();
+    second.GetUniqueId = async () => 'p2';
+    second.GetName = async () => 'Second';
+    b.tl.GetName = async () => 'B';
+    let active = first;
+    host.GetProjectManager = async () => ({ GetCurrentProject: async () => active });
+    return { a, b, first, second, bridge: new ResolveBridge(a.wi, 'id'), switchTo: project => { active = project; } };
+}
+
+test('Add stops before the first write when a transfer outlives its Resolve project', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const status = await bridge.status();
+    switchTo(second);
+    const result = await bridge.addToTimeline('C:/Lib/a.mp4', 'video', 10, { status });
+    assert.deepEqual([...a.log, ...b.log], []);
+    assert.equal(result.destinationChanged.projectId, 'p2');
+    assert.equal(result.destinationChanged.timeline, 'B');
+});
+
+test('same names cannot hide a new project or Timeline, including during a pool walk', async () => {
+    const { a, b, first, second, bridge, switchTo } = await switchableResolve();
+    second.GetName = first.GetName;
+    b.tl.GetName = a.tl.GetName;
+    const status = await bridge.status();
+    const add = () => bridge.addToTimeline('C:/Lib/a.mp4', 'video', 10, { status });
+    switchTo(second);
+    assert.equal((await add()).destinationChanged.projectId, 'p2');
+    switchTo(first);
+    b.tl.GetUniqueId = async () => 't2';
+    a.root.GetClipList = async () => { first.GetCurrentTimeline = async () => b.tl; return []; };
+    assert.equal((await add()).destinationChanged.timelineId, 't2');
+    assert.deepEqual([...a.log, ...b.log], []);
+});
+
+test('Add rechecks after selecting a bin and immediately before append', async () => {
+    for (const [object, method, imports] of [['pool', 'SetCurrentFolder', 0], ['tl', 'GetIsTrackLocked', 1]]) {
+        const { a, b, second, bridge, switchTo } = await switchableResolve();
+        const original = a[object][method];
+        a[object][method] = async (...args) => { switchTo(second); return original(...args); };
+        const result = await bridge.addToTimeline('C:/Lib/a.mp4', 'video', 10, { status: await bridge.status() });
+        assert.equal(result.destinationChanged.projectId, 'p2');
+        assert.equal(a.log.filter(([name]) => name === 'ImportMedia').length, imports);
+        assert.ok(!a.log.some(([name]) => name === 'Append'));
+        assert.deepEqual(b.log, []);
+    }
+});
+
+// Exercise the real Add IPC handler with in-memory downloads, conversion, dialog and usage.
+function timelineHandler(bridge, { transfer, confirm, convert = false, partOnly = false, full = false }) {
+    const src = require('node:fs').readFileSync(require.resolve('../plugin/main.js'), 'utf8');
+    const usage = [], records = [], files = [], prompts = [];
+    const handlers = {};
+    require('node:vm').runInNewContext(src.slice(src.indexOf('const resolveKind ='), src.indexOf("ipcMain.handle('stock:showInFolder'")), {
+        bridge, ipcMain: { handle(name, fn) { handlers[name] = fn; } }, wrap: fn => fn,
+        settings: { all: () => ({}), get: k => ({ partOnlyDownload: partOnly, projectBins: { p2: { bins: { video: 'Second bin' } } } })[k] },
+        fullAsset: async key => ({ key, kind: 'video', source: 'link', ytdlp: true }),
+        library: { findExisting: () => full && { path: 'C:/Lib/a.mp4' } }, ytdlpVariant: () => ({ opts: { mode: 'av' } }),
+        ensure: async (key, opts) => {
+            const file = { path: opts?.section ? 'C:/Lib/part.mp4' : 'C:/Lib/a.mp4', asset: { key, kind: 'video', duration: 10 }, quality: 'HD', section: opts?.section };
+            files.push(file);
+            await transfer?.();
+            return file;
+        },
+        chooseProfile: () => convert ? 'copy' : null, cancellable: (_, fn) => fn(),
+        converter: { convert: async () => ({ path: 'C:/Lib/copy.mp4' }) },
+        conversions: { record: (_, info, project) => records.push({ ...project }) },
+        saveGroup: () => 'video', DEFAULT_BINS: { video: 'Videos' }, timelineNormalize: () => null,
+        mainWindow: {}, dialog: { showMessageBox: async (_, options) => {
+            prompts.push(options);
+            return { response: await confirm(options, prompts.length) };
+        } },
+        markUsedSafely: (key, project) => usage.push([key, { ...project }]),
+    });
+    return { add: handlers['stock:addToTimeline'], importClip: handlers['stock:importToPool'], usage, records, files, prompts };
+}
+
+test('part-only Add uses the full file and one pool item across Marks, without changing its saved range', async () => {
+    const { a, bridge } = await switchableResolve();
+    const [item] = await a.pool.ImportMedia(['C:/Lib/a.mp4']);
+    await item.SetMarkInOut(2, 7);
+    a.log.length = 0;
+    const h = timelineHandler(bridge, { partOnly: true, full: true });
+    for (const start of [0.5, 1.5]) await h.add('clip', { part: { start, end: start + 0.5 } });
+    assert.ok(h.files.every(f => !f.section));
+    const edits = a.log.filter(([op]) => op !== 'AddTrack');
+    assert.deepEqual(edits.map(([op, info]) => [op, info.startFrame, info.endFrame]), [['Append', 12, 24], ['Append', 36, 48]]);
+    assert.ok(edits.every(([, info]) => info.mediaPoolItem === item));
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 2, out: 7 });
+    assert.equal(h.prompts.length, 0);
+});
+
+test('part-only without a full file still downloads the section and converts once without trimming twice', async () => {
+    const { a, bridge } = await switchableResolve();
+    const h = timelineHandler(bridge, { partOnly: true, convert: true });
+    const part = { start: 1, end: 3 };
+    await h.add('clip', { part, convert: 'copy' });
+    assert.deepEqual(h.files.map(f => f.section), [part]);
+    assert.equal(h.records.length, 1);
+    const info = a.log.find(([op]) => op === 'Append')[1];
+    assert.equal(info.mediaPoolItem.path, 'C:/Lib/copy.mp4');
+    assert.equal(info.startFrame, undefined);
+});
+
+test('marked import asks before replacing saved Marks, including in part-only mode', async () => {
+    const { a, bridge } = await switchableResolve();
+    const [item] = await a.pool.ImportMedia(['C:/Lib/a.mp4']);
+    await item.SetMarkInOut(2, 7);
+    a.log.length = 0;
+    const h = timelineHandler(bridge, { full: true, partOnly: true, confirm: (o, n) => n === 1 ? o.cancelId : 0 });
+    const opts = { part: { start: 0.5, end: 1 } };
+    assert.ok((await h.importClip('clip', opts)).cancelled);
+    assert.deepEqual([...a.log, ...h.usage], []);
+    assert.ok((await h.importClip('clip', opts)).marked);
+    assert.ok((await h.importClip('clip', opts)).marked);
+    assert.equal(h.prompts.length, 2);
+    assert.deepEqual(a.log, [['MarkInOut', 'C:/Lib/a.mp4', 12, 23]]);
+});
+
+test('unchanged Add needs no prompt and reports the live name after a rename', async () => {
+    const { a, bridge } = await switchableResolve();
+    const h = timelineHandler(bridge, { transfer: () => { a.tl.GetName = async () => 'Renamed'; } });
+    const result = await h.add('clip');
+    assert.equal(result.timeline, 'Renamed');
+    assert.equal(h.prompts.length, 0);
+    assert.deepEqual(h.usage, [['clip', { id: 'p1', name: 'My Project' }]]);
+});
+
+test('cancel after a destination switch retains the file without placing or marking it used', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const h = timelineHandler(bridge, { transfer: () => switchTo(second), confirm: options => options.cancelId });
+    const result = await h.add('clip');
+    assert.equal(result.cancelled, true);
+    assert.equal(result.quality, 'HD');
+    assert.equal(h.files.length, 1);
+    assert.deepEqual([...a.log, ...b.log, ...h.usage], []);
+});
+
+test('import reconfirms a switched destination before any pool write, keeping one transfer', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const h = timelineHandler(bridge, { transfer: () => switchTo(second), confirm: options => {
+        assert.deepEqual([...a.log, ...b.log], []);
+        assert.match(options.detail, /Second/);
+        return 0;
+    } });
+    assert.ok((await h.importClip('clip')).imported);
+    assert.equal(h.files.length, 1);
+    assert.equal(h.prompts.length, 1);
+    assert.deepEqual(a.log, []);
+    assert.deepEqual(b.log.find(([op]) => op === 'ImportMedia'), ['ImportMedia', 'Second bin', 'C:/Lib/a.mp4']);
+    assert.deepEqual(h.usage, [['clip', { id: 'p2', name: 'Second' }]]);
+});
+
+test('batch import checks the pre-download destination and cancels before writing', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const destination = await bridge.status();
+    switchTo(second);
+    const h = timelineHandler(bridge, { confirm: o => o.cancelId });
+    assert.ok((await h.importClip('clip', { destination })).cancelled);
+    assert.equal(h.prompts.length, 1);
+    assert.deepEqual([...a.log, ...b.log, ...h.usage], []);
+});
+
+test('confirm reuses the transfer, selects the new bin and attributes conversion and placement to the confirmed project', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const h = timelineHandler(bridge, { transfer: () => switchTo(second), convert: true, confirm: options => {
+        assert.deepEqual([...a.log, ...b.log], []);
+        assert.match(options.detail, /Second.*B/s);
+        assert.equal(options.defaultId, options.cancelId);
+        return 0;
+    } });
+    const result = await h.add('clip');
+    assert.equal(h.files.length, 1);
+    assert.equal(h.prompts.length, 1);
+    assert.equal(result.timeline, 'B');
+    assert.equal(result.destination.projectId, 'p2');
+    assert.deepEqual(a.log, []);
+    assert.deepEqual(b.log.find(([name]) => name === 'ImportMedia'), ['ImportMedia', 'Second bin', 'C:/Lib/copy.mp4']);
+    assert.equal(b.log.filter(([name]) => name === 'Append').length, 1);
+    assert.deepEqual(h.usage, [['clip', { id: 'p2', name: 'Second' }]]);
+    assert.deepEqual(h.records, [{ id: 'p2', name: 'Second' }]);
+});
+
+test('a batch switch before Add and another switch during confirmation each require consent', async () => {
+    const { a, b, first, second, bridge, switchTo } = await switchableResolve();
+    const destination = await bridge.status();
+    switchTo(second);
+    const h = timelineHandler(bridge, { confirm: (options, count) => {
+        if (count === 1) { switchTo(first); return 0; }
+        return options.cancelId;
+    } });
+    assert.equal((await h.add('clip', { destination, sequence: true })).cancelled, true);
+    assert.equal(h.prompts.length, 2);
+    assert.deepEqual([...a.log, ...b.log, ...h.usage], []);
+});
+
+test('a Timeline without a stable ID blocks Add, but a pool item ID is sufficient', async () => {
+    const { a, bridge } = await switchableResolve();
+    a.tl.GetUniqueId = async () => { throw new Error('Unsupported method'); };
+    await assert.rejects(bridge.addToTimeline('C:/Lib/a.mp4', 'video', 10), /verify/);
+    assert.deepEqual(a.log, []);
+    a.tl.GetMediaPoolItem = async () => ({ GetUniqueId: async () => 'pool-id' });
+    const result = await bridge.addToTimeline('C:/Lib/a.mp4', 'video', 10, { status: await bridge.status() });
+    assert.equal(result.destination.timelineId, 'pool-id');
+});
+
+test('a pending pool walk cannot supply a clip from the previous project', async () => {
+    const { a, b, bridge, second, switchTo } = await switchableResolve();
+    const file = 'C:/Lib/a.mp4';
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    a.root.GetClipList = () => pending;
+    await bridge.poolMap();
+    switchTo(second);
+    const add = bridge.addToTimeline(file, 'video', 10, { status: await bridge.status() });
+    await new Promise(resolve => setImmediate(resolve));
+    finish([{ GetClipProperty: async () => file }]);
+    assert.equal((await add).imported, true);
+    assert.ok(b.log.some(([name]) => name === 'ImportMedia'));
+});
+
+test('Add asks once before creating a Timeline and accepts the new destination', async () => {
+    const { a, first, bridge } = await switchableResolve();
+    let active = null;
+    first.GetCurrentTimeline = async () => active;
+    first.SetCurrentTimeline = async tl => { active = tl; return true; };
+    const h = timelineHandler(bridge, { confirm: o => {
+        assert.deepEqual(a.log, []);
+        assert.deepEqual([...o.buttons], ['Create Timeline', 'Media Pool only', 'Cancel']);
+        assert.equal(o.defaultId, o.cancelId);
+        return 0;
+    } });
+    assert.equal((await h.add('clip')).destination.timelineId, 't1');
+    assert.equal(active, a.tl);
+    assert.equal(h.prompts.length, 1);
+});
+
+test('Fusion page without a Timeline offers the Timeline choice and places visuals on the new Timeline', async () => {
+    const { a, first, bridge } = await switchableResolve();
+    (await a.wi.GetResolve()).GetCurrentPage = async () => 'fusion';
+    let active = null;
+    first.GetCurrentTimeline = async () => active;
+    first.SetCurrentTimeline = async tl => { active = tl; return true; };
+    const h = timelineHandler(bridge, { confirm: o => {
+        assert.deepEqual([...o.buttons], ['Create Timeline', 'Media Pool only', 'Cancel']);
+        return 0;
+    } });
+    assert.equal((await h.add('clip')).destination.timelineId, 't1');
+    assert.equal(h.prompts.length, 1);
+    assert.ok(a.log.some(([op]) => op === 'Append'));
+});
+
+test('no Timeline allows cancel before any write, or Media Pool only without creating a Timeline', async () => {
+    const { a, first, bridge } = await switchableResolve();
+    first.GetCurrentTimeline = async () => null;
+    a.pool.CreateEmptyTimeline = async () => assert.fail('unexpected creation');
+    const h = timelineHandler(bridge, { confirm: (o, n) => n === 1 ? o.cancelId : 1 });
+    assert.ok((await h.add('clip')).cancelled);
+    assert.deepEqual([...a.log, ...h.usage], []);
+    assert.ok((await h.add('clip')).poolOnly);
+    assert.equal(h.usage.length, 1);
+    assert.equal(a.log.filter(([op]) => op === 'ImportMedia').length, 1);
+    assert.ok(!a.log.some(([op]) => op === 'Append'));
+});
+
+test('a project switch during the Timeline choice invalidates the choice before import', async () => {
+    const { a, b, first, second, bridge, switchTo } = await switchableResolve();
+    first.GetCurrentTimeline = async () => null;
+    const h = timelineHandler(bridge, { confirm: (o, n) => {
+        if (n === 1) { switchTo(second); return 1; }
+        return o.cancelId;
+    } });
+    assert.ok((await h.add('clip')).cancelled);
+    assert.equal(h.prompts.length, 2);
+    assert.deepEqual([...a.log, ...b.log], []);
+});
+
+test('a switch just after append cannot replay the clip or lose its project usage', async () => {
+    const { a, b, second, bridge, switchTo } = await switchableResolve();
+    const append = a.pool.AppendToTimeline;
+    a.pool.AppendToTimeline = async infos => {
+        const [item] = await append(infos);
+        switchTo(second);
+        item.GetLinkedItems = item.GetEnd = async () => { throw new Error('Project closed'); };
+        return [item];
+    };
+    let moved = false;
+    a.tl.SetCurrentTimecode = async () => { moved = true; };
+    const h = timelineHandler(bridge, {});
+    assert.equal((await h.add('clip')).destination.projectId, 'p1');
+    assert.deepEqual(h.usage, [['clip', { id: 'p1', name: 'My Project' }]]);
+    assert.equal(moved, false);
+    assert.deepEqual([...b.log, ...h.prompts], []);
+});
+
+test('basket snapshots before download, follows a confirmed destination and stops on Cancel', async () => {
+    const src = require('node:fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const section = (start, end) => src.slice(src.indexOf(start), src.indexOf(end, src.indexOf(start)));
+    const a = { projectId: 'p1', timelineId: 'a' }, b = { projectId: 'p2', timelineId: 'b' };
+    const items = ['one', 'two', 'three'].map(key => ({ key }));
+    const state = { resolve: {}, settings: {}, busy: new Map() };
+    const calls = [];
+    let current = a;
+    const ctx = {
+        state, basket: {}, basketItems: () => items, ownFile: () => false, withPart: (_, opts) => opts,
+        paintBasket() {}, repaint() {}, pollResolve() {}, toast() {}, plural: String, BASKET_PARALLEL: 3,
+        Sel: { pool: (list, _, fn) => Promise.all(list.map(fn)) },
+        api: {
+            resolveStatus: async () => current,
+            download: async () => { state.resolve = current = b; return { quality: 'HD' }; },
+            addToTimeline: async (key, opts) => {
+                calls.push([key, opts.destination, opts.keep?.video]);
+                return key === 'one' ? { quality: 'HD', destination: b, trackType: 'video', track: 3 } : { cancelled: true, quality: 'HD' };
+            },
+        },
+    };
+    require('node:vm').runInNewContext([
+        section('function keepTracks(', '\n'),
+        section('function destinationChanged(', 'async function doAction('),
+        section('async function runBasket(', '// Star everything'),
+    ].join('\n'), ctx);
+    await ctx.runBasket('add', 'sequence');
+    assert.deepEqual(calls, [['one', a, undefined], ['two', b, 3]]);
+    assert.ok(items[0].inProject && items[1].ready && !items[1].inProject && !items[2].inProject);
+    assert.equal(ctx.basket.run, null);
+});
+
 test('timecode helpers', () => {
     assert.equal(timecodeToFrames('01:00:00:00', 24), 86400);
     assert.equal(timecodeToFrames('00:00:01:12', 24), 36);
@@ -99,6 +430,25 @@ test('no Resolve -> not connected, no crash', async () => {
     assert.deepEqual(await b.inProject(['a']), []);
 });
 
+test('Credits distinguish empty, failed and matching Timeline reads from explicit Library scope', async () => {
+    const src = require('node:fs').readFileSync(require.resolve('../plugin/main.js'), 'utf8');
+    let credits;
+    const f = fakeResolve(), bridge = new ResolveBridge(f.wi, 'id');
+    require('node:vm').runInNewContext(src.slice(src.indexOf("ipcMain.handle('stock:timelineCredits'"), src.indexOf("ipcMain.handle('stock:checkUpdate'")), {
+        ipcMain: { handle(_, fn) { credits = fn; } }, wrap: fn => fn, bridge, path: require('node:path'),
+        library: { creditAssets: files => ['a', 'b'].map(title => ({ asset: { title }, onTimeline: files.includes(title) })) },
+        SOURCES: {}, ytEarlier: new Map(), usageText: () => '',
+    });
+    assert.deepEqual((await credits()).list, []);
+    f.tl.GetItemListInTrack = async () => [mediaItem('a')];
+    assert.deepEqual((await credits()).list.map(c => c.title), ['a']);
+    f.tl.GetItemListInTrack = async () => null;
+    await assert.rejects(credits(), /track/i);
+    f.tl.GetTrackCount = async () => { throw new Error('Host busy'); };
+    await assert.rejects(credits(), /Host busy/);
+    assert.deepEqual((await credits('library')).list.map(c => c.title), ['a', 'b']);
+});
+
 test('timeline credits skip titles, generators and other items that are not media', async () => {
     const f = fakeResolve();
     const clip = p => ({ GetMediaPoolItem: async () => ({ GetClipProperty: async () => p }) });
@@ -155,7 +505,9 @@ test('timeline credits read compound clips through an OTIO export, then delete i
 
     // A failed export costs only the compound contents.
     f.tl.Export = async () => false;
-    assert.deepEqual((await new ResolveBridge(f.wi, 'id').timelineFiles()).files, ['C:\\Lib\\top.mp4']);
+    const partial = await new ResolveBridge(f.wi, 'id').timelineFiles();
+    assert.deepEqual(partial.files, ['C:\\Lib\\top.mp4']);
+    assert.ok(partial.incomplete);
 });
 
 test('timeline credits do not export when there is no compound clip', async () => {
@@ -236,8 +588,13 @@ test('adding one clip to a busy timeline stays under the Resolve call budget', a
     const f = fakeResolve({ clips: ['C:\Lib\a.mp4'], tracks: { video: [busy.map(c => c.map(x => x + 1e6))], audio: [[]] } });
     const n = { count: 0 };
     const b = new ResolveBridge(counted(f.wi, n), 'id');
-    await b.addToTimeline('C:\Lib\a.mp4', 'video', 10, { status: { timeline: 'Timeline 1' } });
-    assert.ok(n.count <= 22, `Resolve calls: ${n.count}`); // 2 of them add the clip's own V and A track
+    const status = await b.status();
+    n.count = 0;
+    const placed = await b.addToTimeline('C:\Lib\a.mp4', 'video', 10, { status });
+    assert.equal(placed.track, 2);
+    // Four live ID checks (V/A track creation, append, playhead), initial timeline ID and both display names.
+    const safetyCalls = 4 * 5 + 3;
+    assert.ok(n.count <= 22 + safetyCalls, `Resolve calls: ${n.count}`);
 });
 
 // A drag onto the timeline keeps the In/Out of the clip in the open Media Pool bin: that clip gets the marks.
@@ -256,7 +613,7 @@ test('markClip: the original file goes into the open bin and gets In/Out; cleari
     assert.deepEqual(f.log.slice(3), [['ClearMarkInOut', 'C:\Lib\s.wav']]);
 });
 
-test('markClip: a copy in another bin does not count, and two calls at once import once', async () => {
+test('markClip: two calls reuse a full source already in another bin', async () => {
     const f = fakeResolve({ clips: ['C:\Lib\s.wav'], clipFps: 30 });
     const open = { name: 'Open', clips: [], GetName: async () => 'Open', GetClipList: async () => open.clips, GetSubFolderList: async () => [] };
     const pool = await (await (await f.wi.GetResolve()).GetProjectManager().then(m => m.GetCurrentProject())).GetMediaPool();
@@ -264,7 +621,54 @@ test('markClip: a copy in another bin does not count, and two calls at once impo
     const b = new ResolveBridge(f.wi, 'id');
     const part = { start: 0, end: 1 };
     await Promise.all([b.markClip('k', 'C:\Lib\s.wav', part), b.markClip('k', 'c:\lib\S.WAV', part)]);
-    assert.deepEqual(f.log.filter(l => l[0] === 'ImportMedia'), [['ImportMedia', 'Open', 'C:\Lib\s.wav']]);
+    assert.deepEqual(f.log.filter(l => l[0] === 'ImportMedia'), []);
+});
+
+test('marked drag cancels safely, restores the original split Marks and leaves later edits alone', async () => {
+    const f = fakeResolve({ clips: ['a.mp4'] });
+    const item = f.root.clips[0], b = new ResolveBridge(f.wi, 'id');
+    await item.SetMarkInOut(2, 7, 'video');
+    await item.SetMarkInOut(3, 8, 'audio');
+    const saved = await item.GetMarkInOut();
+    const drag = yes => b.markClip('k', 'a.mp4', { start: 0.5, end: 1 }, async () => yes);
+    assert.ok((await drag(false)).cancelled);
+    await b.clearMarks('k');
+    assert.deepEqual(await item.GetMarkInOut(), saved);
+    await drag(true);
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 12, out: 23 });
+    await b.clearMarks('k');
+    assert.deepEqual(await item.GetMarkInOut(), saved);
+    await drag(true);
+    await item.SetMarkInOut(50, 80);
+    await b.clearMarks('k');
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 50, out: 80 });
+});
+
+test('unreadable Marks or edits during consent block a write', async () => {
+    const f = fakeResolve({ clips: ['a.mp4'] });
+    const item = f.root.clips[0], b = new ResolveBridge(f.wi, 'id');
+    await item.SetMarkInOut(2, 7);
+    const part = { start: 1, end: 2 };
+    await assert.rejects(b.markClip('k', 'a.mp4', part, async () => item.SetMarkInOut(8, 11)), /changed/i);
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 8, out: 11 });
+    item.GetMarkInOut = async () => null;
+    await assert.rejects(b.importOnly('a.mp4', 'video', { part }), /marks/i);
+    assert.equal(f.log.length, 2);
+});
+
+test('importing temporary drag Marks needs consent to make a saved replacement permanent', async () => {
+    const f = fakeResolve({ clips: ['a.mp4'] });
+    const item = f.root.clips[0], b = new ResolveBridge(f.wi, 'id');
+    const part = { start: 1, end: 2 };
+    await item.SetMarkInOut(2, 7);
+    await b.markClip('k', 'a.mp4', part, async () => true);
+    assert.ok((await b.importOnly('a.mp4', 'video', { part, confirm: async () => false })).cancelled);
+    await b.clearMarks('k');
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 2, out: 7 });
+    await b.markClip('k', 'a.mp4', part, async () => true);
+    assert.ok((await b.importOnly('a.mp4', 'video', { part, confirm: async () => true })).marked);
+    await b.clearMarks('k');
+    assert.deepEqual((await item.GetMarkInOut()).video, { in: 24, out: 47 });
 });
 
 test('playhead stays put when it should not move, though Resolve moves it on append', async () => {
@@ -277,22 +681,213 @@ test('playhead stays put when it should not move, though Resolve moves it on app
     assert.deepEqual([first.track, second.track], [1, 2]);
 });
 
-test('on the Fusion page a picture becomes a Loader node; sound still goes on the timeline', async () => {
-    const f = fakeResolve();
-    const tools = [], comp = {
-        StartUndo: async () => {}, EndUndo: async () => {}, SetActiveTool: async () => {},
-        AddTool: async name => { const t = { name, inputs: {}, SetInput: async (k, v) => { t.inputs[k] = v; }, GetAttrs: async () => ({ TOOLS_Name: `${name}1` }) }; tools.push(t); return t; },
+// Synchronous graph handles on the promise-based fake Resolve bridge.
+async function fusionGraph(selected = false) {
+    const f = fakeResolve({ clips: ['C:/Lib/a.mp4'] });
+    const clip = f.root.clips[0];
+    clip.GetMediaId = () => 'pool-id';
+    const host = await f.wi.GetResolve();
+    const bridge = new ResolveBridge(f.wi, 'id');
+    const nodes = [], undo = [];
+    function input(id, source) {
+        return {
+            GetAttrs: () => ({ INPS_ID: id }),
+            GetConnectedOutput: () => source,
+            ConnectTo(output) { source = output; return true; },
+        };
+    }
+    function tool(name) {
+        const values = {};
+        const inputs = [input('Background'), input('Foreground')];
+        const output = {
+            GetAttrs: () => ({ OUTS_DataType: 'Image', OUTS_ID: 'Output' }),
+            GetTool: () => node,
+            GetConnectedInputs: () => ({}),
+        };
+        const node = {
+            name, values, output, inputs,
+            GetAttrs: () => ({ TOOLS_Name: name }),
+            SetInput(k, v) { values[k] = v; },
+            GetInput: k => values[k],
+            FindMainOutput: () => output,
+            FindMainInput: i => inputs[i - 1],
+            Delete() { nodes.splice(nodes.indexOf(node), 1); },
+        };
+        return node;
+    }
+    const base = tool('Background1');
+    const sinks = [input('Input', base.output), input('EffectMask', base.output)];
+    base.output.GetConnectedInputs = () => ({ 1: sinks[0], 2: sinks[1] });
+    const comp = {
+        active: selected ? base : null, locked: false,
+        GetAttrs: () => ({ COMPS_Name: 'Composition2' }),
+        GetToolList: () => comp.active ? { 1: comp.active } : {},
+        SetActiveTool(t) { comp.active = t; },
+        Lock() { comp.locked = true; }, Unlock() { comp.locked = false; },
+        StartUndo(label) { undo.push(label); }, EndUndo(keep) { undo.push(keep); },
+        AddTool(id, defaults, x, y, connect, merge) {
+            assert.deepEqual([comp.locked, comp.active, connect, merge], [true, null, false, false]);
+            const node = tool(id + '1');
+            nodes.push(node);
+            comp.active = node;
+            return node;
+        },
     };
+    const state = { comp, page: 'fusion', itemId: 'item-1' };
+    host.GetCurrentPage = () => state.page;
+    host.Fusion = () => ({ GetCurrentComp: () => state.comp });
+    f.tl.GetCurrentVideoItem = () => ({
+        GetUniqueId: () => state.itemId,
+        GetFusionCompByIndex() { throw new Error('Wrong composition'); },
+    });
+    return { ...f, clip, bridge, base, sinks, comp, nodes, undo, state };
+}
+
+test('Fusion binds standalone MediaIn to the full Pool source in the active composition', async () => {
+    const f = await fusionGraph();
+    await f.clip.SetMarkInOut(2, 7);
+    const h = timelineHandler(f.bridge, { full: true, partOnly: true });
+    const r = await h.add('clip', { part: { start: 1, end: 3 } });
+    assert.equal(r.fusion, 'MediaIn1');
+    assert.equal(r.imported, false);
+    assert.deepEqual(f.nodes.map(n => n.values), [{ MediaSource: 'MediaPool', MediaID: 'pool-id' }]);
+    assert.deepEqual(f.log, [['MarkInOut', 'C:/Lib/a.mp4', 2, 7]]);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+    assert.equal(f.comp.locked, false);
+});
+
+test('Fusion binds a newly imported still by Media ID and retries without another import', async () => {
+    const f = await fusionGraph();
+    const file = 'C:/Lib/new.png';
+    const importMedia = f.pool.ImportMedia;
+    let id = '';
+    f.pool.ImportMedia = async paths => {
+        const clips = await importMedia(paths);
+        clips[0].GetMediaId = () => id;
+        return clips;
+    };
+    await assert.rejects(f.bridge.addToTimeline(file, 'image', 5), /Media Pool/);
+    assert.deepEqual(f.undo, []);
+    id = 'still-id';
+    await f.bridge.addToTimeline(file, 'image', 5);
+    assert.equal(f.nodes[0].values.MediaID, id);
+    assert.equal(f.log.filter(([op]) => op === 'ImportMedia').length, 1);
+    assert.ok(!f.log.some(([op]) => op === 'Append'));
+});
+
+test('Fusion puts MediaIn over the selected output and routes every existing consumer through Merge', async () => {
+    const f = await fusionGraph(true);
+    // The host can return a different wrapper for the same port.
+    const source = f.sinks[0].GetConnectedOutput;
+    f.sinks[0].GetConnectedOutput = () => ({ ...source() });
+    await f.bridge.addToTimeline(f.clip.path, 'video', 10);
+    assert.deepEqual(f.nodes.map(n => n.name), ['MediaIn1', 'Merge1']);
+    const [media, merge] = f.nodes;
+    assert.equal(merge.inputs[0].GetConnectedOutput(), f.base.output);
+    assert.equal(merge.inputs[1].GetConnectedOutput(), media.output);
+    for (const sink of f.sinks) assert.equal(sink.GetConnectedOutput().GetTool(), merge);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+    assert.equal(f.comp.locked, false);
+    assert.deepEqual(f.log, []);
+});
+
+test('Fusion refuses inaccessible comps and ambiguous or non-image selections before importing', async () => {
+    for (const change of [
+        f => { f.state.comp = null; },
+        f => { f.comp.Unlock = undefined; },
+        f => { f.comp.IsLocked = () => true; },
+        f => { f.comp.GetToolList = () => null; },
+        f => { f.comp.GetToolList = () => [f.base, f.base]; },
+        f => { f.base.FindMainOutput = () => null; },
+        f => { f.base.output.GetAttrs = () => ({ OUTS_DataType: 'DataType3D' }); },
+        f => { f.base.output.GetConnectedInputs = () => null; },
+    ]) {
+        const f = await fusionGraph(true);
+        change(f);
+        await assert.rejects(f.bridge.addToTimeline('C:/Lib/new.png', 'image', 5), /Fusion/);
+        assert.deepEqual([...f.log, ...f.undo], []);
+    }
+});
+
+test('Fusion restores the graph on failed binding, readback or partial downstream rewiring', async () => {
+    for (const fault of ['refuse', 'ignore', 'disconnect', 'throw']) {
+        const f = await fusionGraph(true);
+        const add = f.comp.AddTool;
+        f.comp.AddTool = (...args) => {
+            const node = add(...args);
+            if (fault === 'refuse') node.SetInput = () => false;
+            if (fault === 'ignore') node.GetInput = () => '';
+            return node;
+        };
+        const connect = f.sinks[1].ConnectTo;
+        f.sinks[1].ConnectTo = output => {
+            if (output === f.base.output) return connect(output);
+            if (fault === 'disconnect') return true; // silent no-op
+            connect(output);
+            throw new Error('Host lost connection');
+        };
+        await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /Fusion|Host lost connection/);
+        for (const sink of f.sinks) assert.equal(sink.GetConnectedOutput(), f.base.output);
+        assert.deepEqual(f.nodes, []);
+        assert.equal(f.comp.active, f.base);
+        assert.equal(f.comp.locked, false);
+        assert.deepEqual(f.undo, ['Add stock clip', false]);
+        assert.deepEqual(f.log, []);
+    }
+});
+
+test('Fusion keeps an undo step and warns if the host refuses rollback', async () => {
+    const f = await fusionGraph(true);
+    f.sinks[1].ConnectTo = () => false;
+    await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /undo Add stock clip/);
+    assert.equal(f.sinks[0].GetConnectedOutput(), f.base.output);
+    assert.equal(f.comp.locked, false);
+    assert.deepEqual(f.undo, ['Add stock clip', true]);
+});
+
+test('Fusion rejects a page, clip or composition switch during download without a fallback write', async () => {
+    for (const transfer of [
+        f => { f.state.page = 'edit'; },
+        f => { f.state.itemId = 'item-2'; },
+        f => { f.state.comp = { ...f.comp, GetAttrs: () => ({ COMPS_Name: 'Composition3' }) }; },
+    ]) {
+        const f = await fusionGraph();
+        const h = timelineHandler(f.bridge, { transfer: () => transfer(f) });
+        await assert.rejects(h.add('clip'), /Fusion/);
+        assert.deepEqual([...f.log, ...f.undo, ...h.usage], []);
+    }
+});
+
+test('Fusion leaves a selection changed just before locking untouched', async () => {
+    const f = await fusionGraph(true);
+    f.comp.Lock = () => { f.comp.locked = true; f.comp.active = null; };
+    await assert.rejects(f.bridge.addToTimeline(f.clip.path, 'video', 10), /selection changed/);
+    assert.equal(f.comp.locked, false);
+    assert.equal(f.comp.active, null);
+    assert.deepEqual([...f.undo, ...f.nodes, ...f.log], []);
+});
+
+test('Fusion unwinds a partial edit before reporting a changed Timeline', async () => {
+    const f = await fusionGraph(true);
+    const add = f.comp.AddTool;
+    f.comp.AddTool = (...args) => {
+        f.tl.GetUniqueId = () => 't2';
+        return add(...args);
+    };
+    const r = await f.bridge.addToTimeline(f.clip.path, 'video', 10);
+    assert.equal(r.destinationChanged.timelineId, 't2');
+    assert.deepEqual([...f.nodes, ...f.log], []);
+    assert.deepEqual(f.undo, ['Add stock clip', false]);
+    assert.equal(f.comp.locked, false);
+});
+
+test('Fusion leaves sound and audio-only video on the Timeline even without an open comp', async () => {
+    const f = fakeResolve();
     (await f.wi.GetResolve()).GetCurrentPage = async () => 'fusion';
-    f.tl.GetCurrentVideoItem = async () => ({ GetFusionCompByIndex: async () => comp });
     const b = new ResolveBridge(f.wi, 'id');
-    const r = await b.addToTimeline('C:\Lib\a.png', 'image', 5);
-    assert.equal(r.fusion, 'Loader1');
-    assert.deepEqual([tools[0].name, tools[0].inputs.Clip], ['Loader', 'C:\Lib\a.png']);
-    assert.equal(f.log.filter(l => l[0] === 'Append').length, 0);
-    const s = await b.addToTimeline('C:\Lib\a.wav', 'audio', 5);
-    assert.equal(s.fusion, undefined);
-    assert.equal(f.log.filter(l => l[0] === 'Append').length, 1);
+    await b.addToTimeline('C:/Lib/a.wav', 'audio', 5);
+    await b.addToTimeline('C:/Lib/a.mp4', 'video', 5, { media: 'audio' });
+    assert.deepEqual(f.log.filter(([op]) => op === 'Append').map(([, info]) => info.mediaType), [2, 2]);
 });
 
 test('a sound is normalized by Resolve on the timeline, not by a copy on disk', async () => {
@@ -303,10 +898,31 @@ test('a sound is normalized by Resolve on the timeline, not by a copy on disk', 
     assert.deepEqual(f.log.find(l => l[0] === 'Normalize'), ['Normalize', 1, { normalizationMode: 'ITU-R BS.1770-4', targetLoudness: -16, setLevelMode: 'independent' }]);
     await b.addToTimeline('C:\Lib\p.mp3', 'audio', 1, { normalize: { mode: 'peak', target: -1 } });
     assert.equal(f.log.filter(l => l[0] === 'Normalize')[1][2].normalizationMode, 'Sample Peak Program');
-    await b.addToTimeline('C:\Lib\v.mp4', 'video', 1, { normalize: { mode: 'peak', target: -1 } });
-    assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'videos are left alone');
     await b.addToTimeline('C:\Lib\off.mp3', 'audio', 1);
     assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'setting off: no normalizing');
+});
+
+test("a video's linked sound is normalized; silent and picture-only videos are left alone", async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const normalize = { mode: 'peak', target: -1 };
+    const count = () => f.log.filter(l => l[0] === 'Normalize').length;
+    assert.equal((await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize })).normalized, true);
+    await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize, media: 'audio' });
+    assert.equal(count(), 2);
+    await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { normalize, media: 'video' });
+    await b.addToTimeline('C:/Lib/silent.mp4', 'video', 1, { normalize });
+    assert.equal(count(), 2);
+});
+
+test('music, sounds and videos each use their own normalize setting', () => {
+    const { timelineNormalize } = require('../plugin/core/normalize');
+    const values = { normalizeMusic: 'loudness', normalizeSounds: 'peak', normalizeVideo: 'off' };
+    const of = group => timelineNormalize({ get: k => values[k] }, group);
+    assert.deepEqual(of('music'), { mode: 'loudness', target: -16 });
+    assert.deepEqual(of('sfx'), { mode: 'peak', target: -1 });
+    assert.equal(of('video'), null);
+    assert.equal(of('image'), null);
 });
 
 test('two imports of the same file started together import it once', async () => {

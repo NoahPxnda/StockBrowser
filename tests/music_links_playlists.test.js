@@ -193,7 +193,7 @@ test('pasted links: known sites by ID, YouTube video + playlist, files, anything
     assert.ok(isLink(' https://youtu.be/abc ') && !isLink('rain sounds'));
     const f = routed([
         [/freesound\.org\/apiv2\/sounds\/123\//, { id: 123, name: 'Door.wav', username: 'u', license: 'http://creativecommons.org/publicdomain/zero/1.0/', previews: { 'preview-hq-mp3': 'https://cdn.freesound.org/p.mp3' }, url: 'https://freesound.org/s/123/' }],
-        [/api\.pexels\.com\/videos\/videos\/456/, { id: 456, url: 'https://www.pexels.com/video/456/', width: 1920, height: 1080, duration: 5, user: { name: 'P' }, image: 'https://img', video_files: [{ id: 1, quality: 'hd', width: 1920, height: 1080, link: 'https://v/1.mp4', file_type: 'video/mp4' }], video_pictures: [] }],
+        [/pixabay.*videos.*id=456/, { hits: [{ id: 456, pageURL: 'https://pixabay.com/videos/id-456/', tags: 'waves', duration: 5, videos: { medium: { width: 1280, height: 720, url: 'https://v/1.mp4' } } }] }],
         [/googleapis.*\/videos\?/, { items: [{ id: 'dQw4w9WgXcQ', snippet: { title: 'Rick', categoryId: '10', channelTitle: 'RA' }, contentDetails: { duration: 'PT3M33S' } }] }],
         [/googleapis.*\/playlists\?/, { items: [{ id: 'PLabc', snippet: { title: 'Mix', channelTitle: 'X' }, contentDetails: { itemCount: 12 } }] }],
     ]);
@@ -207,11 +207,11 @@ test('pasted links: known sites by ID, YouTube video + playlist, files, anything
         },
         playlist: async () => ({ title: 'Mix', author: 'X', thumb: '', entries: [{ id: 'a' }, { id: 'b' }] }),
     };
-    const keys = { freesound: 'F', pexels: 'P', youtube: 'Y' };
+    const keys = { freesound: 'F', pixabay: 'P', youtube: 'Y' };
     const fs1 = await resolveLink('https://freesound.org/people/u/sounds/123/', { kind: 'audio', keys, fetchFn: f, ytdlp });
     assert.equal(fs1[0].key, 'freesound:audio:123', 'the same result as in search: downloaded once');
-    const px = await resolveLink('https://www.pexels.com/video/waves-on-a-beach-456/', { kind: 'video', keys, fetchFn: f, ytdlp });
-    assert.equal(px[0].key, 'pexels:video:456');
+    const px = await resolveLink('https://pixabay.com/videos/waves-on-a-beach-456/', { kind: 'video', keys, fetchFn: f, ytdlp });
+    assert.equal(px[0].key, 'pixabay:video:456');
 
     const both = await resolveLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc&index=2', { kind: 'music', keys, fetchFn: f, ytdlp });
     assert.deepEqual(both.map(i => i.key), ['youtube:audio:dQw4w9WgXcQ', 'youtube:playlist:PLabc']);

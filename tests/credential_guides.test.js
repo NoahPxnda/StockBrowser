@@ -8,7 +8,7 @@ const walk = node => [node, ...node.children.filter(x => typeof x === 'object').
 
 test('all runtime credentials have reviewed setup guides', () => {
     const keyed = sourceInfo().filter(s => s.needsKey);
-    assert.equal(keyed.length, 16);
+    assert.equal(keyed.length, 15);
     for (const id of keyed.map(s => s.name)) {
         const guide = Welcome.keyHowTo(id);
         assert.ok(guide, id);
@@ -16,12 +16,12 @@ test('all runtime credentials have reviewed setup guides', () => {
         assert.ok(guide.credential, id);
         assert.ok(guide.steps.length >= 3, id);
         assert.match(guide.url, /^https:\/\//, id);
-        assert.equal(guide.reviewed, id === 'brave' ? '2026-11-15' : '2026-11-14', id);
+        assert.equal(guide.reviewed, '2026-12-18', id);
         const nodes = walk(Welcome.credentialGuide(h, id));
         assert.equal(nodes[0].attrs.class, 'tutorial');
         assert.ok(nodes.some(n => n.tag === 'ol'), id);
         assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.datetime === guide.reviewed), id);
-        if (id === 'brave') assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.text === 'Reviewed 15 Nov 2026'));
+        if (id === 'brave') assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.text === 'Reviewed 18 Dec 2026'));
         assert.ok(!nodes.some(n => ['input', 'details', 'button'].includes(n.tag)), id);
         for (const link of nodes.filter(n => n.tag === 'a')) {
             assert.equal(link.attrs.href, link.attrs['data-href']);
@@ -32,7 +32,6 @@ test('all runtime credentials have reviewed setup guides', () => {
 });
 
 test('guides state issuance, account and OAuth limits without claiming account access', () => {
-    assert.match(Welcome.keyHowTo('pexels').note, /issuance.*paused/i);
     const freesound = Welcome.keyHowTo('freesound');
     assert.match(freesound.steps.join(' '), /Client secret\/Api key/);
     assert.match(freesound.steps.join(' '), /Client ID.*Log in to Freesound/);
@@ -66,6 +65,58 @@ test('Settings and the welcome page share one key guide built from core/keysteps
         nodes.filter(n => n.tag === 'button').forEach(b => b.attrs.onclick());
     }
     assert.ok(opened.includes('https://freesound.org/home/app_permissions/'));
-    // Sites without numbered steps fall back to the reviewed credential guide.
-    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].attrs.text, 'How to get a Client ID');
+    // Other sites use their reviewed steps.
+    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].children[0].attrs.text, 'Set up your Client ID');
+});
+
+test('site guides use readable steps, standalone notes and short actions', () => {
+    for (const src of sourceInfo().filter(s => s.needsKey)) {
+        const guide = Welcome.keyGuide(h, src, () => {});
+        const nodes = walk(guide);
+        assert.ok(guide.children.some(n => n.attrs.class === 'knote'), src.name);
+        assert.ok(nodes.some(n => n.attrs.class === 'howto'), src.name);
+        for (const n of nodes.filter(n => n.tag === 'button')) assert.doesNotMatch(n.attrs.text, /[./]/);
+        assert.doesNotMatch(JSON.stringify(guide), /`|not verified|open the button|How to get a API/i);
+    }
+});
+
+test('displayed guides include current account requirements and link to catalog destinations', () => {
+    const required = {
+        flickr: /Pro subscription/i, shutterstock: /Generate token/, magnific: /administrator/i,
+        brave: /Plans/, coverr: /Profile.*API/, europeana: /personal key/i,
+        klipy: /API Keys.*platform/, freesound: /November 2026/, unsplash: /Secret Key/,
+        jamendo: /Read only/i,
+    };
+    for (const src of sourceInfo().filter(s => s.needsKey)) {
+        const nodes = walk(Welcome.keyGuide(h, src, () => {}));
+        const copy = JSON.stringify(nodes);
+        if (required[src.name]) assert.match(copy, required[src.name], src.name);
+        assert.ok(nodes.some(n => (n.attrs.href || n.attrs.title) === src.keyUrl), src.name);
+    }
+});
+
+test('retired Pexels cannot search even with saved settings', () => {
+    const { Searcher, sourceInfo } = require('../plugin/core/search');
+    const { DEFAULTS } = require('../plugin/core/settings');
+    const searcher = new Searcher({ get: k => k === 'pexelsKey' ? 'old-key' : DEFAULTS[k] });
+    assert.deepEqual(searcher.sourcesFor('pexels', 'video'), []);
+    assert.ok(!sourceInfo().some(s => s.name === 'pexels'));
+    assert.ok(!Object.hasOwn(DEFAULTS, 'pexelsKey'));
+    assert.equal(Welcome.keyHowTo('pexels'), null);
+});
+
+test('all key rows show setup time, named portal, distinct docs and review date', () => {
+    for (const src of sourceInfo().filter(s => s.needsKey)) {
+        const opened = [];
+        const nodes = walk(Welcome.keyGuide(h, src, url => opened.push(url)));
+        const how = Welcome.keyHowTo(src.name);
+        assert.match(nodes.find(n => n.attrs.class === 'setup-time')?.attrs.text || '', /^~[1-9]\d* min$/, src.name);
+        const links = nodes.filter(n => n.tag === 'a');
+        assert.equal(links[0].children[0], 'Open ' + src.label);
+        assert.deepEqual(links.map(n => n.attrs.href), [...new Set([src.keyUrl, how.url])]);
+        for (const a of links) a.attrs.onclick({ preventDefault() {}, stopPropagation() {} });
+        assert.deepEqual(opened, links.map(n => n.attrs.href));
+        assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.datetime === how.reviewed));
+        assert.ok(nodes.some(n => n.tag === 'b' && n.attrs.text === 'Test'), src.name);
+    }
 });

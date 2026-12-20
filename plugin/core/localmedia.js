@@ -52,12 +52,17 @@ function peaksOf(samples) {
     return out.map(v => (max ? Math.round((v / max) * 255) : 0));
 }
 
-// A Map that forgets its oldest entries past 5000, so a long session over a big folder stays small.
+// A Map that forgets its oldest entries past its limit, so a long session over a big folder stays small.
 class CappedMap extends Map {
+    constructor(limit = 5000) {
+        super();
+        this.limit = limit;
+    }
+
     set(key, value) {
         super.delete(key);
         super.set(key, value);
-        while (this.size > 5000) this.delete(this.keys().next().value);
+        while (this.size > this.limit) this.delete(this.keys().next().value);
         return this;
     }
 }
@@ -69,9 +74,11 @@ class LocalMedia {
         this.nativeImage = nativeImage;
         this.waves = new CappedMap();
         this.jobs = new Map();
-        this.sigMemo = new CappedMap(); // path -> file signature (cachedTags)
-        this.tagMemo = new CappedMap(); // file signature -> tags read earlier (or null)
+        // Every pass over your folders asks for every file, so these two must hold a whole library.
+        this.sigMemo = new CappedMap(50000); // path -> file signature (cachedTags)
+        this.tagMemo = new CappedMap(50000); // file signature -> tags read earlier (or null)
         this.audioHeaders = new CappedMap(); // measured input durations, keyed by the current file signature
+        this.videoDurations = new CappedMap(); // any-stream durations (video), kept apart: they prove no audio stream
     }
 
     cacheDir() {
@@ -181,6 +188,14 @@ class LocalMedia {
         return peaks ? this.keep(sig, { peaks, gainDb: null }) : null;
     }
 
+    // The picture thumb() or embeddedCover() saved earlier, without making one: a path, null (known to have none)
+    // or undefined (not looked at yet).
+    saved(file, cover = false) {
+        let out;
+        try { out = path.join(this.cacheDir(), `${fileSig(file)}${cover ? '.cover' : ''}.jpg`); } catch { return null; }
+        return fs.existsSync(out) ? out : cover && fs.existsSync(`${out}.none`) ? null : undefined;
+    }
+
     // A small JPEG for an image or video, or null. Uses Windows' thumbnail maker first
     // (fast, also knows video frames), ffmpeg as a fallback.
     async thumb(file, kind, { spawnFn = spawn } = {}) {
@@ -225,6 +240,7 @@ class LocalMedia {
         try {
             sig = fileSig(file);
             if (this.audioHeaders.has(sig)) return { ...this.audioHeaders.get(sig) };
+            if (anyStream && this.videoDurations.has(sig)) return { ...this.videoDurations.get(sig) };
         } catch { return { state: 'unavailable', reason: 'unavailable' }; }
         if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
         const result = await new Promise(resolve => {
@@ -267,6 +283,7 @@ class LocalMedia {
             try { if (fileSig(file) !== sig) return { state: 'unavailable', reason: 'changed' }; }
             catch { return { state: 'unavailable', reason: 'changed' }; }
             if (!anyStream) this.audioHeaders.set(sig, result); // the cache is evidence of an audio stream
+            else if (!/^(\\\\|\/\/)/.test(file)) this.videoDurations.set(sig, result); // shortcut: a network path may change without its size or date moving, so it is probed every time
         }
         return { ...result };
     }

@@ -35,4 +35,4 @@ async function search({ query, page, perPage, sort, maxDuration }, { key, fetchF
     return { items, total, hasMore: page * perPage < total };
 }
 
-module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, label: 'Magnific Music', keyUrl: 'https://www.magnific.com/api' };
+module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, label: 'Magnific Music', keyUrl: 'https://www.magnific.com/user/organization/api-keys' };

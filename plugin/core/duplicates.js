@@ -17,6 +17,10 @@ const inLibrary = (libraryDir, file) => {
 const words = s => String(s || '').toLowerCase().match(/[a-z0-9]+/g) || [];
 const titleKey = s => words(s).sort().join(' ');
 const popcount = n => { let c = 0; for (; n; n >>= 1n) c += Number(n & 1n); return c; };
+const U64 = 0xFFFFFFFFFFFFFFFFn;
+const pop32 = n => { n -= (n >>> 1) & 0x55555555; n = (n & 0x33333333) + ((n >>> 2) & 0x33333333); return Math.imul((n + (n >>> 4)) & 0x0F0F0F0F, 0x01010101) >>> 24; };
+// True when two 64-bit fingerprints differ in at most HAMMING_MAX bits (early exit after the low half).
+const near64 = (x, y) => { const d = pop32((x.lo ^ y.lo) >>> 0); return d <= HAMMING_MAX && d + pop32((x.hi ^ y.hi) >>> 0) <= HAMMING_MAX; };
 const norm = p => path.normalize(p).toLowerCase();
 
 // Library entries that can be compared: downloaded, under libraryDir, files readable.
@@ -66,7 +70,15 @@ function findDuplicates(env) {
     // 2. near: same kind, close duration, matching fingerprint (audio: same title words).
     // Per-kind lists sorted by duration; each item is only compared with the next ones within DURATION_SLACK.
     const fps = new Map();
-    const fp = c => { if (!fps.has(c.key)) { let v = null; try { const r = env.fingerprint(c.main, c.kind); v = r == null ? null : BigInt(r); } catch { /* none */ } fps.set(c.key, v); } return fps.get(c.key); };
+    // Memo per scan: the BigInt plus, for values in [0, 2^64), two unsigned 32-bit halves for the fast path.
+    const fp = c => {
+        if (!fps.has(c.key)) {
+            let v = null;
+            try { const r = env.fingerprint(c.main, c.kind); if (r != null) { const big = BigInt(r); v = big >= 0n && big <= U64 ? { big, lo: Number(big & 0xFFFFFFFFn), hi: Number(big >> 32n) } : { big, lo: -1, hi: -1 }; } } catch { /* none */ }
+            fps.set(c.key, v);
+        }
+        return fps.get(c.key);
+    };
     const tkeys = new Map(cands.filter(c => c.kind === 'audio').map(c => [c.key, titleKey(c.title)]));
     const byKind = new Map();
     for (const c of cands) (byKind.get(c.kind) || byKind.set(c.kind, []).get(c.kind)).push(c);
@@ -80,7 +92,7 @@ function findDuplicates(env) {
                 if (env.stats) env.stats.compares++;
                 let same;
                 if (a.kind === 'audio') same = !!tkeys.get(a.key) && tkeys.get(a.key) === tkeys.get(b.key);
-                else { const x = fp(a), y = fp(b); same = x != null && y != null && popcount(x ^ y) <= HAMMING_MAX; }
+                else { const x = fp(a), y = fp(b); same = x != null && y != null && (x.lo >= 0 && y.lo >= 0 ? near64(x, y) : popcount(x.big ^ y.big) <= HAMMING_MAX); }
                 if (same) union(a.key, b.key);
             }
         }
@@ -161,6 +173,7 @@ function mergeInto(kept, removed, tagsEntries) {
 // Recycle Bin one entry at a time (trash first: a failure keeps that entry and stops the group).
 // ctx: { lib, tags, trashItem, poolPaths, placements, sizeOf, hashOf, fingerprint, durationOf? }
 async function applyGroup(ctx, { group, keep, remove }) {
+    if (!Array.isArray(ctx.poolPaths)) throw new Error('Could not verify current project Media Pool use. Scan again.');
     const { lib } = ctx;
     const items = lib.readIndex().items;
     const ids = new Set([...String(group.id || '').split('|'), keep, ...remove]);

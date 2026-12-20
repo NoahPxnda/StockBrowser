@@ -52,16 +52,16 @@ test('Brave image search returns a grid-ready original that the library can down
 test('Brave starts outside All on fresh and upgraded installs, and preserves explicit later preferences', () => {
     const fresh = tempSettings();
     assert.ok(fresh.get('notInAll').includes('brave'));
-    const old = tempSettings({ notInAll: ['folders', 'pexels'], knownSources: ['pexels', 'pixabay'], disabledSources: ['pixabay'], pexelsKey: 'keep-key' });
+    const old = tempSettings({ notInAll: ['folders', 'coverr'], knownSources: ['coverr', 'pixabay'], disabledSources: ['pixabay'], coverrKey: 'keep-key' });
     applyNewSourceDefaults(old);
-    assert.deepEqual(old.get('notInAll'), ['folders', 'pexels', 'brave']);
+    assert.deepEqual(old.get('notInAll'), ['folders', 'coverr', 'brave']);
     assert.ok(old.get('disabledSources').includes('pixabay'));
-    assert.equal(old.get('pexelsKey'), 'keep-key');
+    assert.equal(old.get('coverrKey'), 'keep-key');
     const searcher = new Searcher(old);
     assert.ok(!searcher.sourcesFor('all', 'image').includes('brave'));
     assert.deepEqual(searcher.sourcesFor('brave', 'image'), ['brave']);
     assert.deepEqual(searcher.sourcesFor('brave', 'video'), []);
-    old.update({ notInAll: ['folders', 'pexels'] });
+    old.update({ notInAll: ['folders', 'coverr'] });
     assert.equal(applyNewSourceDefaults(old), false);
     assert.ok(searcher.sourcesFor('all', 'image').includes('brave'), 'In All can be enabled explicitly in Settings');
 });

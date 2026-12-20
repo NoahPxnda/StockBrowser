@@ -38,7 +38,7 @@ test('attach disconnects every node when the element empties', () => {
     const node = name => ({ name, connect(n) { return n; }, disconnect() { calls.push(name); }, gain: {}, threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} });
     const window = {};
     const ctx = {
-        window, Blob: class {}, URL: {},
+        window, Blob: class {}, URL: {}, setTimeout() {}, clearTimeout() {},
         AudioContext: class { constructor() { this.state = 'running'; this.destination = {}; }
             createMediaElementSource() { return node('src'); } createGain() { return node('gain'); } createDynamicsCompressor() { return node('lim'); } },
     };
@@ -48,4 +48,34 @@ test('attach disconnects every node when the element empties', () => {
     window.PreviewLevel.attach({ addEventListener: (_, f) => { onEmptied = f; } }, 0);
     onEmptied();
     assert.deepEqual(calls, ['src', 'gain', 'lim']);
+});
+
+test('idle playback releases the context retaining unloaded previews, never an active one', () => {
+    let timer, closed = 0, made = 0;
+    const node = () => ({ connect(n) { return n; }, disconnect() {}, gain: {}, threshold: {}, knee: {}, ratio: {}, attack: {}, release: {} });
+    const window = {};
+    vm.runInNewContext(src, {
+        window, setTimeout(fn) { timer = fn; return 1; }, clearTimeout() { timer = null; },
+        AudioContext: class {
+            constructor() { made++; this.destination = {}; }
+            createMediaElementSource() { return node(); }
+            createGain() { return node(); }
+            createDynamicsCompressor() { return node(); }
+            async close() { closed++; }
+        },
+    });
+    function play() {
+        const el = new EventTarget();
+        window.PreviewLevel.attach(el, 0);
+        return () => el.dispatchEvent(new Event('emptied'));
+    }
+    play()();
+    const end = play();
+    timer?.();
+    assert.equal(closed, 0);
+    end();
+    timer?.();
+    assert.equal(closed, 1);
+    play();
+    assert.equal(made, 2);
 });

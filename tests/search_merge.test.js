@@ -39,3 +39,13 @@ test('a site that offers only a merged kind still returns that kind', async () =
     const r = await s.search({ kind: 'image', site: 'giphy', alsoKinds: ['gif'] });
     assert.deepEqual([r.items.map(a => a.key), r.unsupported, r.hasMore], [['g1'], undefined, true]);
 });
+
+test('merged search keeps totals and exhaustion for sites supporting only one kind', async () => {
+    const { s } = fake({
+        image: { totals: { photos: 5, both: 3 }, exhausted: ['photos', 'both'] },
+        gif: { totals: { gifs: 7, both: 2 }, exhausted: ['gifs'], hasMore: true },
+    });
+    const result = await s.search({ kind: 'image', alsoKinds: ['gif'] });
+    assert.deepEqual(result.totals, { photos: 5, both: 5, gifs: 7 });
+    assert.deepEqual(result.exhausted.sort(), ['gifs', 'photos']);
+});

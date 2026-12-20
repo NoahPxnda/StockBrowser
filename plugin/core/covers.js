@@ -209,6 +209,16 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     return onlineCover({ album: t.album || group.album, artist: t.album_artist || t.artist || group.artist }, { fetchFn, cacheDir });
 }
 
+// The cover groupCover would give from what is already saved, or null when anything still has to be made or looked up.
+async function savedGroupCover(group, { localMedia, ...deps }) {
+    let unsure = false; // one unread file could outrank the picture found after it
+    const peek = (file, cover) => { const p = localMedia.saved(file, cover); if (p === undefined) unsure = true; return p || null; };
+    const reader = { thumb: async f => peek(f), embeddedCover: async f => peek(f, true),
+        tags: async f => { const t = localMedia.cachedTags(f); if (!t) unsure = true; return t; } };
+    const c = await groupCover(group, { ...deps, localMedia: reader, fetchFn: null });
+    return unsure ? null : c;
+}
+
 // Cover choices for the "Find covers online" dialog: up to `limit` releases from MusicBrainz, each with its
 // Cover Art Archive picture (a missing picture is simply not shown by the dialog).
 // [{ label, thumb, url }]
@@ -253,4 +263,4 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     } catch { return null; }
 }
 
-module.exports = { UA, politely, gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, showCovers, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+module.exports = { UA, politely, gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, showCovers, folderPicture, onlineCover, groupCover, savedGroupCover, coverCandidates, PIC_RE };

@@ -17,6 +17,7 @@
     let volume = 1;
     let compress = false;    // Compress volume: squeeze the loud/quiet range of previews
     let ctx = null;
+    let idleTimer;
 
     function context() {
         if (!ctx) ctx = new AudioContext();
@@ -120,6 +121,7 @@
     // Routes an <audio>/<video> element through gain + limiter at the current volume.
     // gainDb: the levelling gain (0 when Normalize is off).
     function attach(el, gainDb) {
+        clearTimeout(idleTimer);
         const c = context();
         const src = c.createMediaElementSource(el);
         const gain = c.createGain();
@@ -151,7 +153,19 @@
         if (url) playing.add(url);
         // Free the audio graph with the element; otherwise every hover leaves its nodes processing.
         const nodes = compress ? [src, gain, extra, lim] : [src, gain, lim];
-        el.addEventListener('emptied', () => { live.delete(entry); playing.delete(url); if (evicted.delete(url)) URL.revokeObjectURL(url); for (const n of nodes) n.disconnect(); }, { once: true });
+        el.addEventListener('emptied', () => {
+            live.delete(entry);
+            playing.delete(url);
+            if (evicted.delete(url)) URL.revokeObjectURL(url);
+            for (const n of nodes) n.disconnect();
+            // Chromium retains disconnected media sources until their context closes.
+            // Share it across consecutive hovers, then release it once playback is idle.
+            if (!live.size) idleTimer = setTimeout(() => {
+                if (live.size || ctx !== c) return;
+                ctx = null;
+                c.close().catch(() => {});
+            }, 1000);
+        }, { once: true });
         return entry;
     }
 

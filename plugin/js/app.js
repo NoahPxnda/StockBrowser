@@ -1,4 +1,4 @@
-// DaVinci Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
+// Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
 (() => {
     let api = window.stockAPI;
     // Register before renderer startup so initialization failures retain a safe stack.
@@ -90,7 +90,7 @@
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
     const Sel = window.StockSelection;
     // Values the panel and player.js both read and change.
-    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
+    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0, playerSession: null };
     const basket = { sel: Sel.empty(), items: new Map(), run: null };
 
     // ---------- helpers ----------
@@ -375,12 +375,13 @@
     const panelTracks = new Map();
     let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
     function itemByKey(key) {
+        if (state.playerItems && currentPlayerItem()?.key === key) return currentPlayerItem();
         if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
         return byKeyCache.map.get(key) || panelTracks.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined) || ungroupedByKey.get(key);
     }
 
     const SITE_WHAT = {
-        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
+        pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
         unsplash: 'images', youtube: 'videos', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
@@ -595,6 +596,7 @@
 
     // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
     $('#q').addEventListener('input', () => {
+        state.linkRequest = null;
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
@@ -640,6 +642,8 @@
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
         $('#slashList').hidden = true;
+        const text = $('#q').value.trim();
+        if (isLink(text) && !state.editing) return previewLink(text);
         const query = searchQuery();
         if (state.slashBad.length) {
             const t = state.slashBad[0], lt = t.toLowerCase();
@@ -649,6 +653,24 @@
         if (query !== state.query) { state.query = query; beginSearchSession(); }
         runSearch(true);
     });
+
+    // Keep the live results, selection and slash filters underneath a single video.
+    async function previewLink(url) {
+        const focus = document.activeElement;
+        const request = state.linkRequest = {};
+        const view = state.reqId;
+        const result = await api.resolveLink(url, state.kind).catch(error => ({ error }));
+        if (state.linkRequest !== request || view !== state.reqId || state.playerIndex >= 0) return;
+        state.linkRequest = null;
+        if (result.error) return toast(result.error.message, 'err');
+        const [item] = result.items;
+        if (result.items.length === 1 && item.kind === 'video' && !item.playlist) {
+            $('#q').value = state.searchText ?? state.query;
+            $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
+            return openPlayer(item.key, result.items, focus);
+        }
+        return runSearch(true, false, result);
+    }
 
     // ---------- preview volume + normalize (top bar) ----------
     const plainMedia = new Set(); // previews not routed through Web Audio: their .volume follows the knob
@@ -1088,7 +1110,8 @@
             out.calls = [call('library', 'library', { query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...params.filters, orientation: params.orientation }, tag: params.tag, project: filters.project || 'current', page })];
         } else if (site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
-            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && [state.kind, ...extraKinds].some(k => src.kinds.includes(k)) && !(page > 1 && state.exhausted.includes(src.name))).map(src => src.name);
+            const supportsKind = src => [state.kind, ...extraKinds].some(k => src.kinds.includes(k) && !src.notInAllKinds?.includes(k));
+            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && supportsKind(src) && !(page > 1 && state.exhausted.includes(src.name))).map(src => src.name);
             out.missingKeys = names.filter(n => !hasKey(n));
             out.calls = names.filter(n => !out.missingKeys.includes(n))
                 .map(n => call(n, 'search', { ...searchParams(state.query, page, n, { site, filters }), ...also, site: n, forAll: true, ...gen }));
@@ -1117,7 +1140,7 @@
     function markReady() { readyFill = true; $('#grid').dataset.ready = '1'; }
     // The first cards' pictures are cached: show them in the same frame.
     function showReadyPics() {
-        for (const img of [...$('#grid').querySelectorAll('img[data-src]')].slice(0, 12)) if (!img.getAttribute('src')) img.src = img.dataset.src;
+        for (const img of [...$('#grid').querySelectorAll('img[data-src]')].slice(0, 36)) if (!img.getAttribute('src')) img.src = img.dataset.src;
     }
     const answerOf = (c, response) => ({ name: c.name, key: readyPages.keyOf(c.name, c.args), response });
     const fetchAnswers = calls => Promise.all(calls.map(async c => answerOf(c, await c.run())));
@@ -1128,6 +1151,7 @@
         return Promise.all(answers.map(a => fillLocalThumbs(a.response.items || sortedFiles(a.response.files))));
     }
     async function fillLocalThumbs(items, n = 12) {
+        fetchBands(items);
         const need = items.slice(0, n).filter(i => i.source === 'folders' && !i.localThumb && !i.thumb && (i.kind !== 'audio' || i.playlist));
         await Sel.pool(need, 4, async item => {
             const p = await api.localThumb(item.key).catch(() => null);
@@ -1182,9 +1206,11 @@
 
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
-    async function runSearch(reset, soft = false) {
+    async function runSearch(reset, soft = false, resolvedLink = null) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) {
+            state.linkRequest = null;
+            state.searchText = $('#q').value;
             const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
@@ -1195,13 +1221,18 @@
             closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
             // Kept franchises show their old albums until the new ones arrive.
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
-            else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); bandLoading.clear(); }
+            else {
+                bandsApplied = false; bandShown = null; bandCache.clear();
+                $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+                inlineCache.clear(); inlineStale.clear(); bandLoading.clear();
+            }
         }
-        if (isLink(state.query)) return runLink(state.query);
+        if (isLink(state.query)) return runLink(state.query, resolvedLink);
         const req = ++state.reqId;
         if (reset) {
             state.filteredPages = 0;
             state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+            if (state.site === 'collections') syncAddAll();
             state.dupeCount = 0; state.hiddenCount = 0;
             const view = libViewKey();
             if (view !== state.libView) { state.libView = view; state.libCounts = null; }
@@ -1270,7 +1301,7 @@
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
             if (scope && !hits) answers.push(answerOf(c, structuredClone(r))); // before the panel changes the items
-            if (reset && !keep && !hits) await warmPics(r.items, Math.ceil(36 / calls.length) + 2);
+            if (reset && !keep && !hits) await Promise.all([warmPics(r.items, Math.ceil(36 / calls.length) + 2), fetchBands(r.items)]);
             if (req !== state.reqId) return;
             if (r.counts && state.page === 1) state.libCounts = r.counts;
             buffered.push({ name: c.name, items: r.items });
@@ -1303,7 +1334,7 @@
         // A failed next page stays on offer through the button (scrolling would only repeat the error).
         const back = StockLoadMore.retryPage({ reset, calls: calls.length, errors: agg.errors.length, fresh: agg.fresh || 0, page: state.page });
         if (back !== null) { state.page = back; state.hasMore = true; state.pageFailed = true; }
-        // Sites without a key are simply left out (Settings → Sites says "needs a free key").
+        // Sites without a key are simply left out (Settings → Sites says "needs a key").
         if (reset || agg.errors.length) showNotices(agg.errors);
         updateResultInfo(agg);
         if (scope && !hits && calls.length && answers.length === calls.length && !agg.errors.length && gen === readyGen) keepPage(scope, answers);
@@ -1356,7 +1387,7 @@
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
-    async function runLink(url) {
+    async function runLink(url, resolvedLink) {
         leavePlaylistView();
         inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false; resetGalleries();
         const req = ++state.reqId;
@@ -1370,7 +1401,7 @@
         $('#moreBtn').hidden = true;
         $('#resultInfo').replaceChildren('Looking up the link…');
         try {
-            const r = await api.resolveLink(url, state.kind);
+            const r = resolvedLink || await api.resolveLink(url, state.kind);
             if (req !== state.reqId) return;
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
@@ -1427,7 +1458,7 @@
             action: e.needsKey ? { label: 'Open settings', run: () => openSettings('sites') } : { label: 'OK' } } : null);
         const site = missingKeys[0];
         if (site && !hintDismissed) {
-            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste a free key to search, or turn the site off.` : 'Paste a free key to search it, or turn it off.', tone: 'muted',
+            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste your key to search, or turn the site off.` : 'Paste your key to search it, or turn it off.', tone: 'muted',
                 action: { label: 'Add key', run: () => { hintDismissed = true; openSettings('sites'); setTimeout(() => document.querySelector(`#settings [aria-label="Add API key for ${site}"]`)?.click(), 80); } }, closable: true });
         } else if (!site) notices.set('key', null);
     }
@@ -1437,19 +1468,30 @@
     // lookups, instead of previews quietly not playing.
     let botUntil = 0;
     function paintBotNotice() {
-        const mins = Math.max(1, Math.ceil((botUntil - Date.now()) / 60000));
-        notices.set('bot', Date.now() >= botUntil ? null : { title: `YouTube paused for ${mins} minute${mins === 1 ? '' : 's'}`, text: 'It asked for a not-a-bot check. Other sites keep working.', tone: 'danger', action: { label: 'OK' } });
+        const until = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        notices.set('bot', Date.now() >= botUntil ? null : {
+            title: `YouTube paused until ${until}`,
+            text: 'YouTube requested verification. Try again after the pause or review your sign-in settings.',
+            tone: 'danger', closable: true,
+            action: { label: 'Site cookies', run: () => {
+                openSettings('downloads');
+                const field = $('#setting-ytdlpCookies');
+                field.scrollIntoView({ block: 'center' });
+                field.focus();
+            } },
+        });
     }
     api.onYtdlpNotice(({ botCheckUntil, resumed }) => {
         const fresh = Date.now() >= botUntil;
         botUntil = botCheckUntil;
         paintBotNotice();
-        if (fresh && !resumed) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
+        if (fresh && !resumed) toast('YouTube requested verification. Previews and downloads are paused.', 'err');
         clearTimeout(paintBotNotice.timer);
         paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });
 
     function updateResultInfo(result) {
+        if (state.site === 'collections') syncAddAll();
         const n = state.items.filter(i => !i.inlineOf).length;
         // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
         const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
@@ -1723,6 +1765,8 @@
             if (card.dataset.role !== 'head') { card.style.setProperty('--ratio', card.dataset.closedRatio); queueMasonry(); }
             return;
         }
+        const own = card && itemByKey(card.dataset.key);
+        if (own?.source === 'folders' && own.kind === 'video' && !own.width) return learnShape(own, img.naturalWidth, img.naturalHeight); // a video's thumbnail has its shape
         if (!card || card.dataset.ratioKnown) return;
         card.style.setProperty('--ratio', (img.naturalWidth / img.naturalHeight).toFixed(4));
         card.dataset.ratioKnown = '1';
@@ -4670,6 +4714,23 @@
         el.pause();
         if (el.hasAttribute('src')) { el.removeAttribute('src'); el.load?.(); }
     }
+    // Web Audio can retain an unloaded element. Its listeners must never capture a card
+    // (and thereby the entire detached grid), or update a later hover on that card.
+    function hoverAudio(src) {
+        const audio = trackPreview(new Audio(src), () => hover.audio === audio);
+        audio.addEventListener('ended', () => {
+            if (hover.audio === audio) hover.card.classList.remove('playing');
+        });
+        return audio;
+    }
+
+    function waitForHover(el) {
+        hover.card.classList.add('buffering');
+        const done = () => {
+            if (hover.audio === el || hover.video === el) hover.card.classList.remove('buffering');
+        };
+        for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
+    }
     // Closing the player leaves the pointer over a card: no preview starts from that for a moment.
 
     // force: asked for with the preview key, so neither the off switch nor the quiet moment applies.
@@ -4678,18 +4739,20 @@
         if (!force && previewsOff(item)) return;
         stopHover();
         hover.card = card;
-        // Spinner until the preview actually plays (downloading, buffering, or a lookup).
-        const wait = el => {
-            card.classList.add('buffering');
-            const done = () => card.classList.remove('buffering');
-            for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
-        };
-        hover.timer = setTimeout(async () => {
+        // A second visit to the same card can overtake a pending lookup from the first.
+        const timer = hover.timer = setTimeout(async () => {
+            // Fresh downloads may have a ready flag before the next search supplies localFile.
+            if (!force && (state.settings.noPreview || []).includes(item.source)) {
+                const localFile = item.localFile || await api.previewFile(item.key, 'local').catch(() => null);
+                if (!localFile || hover.timer !== timer) return;
+                item = { ...item, localFile, hoverImage: null };
+            }
             if (!item.preview && item.lazy && !item.localFile && item.kind !== 'image') {
                 card.classList.add('buffering');
                 const found = await lookUpFiles(item);
-                if (hover.card === card) card.classList.remove('buffering');
-                if (!found || hover.card !== card) return;
+                if (hover.timer !== timer) return;
+                card.classList.remove('buffering');
+                if (!found) return;
             }
             const picture = item.hoverImage || (/\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
             if (picture) {
@@ -4706,8 +4769,8 @@
             if (!src && item.ytdlp && (item.kind === 'audio' || (item.kind === 'video' && item.source === 'youtube'))) {
                 card.classList.add('loading', 'buffering');
                 src = await (item.kind === 'audio' ? stream(item, true) : videoStream(item, true));
+                if (hover.timer !== timer) return;
                 card.classList.remove('loading', 'buffering');
-                if (hover.card !== card) return;
             }
             if (!src || item.kind === 'image') return;
             if (item.kind === 'video') {
@@ -4719,7 +4782,7 @@
                 media.insertBefore(v, media.querySelector(':scope > .badge, :scope > .flags'));
                 v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
                 hover.video = v;
-                wait(v);
+                waitForHover(v);
                 if (!altHoverSeeking) v.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
@@ -4734,8 +4797,8 @@
                 // Files on disk, and sites' previews already measured (fetched ahead), play levelled from
                 // the start; the rest start quietly and glide to their level once it's measured.
                 const level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
-                if (hover.card !== card) return;
-                const a = trackPreview(new Audio(level ? level.url : src), () => hover.audio === a && hover.card === card);
+                if (hover.timer !== timer) return;
+                const a = hoverAudio(level ? level.url : src);
                 if (level) {
                     window.PreviewLevel.attach(a, level.gainDb);
                     if (level.peaks) setPeaks(item, level.peaks, true);
@@ -4746,7 +4809,7 @@
                 }
                 skipLeadingSilence(a, item);
                 hover.audio = a;
-                wait(a);
+                waitForHover(a);
                 if (!altHoverSeeking) a.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
@@ -4755,13 +4818,10 @@
                     // Across the waveform only (it starts after the cover, if the card has one); at its
                     // start while the sound is still loading.
                     const at = playFraction(a);
-                    // The canvas sits inside .audio-face, which may itself be inset in .media (the playline's parent).
-                    const faceX = wave.offsetParent && wave.offsetParent !== line.offsetParent ? wave.offsetParent.offsetLeft : 0;
-                    line.style.left = `${faceX + wave.offsetLeft + at * wave.offsetWidth}px`;
+                    line.style.left = `${Marks.waveLeft(wave, line) + at * wave.offsetWidth}px`;
                     hover.raf = requestAnimationFrame(tick);
                 };
                 tick();
-                a.addEventListener('ended', () => card.classList.remove('playing'));
             }
         }, item.kind === 'audio' ? 120 : 220);
     }
@@ -4814,16 +4874,18 @@
     const AHEAD_AT_ONCE = 6;
     const AHEAD_MAX_SECONDS = 30 * 60;
     const AHEAD_GIVE_UP_MS = 90 * 1000;
-    // YouTube sounds are streamed and decoded in full to draw their waveform: only short ones ahead
+    // Streamed audio is decoded in full for waveforms. Only fetch short clips ahead
     // (long ones get theirs once hovered or opened).
-    const AHEAD_MAX_YT_SECONDS = 8 * 60;
-    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_YT_SECONDS : AHEAD_MAX_SECONDS);
+    const AHEAD_MAX_STREAM_SECONDS = 8 * 60;
+    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_STREAM_SECONDS : AHEAD_MAX_SECONDS);
     // A card that comes into view goes to the front of the queue.
     function aheadFirst(item) {
         const i = aheadQueue.indexOf(item);
         if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
     }
-    const aheadWanted = items => items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
+    // A background YouTube lookup can pause downloads too. Wait for hover or Player.
+    const aheadWanted = items => items.filter(i => i.source !== 'youtube' &&
+        !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
     // Links not looked up yet start when their card nears the screen (cards rebuilt by a repaint need watching again).
     function observeAhead(items) {
         const need = aheadWanted(items).filter(i => i.ytdlp && !i.preview);
@@ -4865,10 +4927,15 @@
             Promise.race([fetchAhead(item).catch(() => {}), giveUp]).finally(() => { aheadBusy--; pumpAhead(); });
         }
     }
-    // Sites switched off under Settings → Sites and Keys → Previews: nothing fetched, nothing plays on hover.
-    function previewsOff(item) { return (state.settings.noPreview || []).includes(item.source); }
+    function previewsOff(item) {
+        if (!(state.settings.noPreview || []).includes(item.source)) return false;
+        // A downloaded section cannot stand in for the full result.
+        return state.settings.previewDownloads === false || !(item.localFile || (item.ready && !/@\d/.test(item.downloaded)));
+    }
+    // Play on hover off, or this site's previews off: only opening or playing an item loads its preview.
+    const aheadOff = item => state.settings.hoverPreviews === false || previewsOff(item);
     async function fetchAhead(item) {
-        if (item.localFile || item.ready || previewsOff(item)) return; // on disk already, or previews off
+        if (item.localFile || item.ready || aheadOff(item)) return; // on disk already, or previews off
         if (item.lazy && !(await lookUpFiles(item, { quiet: true }))) return;
         if (tooLongAhead(item)) return; // its length may only be known now
         if (item.kind === 'audio') {
@@ -4878,9 +4945,7 @@
             if (w && w.peaks) setPeaks(item, w.peaks, true);
             // The measurement may be remembered from an earlier day: make sure the file is here too.
             if (await api.previewFile(item.key).catch(() => null)) { cachedAhead.add(item.key); capSize(cachedAhead); }
-        } else if (item.ytdlp) {
-            if (item.source === 'youtube') await videoStream(item);
-        } else if (item.preview) {
+        } else if (!item.ytdlp && item.preview) {
             const f = await api.previewFile(item.key).catch(() => null);
             if (f) item.previewFile = f;
         }
@@ -5010,11 +5075,12 @@
 
     // onlyNew: peaks that come with the levelling (hover, player) only fill in a missing waveform;
     // they'd look a bit different from the site's picture, so a drawn waveform isn't redrawn.
-    function setPeaks(item, peaks, onlyNew = false) {
+    function setPeaks(item, peaks, onlyNew = false, entering = null) {
         if (!peaks || (onlyNew && waves.has(item.key))) return;
         waves.set(item.key, peaks);
-        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`);
-        if (card) drawWave(card.querySelector('canvas.wave'), peaks);
+        // A late measurement must not reallocate a bitmap released by waveObserver.
+        const canvas = entering || document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`)?.querySelector('canvas.wave');
+        if (entering || canvas?.width) drawWave(canvas, peaks);
         if (currentPlayerItem() === item) drawWave($('#pStage canvas.wave'), peaks);
         clearTimeout(wavesSave);
         const write = () => {
@@ -5075,8 +5141,13 @@
             const img = card.isConnected && card.querySelector('img.pending');
             if (!img) continue;
             thumbBusy++;
-            api.localThumb(card.dataset.key).then(p => {
-                if (!p) return;
+            api.localThumb(card.dataset.key).catch(() => null).then(p => {
+                if (!p) {
+                    // No URL means there will be no native error to end the card's shimmer.
+                    img.remove();
+                    img.dispatchEvent(new Event('error'));
+                    return;
+                }
                 const it = itemByKey(card.dataset.key);
                 if (it) it.localThumb = p;
                 img.onload = () => {
@@ -5107,12 +5178,16 @@
         for (const en of entries) {
             const item = itemByKey(en.target.dataset.key);
             if (!item) { waveObserver.unobserve(en.target); continue; }
-            if (!en.isIntersecting) { gone.add(item); queued.delete(item); continue; }
+            const canvas = en.target.querySelector('canvas.wave');
+            // Keep the peaks, but release the bitmap once the card leaves the preload area.
+            if (!en.isIntersecting) {
+                if (canvas && canvas.width) canvas.width = 0;
+                gone.add(item); queued.delete(item); continue;
+            }
             gone.delete(item);
             aheadFirst(item);
-            const canvas = en.target.querySelector('canvas.wave');
-            if (waves.has(item.key)) { waveObserver.unobserve(en.target); drawWave(canvas, waves.get(item.key)); continue; }
-            if (item.peaks) { waveObserver.unobserve(en.target); setPeaks(item, item.peaks); continue; }
+            if (waves.has(item.key)) { drawWave(canvas, waves.get(item.key)); continue; }
+            if (item.peaks) { setPeaks(item, item.peaks, false, canvas); continue; }
             drawWave(canvas, null);
             if (!queued.has(item)) { queued.add(item); waveQueue.push(item); }
         }
@@ -5128,9 +5203,9 @@
             (async () => {
                 try {
                     if (item.lazy && !item.localFile) await lookUpFiles(item, { quiet: true });
-                    // YouTube sounds: only the link now (so hovering plays at once); their waveform comes
-                    // from the audio once you've listened.
-                    if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { await stream(item); return; }
+                    // YouTube waveforms come from playback. Tiles can enter this queue independently of cards.
+                    if (item.source === 'youtube' && !item.localFile && !item.ready) return;
+                    if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { if (!aheadOff(item)) await stream(item); return; }
                     const which = whichFor(item);
                     const w = which && await backgroundWave(item, which);
                     if (w && w.peaks) setPeaks(item, w.peaks);
@@ -5170,15 +5245,40 @@
     function stopHover(card) {
         if (card && hover.card !== card) return;
         clearTimeout(hover.timer);
+        hover.timer = null;
         cancelAnimationFrame(hover.raf);
         if (hover.video) { unloadMedia(hover.video); hover.video.remove(); }
         if (hover.audio) unloadMedia(hover.audio);
         if (hover.img && hover.img.dataset.still) hover.img.src = hover.img.dataset.still;
-        if (hover.card) hover.card.classList.remove('playing', 'buffering');
+        if (hover.card) hover.card.classList.remove('playing', 'buffering', 'loading');
         hover.card = hover.video = hover.audio = hover.img = null;
     }
 
     // ---------- actions ----------
+    function destinationChanged(a, b) {
+        return a.projectId !== b.projectId || a.timelineId !== b.timelineId;
+    }
+
+    async function addClip(item, opts, batch) {
+        const r = await api.addToTimeline(item.key, batch ? { ...opts, destination: batch.destination } : opts);
+        item.downloaded = r.quality;
+        item.ready = true;
+        if (r.cancelled) {
+            toast('Add cancelled. Downloaded files kept.');
+            pollResolve();
+            return null;
+        }
+        if (batch && r.destination) {
+            if (destinationChanged(batch.destination, r.destination)) batch.keep = null;
+            batch.destination = r.destination;
+        }
+        if (batch && r.poolOnly) batch.destination = { ...r.destination, poolOnly: true };
+        if (batch && opts?.sequence && !r.poolOnly) batch.keep = keepTracks(batch.keep, r);
+        item.inProject = true;
+        if (r.destination && destinationChanged(state.resolve, r.destination)) pollResolve();
+        return r;
+    }
+
     async function doAction(act, key, opts) {
         const item = itemByKey(key);
         if (!item || editMode && (act === 'add' || act === 'import')) return;
@@ -5194,16 +5294,22 @@
                 item.downloaded = r.quality; item.ready = true;
                 toast((r.reused ? `Already in your library (${qualityText(r.quality)}), nothing downloaded.` : `Downloaded ${qualityText(r.quality)}.`) + silentNote(r), 'ok');
             } else if (act === 'add') {
-                const r = await api.addToTimeline(key, opts);
-                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                // A slow Add must not dismiss a different or reopened preview.
+                const session = currentPlayerItem()?.key === key ? ui.playerSession : null;
+                const r = await addClip(item, opts);
+                if (!r) return;
+                if (session && session === ui.playerSession) closePlayer();
                 const from = r.reused ? 'from your library' : 'downloaded';
-                if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion} (${from}).`, 'ok');
+                const target = r.destination ? ` in “${r.destination.project}” · “${r.timeline}”` : '';
+                if (r.poolOnly) toast('Added to the Media Pool only.' + markNote(r), r.markFailed ? 'err' : 'ok');
+                else if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion}${target} (${from}).`, 'ok');
                 else {
                     const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
-                    toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
+                    toast(`Added to ${where}${target} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
                 }
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
+                if (r.cancelled) { toast('Import cancelled. Saved Marks kept.'); return; }
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
                 toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r) + markNote(r), r.markFailed ? 'err' : 'ok');
             }
@@ -5233,7 +5339,7 @@
     // picked in earlier searches; downloads run a few at a time, placing goes one by one in order.
     const BASKET_PARALLEL = 3;
     const NO_PART = 'only an In point is marked: mark an Out too, or clear the marks';
-    const markNote = r => (r.markFailed ? ' Resolve didn’t take the In / Out marks: the clip there is unmarked.' : '');
+    const markNote = r => (r.markFailed ? ' Resolve didn’t apply the requested In / Out Marks.' : '');
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
     function setBasket(sel) {
@@ -5286,7 +5392,7 @@
         if (bar.hidden) { $('#basketList').hidden = true; return; }
         const run = basket.run;
         const connected = state.resolve.connected;
-        const fetchable = items.filter(i => !ownFile(i)).length;
+        const fetchable = items.filter(i => !ownFile(i) && !i.downloaded).length; // already on this PC: nothing to download
         const btn = (label, ico, attrs) => h('button', { type: 'button', class: 'btn', ...attrs }, ico ? icon(ico) : null, label);
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
@@ -5298,10 +5404,37 @@
                 h('span', { class: 'vsep' }),
                 btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: e => askAddBasket(e.currentTarget.getBoundingClientRect()), oncontextmenu: addBasketMenu }),
                 btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
-                btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                ...(fetchable ? [btn('Download', null, { class: 'btn sm', title: fetchable < n ? 'Files already on this PC are skipped' : 'Download to your library', onclick: () => runBasket('download') })] : []),
+                ...(taggable() && items.some(inLibrary) ? [
+                    h('span', { class: 'vsep' }),
+                    btn('Remove', null, { class: 'btn sm', title: 'Take out of the Library. The files stay on disk.', onclick: () => askLibraryRemove(false) }),
+                    btn('', 'trash', { class: 'btn sm icon danger-q', title: 'Delete: move the files to the Recycle Bin', 'aria-label': 'Delete to the Recycle Bin', onclick: () => askLibraryRemove(true) }),
+                ] : []),
                 btn('Clear', null, { class: 'btn ghost sm', title: 'Empty the basket (Esc)', onclick: clearBasket }),
             ]));
         if (!$('#basketList').hidden) paintBasketList();
+    }
+
+    // Library pick bar: Remove forgets the picked Items (files stay); Delete moves their files to the Recycle Bin.
+    const inLibrary = item => !!item.downloaded || ownFile(item);
+    function askLibraryRemove(trash) {
+        const keys = basketItems().filter(inLibrary).map(i => i.key), n = keys.length;
+        const what = plural(n, 'item');
+        const f = editDialogs.frame({
+            title: trash ? `Delete ${what}?` : `Remove ${what} from the Library?`, okLabel: trash ? 'Move to Recycle Bin' : 'Remove', light: true,
+            body: h('div', { class: 'dlg-b', text: trash
+                ? `Moves the files of ${what} to the Recycle Bin and takes them out of the Library. Your own files are deleted from their folder too. Restore from the Recycle Bin to undo.`
+                : `Takes ${what} out of the Library. The files stay on disk.` }),
+            onOk: async () => {
+                const r = await api.libraryRemove({ keys, trash });
+                setBasket(Sel.empty());
+                $('#basketList').hidden = true;
+                runSearch(true);
+                const done = `${trash ? 'Moved' : 'Removed'} ${plural(r.removed, 'item')}${trash ? ' to the Recycle Bin' : ' from the Library'}.`;
+                toast(r.failed.length ? `${done} ${plural(r.failed.length, 'item')} could not be ${trash ? 'deleted' : 'removed'}: ${r.failed[0].error}` : done, r.failed.length ? 'err' : 'ok');
+            },
+        });
+        f.show(f.dlg.querySelector('.dlg-f button[type="button"]'));
     }
 
     // Right-click the picks bar to star the picks into a collection (the bar itself keeps to the board's five controls).
@@ -5360,6 +5493,11 @@
         let cancelled = 0;
         const fail = (item, err) => { if (isCancel(err)) cancelled += 1; else failed.push(`${item.title} (${err.message})`); };
         paintBasket();
+        const batch = { keep: null };
+        if (act !== 'download') {
+            try { batch.destination = await api.resolveStatus(); }
+            catch (err) { basket.run = null; paintBasket(); errorToast(err); return; }
+        }
 
         // 1. Get the files, a few at a time (each card shows its own progress). Your own files are already here.
         const got = new Set(items.filter(ownFile).map(i => i.key));
@@ -5388,7 +5526,6 @@
         if (act !== 'download') {
             run.label = label;
             const opts = how === 'sequence' ? { sequence: true } : how === 'stack' ? { stack: true } : undefined;
-            let keep = null; // a sequence: the tracks its first clip got
             for (const item of items) {
                 if (run.stop) break;
                 if (!got.has(item.key)) { run.done += 1; continue; }
@@ -5397,10 +5534,13 @@
                 if (withPart(item, base) === null) { failed.push(`${item.title} (${NO_PART})`); run.done += 1; continue; }
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
-                    const o = withPart(item, how === 'sequence' && keep ? { ...base, keep } : base);
-                    const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
-                    if (how === 'sequence' && r.trackType) keep = keepTracks(keep, r);
-                    item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    const o = withPart(item, batch.keep ? { ...base, keep: batch.keep } : base);
+                    const r = act === 'add' ? await addClip(item, o, batch) : await api.importToPool(item.key, { ...o, destination: batch.destination });
+                    if (!r || r.cancelled) { run.stop = true; break; }
+                    if (act === 'import') {
+                        batch.destination = r.destination || batch.destination;
+                        item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    }
                     placed += 1;
                     if (r.markFailed) failed.push(`${item.title} (imported without its In / Out marks)`);
                 } catch (err) {
@@ -5420,7 +5560,7 @@
         const tail = [failed.length ? `${failed.length} failed` : '', stopped ? 'stopped' : ''].filter(Boolean).join(', ');
         let msg;
         if (act === 'download') msg = `Downloaded ${fresh}${reused ? `, ${reused} already in your library` : ''}`;
-        else if (act === 'import') msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
+        else if (act === 'import' || batch.destination?.poolOnly) msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
         else msg = `Added ${plural(placed, 'clip')}${how === 'stack' ? ' stacked at the playhead' : how === 'sequence' ? ' one after another' : ''}`;
         toast(`${msg}${tail ? ` (${tail})` : ''}.`, failed.length ? '' : 'ok');
         if (failed.length) showNotices([{ message: `Not done: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
@@ -6059,14 +6199,27 @@
         bandBucket = new Map();
         for (const i of state.items) if (i.inlineOf) { const list = bandBucket.get(i.inlineOf); if (list) list.push(i); else bandBucket.set(i.inlineOf, [i]); }
     }
+    // A franchise's last answer: a new visit draws it at once (header covers, counts) while the fresh one loads.
+    const bandAnswers = new Map();
+    function keepBand(f, res) { if (f.source === 'folders') { bandAnswers.set(f.key, res); capSize(bandAnswers); } }
+    // The first franchises' albums and header covers, read before their bands are drawn (at most `ms`).
+    function fetchBands(items, ms = 300) {
+        const first = items.filter(i => i.source === 'folders' && LV.isFranchise(i) && !bandAnswers.has(i.key)).slice(0, 12);
+        if (!first.length) return Promise.resolve();
+        return Promise.race([
+            Promise.allSettled(first.map(async f => { const res = await api.openPlaylist(f.key, { category: f.category }); keepBand(f, res); await warmPics(res.items, 4, ms); })),
+            new Promise(r => setTimeout(r, ms)),
+        ]);
+    }
     function startBandLoad(f) {
+        if (!editMode && !inlineCache.has(f.key) && bandAnswers.has(f.key)) { inlineCache.set(f.key, bandAnswers.get(f.key)); inlineStale.add(f.key); }
         const r = inlineCache.get(f.key);
         if ((!r || inlineStale.has(f.key)) && !bandLoading.has(f.key)) {
             bandLoading.add(f.key); inlineStale.delete(f.key);
             const req = state.reqId; // a new search started meanwhile: this answer belongs to the old one
             api.openPlaylist(f.key, { category: f.category }).then(res => {
                 if (req !== state.reqId) return;
-                inlineCache.set(f.key, res);
+                inlineCache.set(f.key, res); keepBand(f, res);
                 state.items = LV.removeMembers(state.items, f.key);
             }).catch(() => { if (req === state.reqId) inlineCache.set(f.key, { items: [], sections: [] }); })
                 // A stale answer still frees the key (a soft reset keeps bandLoading) and repaints, so the new search loads the band itself.
@@ -6628,6 +6781,13 @@
         runSearch(true);
     }
     const fmtDay = ms => ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    function fmtDiskSize(bytes) {
+        if (!Number.isFinite(bytes)) return '–';
+        for (const [unit, scale] of [['TB', 1e12], ['GB', 1e9], ['MB', 1e6], ['KB', 1e3]]) {
+            if (bytes >= scale) return `${(bytes / scale).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
+        }
+        return `${bytes} B`;
+    }
     // Subfolders / files in the chosen order (name, files below, date), either way.
     function sortedSubs(subs) {
         const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => (a.files ?? -1) - (b.files ?? -1), mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
@@ -6648,7 +6808,7 @@
     function fileRowHtml(f) {
         const thumb = f.localThumb ? fileUrl(f.localThumb) : f.thumb;
         const picture = thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : f.kind !== 'audio' ? '<img class="pending" alt="">' : '';
-        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}</span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}</span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${fmtDiskSize(f.bytes)}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
     }
     // The loaded files of the open folder: the first page(s) in the chosen order. The listing is whole; the panel shows 120 more per page.
     const diskShown = () => sortedFiles(disk.view.files).slice(0, StockLoadMore.diskPage(disk.view.files.length, state.page).to);
@@ -6791,7 +6951,7 @@
             mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
             mi('Copy path', () => api.copyText(dir).then(() => toast('Path copied'), () => toast('Could not copy'))),
             root ? h('div', { class: 'msep' }) : null,
-            root ? mi('Remove from DaVinci Stock Browser', async () => {
+            root ? mi('Remove from Stock Browser', async () => {
                 try {
                     const types = { ...(state.settings.folderTypes || {}) };
                     delete types[root];
@@ -6965,7 +7125,8 @@
         const O = StockConvertOpts, dlg = $('#convertDlg'), body = $('#convertBody');
         const sound = hasSound(item);
         const mode0 = sound ? (baseOpts() || {}).mode : null;
-        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {} };
+        const initialSaveTo = state.settings.convertSaveTo === 'beside' ? 'beside' : 'library';
+        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {}, saveTo: initialSaveTo };
         const kindNow = () => (item.kind === 'audio' || chosen.mode === 'audio' ? 'audio' : 'video');
         const seg = (name, choices, value, onpick) => h('div', { class: 'cv-row' }, h('span', { class: 'lab', text: name }),
             h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name }, ...choices.map(([v, label]) =>
@@ -6985,18 +7146,18 @@
                 const f = O.FIELDS[k];
                 rows.push(seg(f.label, f.choices, chosen.values[k] === undefined ? f.def : chosen.values[k], v => { chosen.values[k] = v; paint(); }));
             }
-            const beside = state.settings.convertSaveTo === 'beside';
+            const beside = chosen.saveTo === 'beside';
             const toggle = h('button', { type: 'button', class: `toggle${beside ? ' on' : ''}`, role: 'switch', 'aria-checked': String(beside), 'aria-label': 'Save next to the original file',
-                onclick: () => { state.settings.convertSaveTo = beside ? 'library' : 'beside'; api.saveSettings({ convertSaveTo: state.settings.convertSaveTo }).catch(() => {}); const sel = document.getElementById('setting-convertSaveTo'); if (sel) sel.value = state.settings.convertSaveTo; paint(); } });
+                onclick: () => { chosen.saveTo = beside ? 'library' : 'beside'; paint(); } });
             rows.push(h('div', { class: 'row cv-save' }, toggle, h('span', { class: 'grow', text: 'Save next to the original file' })));
             const folder = (item.path || item.file || '').split(/[\/]/).slice(-2, -1)[0];
-            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: beside ? 'beside' : 'library', title: item.title, format: chosen.format, folder }) })));
+            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: chosen.saveTo, title: item.title, format: chosen.format, folder }) })));
             body.replaceChildren(...rows);
         };
         paint();
         $('#convertGo').disabled = false;
         $('#convertCancel').onclick = () => dlg.close();
-        $('#convertForm').onsubmit = e => {
+        $('#convertForm').onsubmit = async e => {
             e.preventDefault();
             const base = baseOpts();
             if (base === null) return;
@@ -7004,6 +7165,11 @@
             for (const k of O.fieldsFor(chosen.format)) settings[k] = chosen.values[k] === undefined ? O.FIELDS[k].def : chosen.values[k];
             $('#convertGo').disabled = true;
             dlg.close();
+            if (chosen.saveTo !== initialSaveTo) {
+                try { await api.saveSettings({ convertSaveTo: chosen.saveTo }); }
+                catch (err) { toast(err.message, 'err'); return; }
+                state.settings.convertSaveTo = chosen.saveTo;
+            }
             doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
         };
         stopHover();
@@ -7223,7 +7389,8 @@
             };
             if (!part) { start(); return; }
             const wait = held = { released: false };
-            api.prepareDrag(item.key, part, media).then(() => {
+            api.prepareDrag(item.key, part, media).then(result => {
+                if (result?.cancelled) { toast('Drag cancelled. Saved Marks kept.'); return; }
                 if (wait.released) toast('In and Out are set: drag it again.', 'ok');
                 else start();
             }, err => toast(`Nothing was dragged: the In and Out marks couldn’t be set in Resolve. (${String(err.message).slice(0, 160)})`, 'err'));
@@ -7399,7 +7566,7 @@
     actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
     actions.add({ id: 'credits', title: 'Credits for this timeline', keywords: 'attribution copy license timeline end card', hint: 'credits', run: () => openCredits() });
     actions.add({ id: 'searchSites', title: 'Not in your library? Search stock sites', keywords: 'search sites stock online more find', when: ctx => ctx.site === 'folders', run: () => goScope('online') });
-    actions.add({ id: 'help-sites', title: 'Useful sites', keywords: 'help links free music sound images', hint: 'help', run: () => $('#helpDlg').showModal() });
+    actions.add({ id: 'help-sites', title: 'Websites list', keywords: 'Useful sites help links free music sound images', hint: 'help', run: () => window.openWebsitesList(api) });
     actions.add({ id: 'welcome', title: 'Show the welcome page', keywords: 'setup first run folder tools keys onboarding', hint: 'help', run: () => welcomePage.open() });
     actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
     actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });
@@ -7491,7 +7658,7 @@
     });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
+    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
     $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), currentPlayerItem); });
@@ -7609,6 +7776,12 @@
     }
 
     let addAllRunning = false;
+    const collectionClip = item => !item.playlist;
+
+    function syncAddAll() {
+        const button = $('#collActions .primary');
+        if (button) button.disabled = addAllRunning || !state.resolve.connected || !state.items.some(collectionClip);
+    }
 
     function paintCollBar() {
         const chip = c => h('button', { role: 'tab', 'data-coll': c.id, 'aria-selected': String(c.id === state.collection), title: 'Double-click to rename' },
@@ -7619,11 +7792,12 @@
         const connected = state.resolve.connected;
         $('#collActions').replaceChildren(...(cur ? [
             h('button', {
-                class: 'btn primary', type: 'button', disabled: !cur.keys.length || !connected || addAllRunning, onclick: addAllToTimeline,
+                class: 'btn primary', type: 'button', onclick: addAllToTimeline,
                 title: !connected ? 'Open this panel from Resolve to add to the timeline' : 'Places the clips shown here one after another from the playhead (sound effects go on their own track)',
             }, icon('plus'), addAllRunning ? 'Adding…' : 'Add all to timeline'),
             h('button', { class: 'btn icon ghost', type: 'button', title: 'Rename or delete this collection', 'aria-label': 'Collection options', onclick: e => openCollMenu(e, cur) }, icon('more')),
         ] : []));
+        syncAddAll();
     }
 
     function startNewCollection(btn) {
@@ -7682,8 +7856,9 @@
         if (!state.collections.length) {
             showEmpty('No collections yet', 'Right-click a result and choose Add to collections to save it here.',
                 h('button', { class: 'btn primary', text: 'New collection', onclick: () => startNewCollection($('#collList .new')) }));
-        } else if (state.query) {
-            showEmpty('No matches', `Nothing in “${currentCollection()?.name || ''}” matches “${state.query}”.`);
+        } else if (currentCollection()?.keys.length) {
+            showEmpty('No matches', state.query ? `Nothing in “${currentCollection().name}” matches “${state.query}”.`
+                : 'No items match the current filters. Try All or clear the filters.');
         } else {
             showEmpty('Nothing in this collection yet', 'Right-click a result and choose Add to collections to put it here.');
         }
@@ -7692,22 +7867,22 @@
     // Every clip shown, one after another from the playhead, through the same path as "Add to timeline".
     async function addAllToTimeline() {
         const c = currentCollection();
-        const items = state.items.filter(i => !i.playlist);
+        const items = state.items.filter(collectionClip);
         if (!c || !items.length || addAllRunning) return;
         addAllRunning = true;
         paintCollBar();
         toast(`Adding ${items.length} clip${items.length === 1 ? '' : 's'} from “${c.name}”…`);
         let placed = 0;
         const failed = [];
-        let keep = null; // the tracks the first clip got: the rest follow it there
+        const batch = { keep: null };
+        try { batch.destination = await api.resolveStatus(); }
+        catch (err) { addAllRunning = false; paintCollBar(); errorToast(err); return; }
         for (const item of items) {
-            const opts = withPart(item, { sequence: true, ...(keep ? { keep } : {}) });
+            const opts = withPart(item, { sequence: true, ...(batch.keep ? { keep: batch.keep } : {}) });
             if (opts === null) { failed.push(`${item.title} (${NO_PART})`); continue; }
             state.busy.set(item.key, null); repaint(item.key);
             try {
-                const r = await api.addToTimeline(item.key, opts);
-                keep = keepTracks(keep, r);
-                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                if (!await addClip(item, opts, batch)) break;
                 placed += 1;
             } catch (err) {
                 failed.push(`${item.title} (${err.message})`);
@@ -7718,8 +7893,11 @@
         }
         addAllRunning = false;
         paintCollBar();
-        if (placed) toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another${failed.length ? `, ${failed.length} failed` : ''}.`, failed.length ? '' : 'ok');
-        if (failed.length) showNotices([{ message: `Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+        const skipped = items.length - placed - failed.length;
+        const summary = `${placed} added, ${failed.length} failed, ${skipped} skipped.`;
+        if (skipped || failed.length) toast(summary);
+        else toast(`Added ${placed} clip${placed === 1 ? '' : 's'} ${batch.destination?.poolOnly ? 'to the Media Pool only' : 'one after another'}.`, 'ok');
+        if (failed.length) showNotices([{ message: `${summary} Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
     }
 
     // ---------- credits for this timeline ----------
@@ -7730,21 +7908,27 @@
     const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
 
     // The credit style lives in Settings › Resolve (creditsStyle); Copy all uses it.
-    async function openCredits() {
+    let creditRequest = 0;
+    async function openCredits(whole = false) {
+        const request = ++creditRequest;
         const body = $('#creditsBody');
-        body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Reading the timeline…' }));
+        $('#creditsTitle').textContent = whole ? 'Credits for your whole library' : 'Credits for this timeline';
+        $('#creditsScope').textContent = whole ? 'This Timeline' : 'Whole Library';
+        $('#creditsScope').onclick = () => openCredits(!whole);
+        body.replaceChildren(h('p', { class: 't3 credits-pad', text: whole ? 'Reading the Library…' : 'Reading the timeline…' }));
         creditList = [];
         $('#creditsCopyAll').disabled = true;
-        $('#creditsDlg').showModal();
+        if (!$('#creditsDlg').open) $('#creditsDlg').showModal();
         try {
-            const r = await api.timelineCredits();
-            creditList = r.list;
-            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from DaVinci Stock Browser yet.' })); return; }
-            const onTimeline = r.list.some(c => c.onTimeline);
-            const shown = onTimeline ? r.list.filter(c => c.onTimeline) : r.list;
-            // Nothing of the library on the timeline (or no Resolve): the list is the whole library, and says so.
-            $('#creditsTitle').textContent = onTimeline ? 'Credits for this timeline' : 'Credits for your whole library';
-            const b = Credits.bucketCredits(shown);
+            const r = await api.timelineCredits(whole ? 'library' : 'timeline');
+            if (request !== creditRequest) return;
+            creditList = whole ? r.list : r.list.filter(c => c.onTimeline);
+            const warning = r.incomplete && h('p', { class: 'bad credits-pad', text: 'Resolve could not read every clip. Credits may be incomplete.' });
+            if (!creditList.length) {
+                body.replaceChildren(warning || h('p', { class: 't3 credits-pad', text: whole ? 'Nothing downloaded from Stock Browser yet.' : 'No Library clips found on this timeline.' }));
+                return;
+            }
+            const b = Credits.bucketCredits(creditList);
             const row = (c, rights) => h('div', { class: 'row credit-row' },
                 c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),
                 h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
@@ -7753,6 +7937,7 @@
                     onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); } }));
             const names = b.free.map(c => c.title), lead = names.slice(0, 2);
             body.replaceChildren(...[
+                warning,
                 b.needs.length ? h('div', { class: 'disc', text: 'Needs credit' }) : null, ...b.needs.map(c => row(c, false)),
                 b.rights.length ? h('div', { class: 'disc', text: 'Check the rights' }) : null, ...b.rights.map(c => row(c, true)),
                 b.free.length ? h('div', { class: 'disc', text: `No credit needed · ${b.free.length}` }) : null,
@@ -7760,13 +7945,14 @@
             ].filter(Boolean));
             $('#creditsCopyAll').disabled = false;
         } catch (e) {
-            body.replaceChildren(h('p', { class: 'bad credits-pad', text: e.message }));
+            if (request !== creditRequest) return;
+            body.replaceChildren(h('p', { class: 'bad credits-pad', text: `Could not read ${whole ? 'Library' : 'Timeline'} credits. ${e.message}` }));
         }
     }
-    $('#creditsBtn').addEventListener('click', openCredits);
+    $('#creditsBtn').addEventListener('click', () => openCredits());
     $('#creditsCopyAll').addEventListener('click', async () => {
-        const shown = creditList.some(c => c.onTimeline) ? creditList.filter(c => c.onTimeline) : creditList;
-        await api.copyText(Credits.format(shown, creditStyle()));
+        if (!creditList.length) return;
+        await api.copyText(Credits.format(creditList, creditStyle()));
         toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok');
     });
 
@@ -7783,7 +7969,7 @@
 
     function paintUpdateNotice(info) {
         if (!info) { notices.set('update', null); return; }
-        notices.set('update', { title: 'Update ready', text: `DaVinci Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
+        notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
             action: { label: 'Update', dismiss: false, run: async () => {
                 try {
                     const r = await api.installUpdate();
@@ -7873,7 +8059,7 @@
             const prev = state.resolve;
             state.resolve = await api.resolveStatus();
             offerRestore();
-            if (prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
+            if (destinationChanged(prev, state.resolve) || prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
                 // Different project: "In project" badges have to be checked again.
                 await applyFlags();
             }

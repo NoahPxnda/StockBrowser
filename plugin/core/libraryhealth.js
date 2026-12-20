@@ -17,11 +17,12 @@ function scanHealth({ items, roots = [], exists, poolPaths = [] }) {
         if (!refs.length || refs.some(exists)) continue;
         const file = refs[0];
         const root = path.isAbsolute(file) ? roots.find(r => under(file, r) && !fs.existsSync(r)) : null;
-        if (root) { if (!offline.has(root)) offline.set(root, []); offline.get(root).push(key); }
-        else missing.push({ key, title: (e.asset && e.asset.title) || key, file });
+        const entry = { key, title: (e.asset && e.asset.title) || key, file };
+        if (root) { if (!offline.has(root)) offline.set(root, []); offline.get(root).push(entry); }
+        else missing.push(entry);
     }
     const poolBroken = poolPaths.filter(p => !fs.existsSync(p)).map(p => ({ path: p, name: path.basename(p) }));
-    return { missing, offline: [...offline].map(([root, keys]) => ({ root, keys })), poolBroken };
+    return { missing, offline: [...offline].map(([root, entries]) => ({ root, entries, keys: entries.map(e => e.key) })), poolBroken };
 }
 
 // First file per wanted { name, size } under `root`, in one walk (depth-limited so a huge drive can't hang it).

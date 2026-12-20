@@ -47,4 +47,4 @@ async function search({ query, page = 1 }, { key, fetchFn }) {
     return { items, total: items.length, hasMore: false };
 }
 
-module.exports = { NAME, KINDS, DEFAULT_NOT_IN_ALL, search, asset, label: 'Brave', keyUrl: 'https://api-dashboard.search.brave.com/' };
+module.exports = { NAME, KINDS, DEFAULT_NOT_IN_ALL, search, asset, label: 'Brave', keyUrl: 'https://api-dashboard.search.brave.com/register' };

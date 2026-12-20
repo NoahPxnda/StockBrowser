@@ -12,7 +12,7 @@ function setup() {
     const paletteFrom = source.indexOf('    const Act = window.StockActions;'), paletteTo = source.indexOf('    const inEditScope', paletteFrom);
     const coverFrom = source.indexOf('    async function coverMenu('), coverTo = source.indexOf('    async function refreshEditActions', coverFrom);
     assert.ok(from > 0 && to > from, 'markers found');
-    const el = () => ({ hidden: true, children: [], replaceChildren(...c) { this.children = c; }, get firstChild() { return { replaceWith: node => { this.children[0] = node; } }; }, querySelectorAll: () => [] });
+    const el = () => ({ hidden: true, children: [], classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, get firstChild() { return { replaceWith: node => { this.children[0] = node; } }; }, querySelectorAll: () => [] });
     const panel = el(), grid = el();
     const album = n => ({ key: 'al' + n, playlist: { count: 20 } });
     const lists = { fr: [album(1), album(2)] };
@@ -21,7 +21,7 @@ function setup() {
     const context = {
         state: { kind: 'music', items: [franchise] }, inlineCache: new Map(), LV: require('../plugin/core/libraryview'),
         api: { openPlaylist: async key => { opened.push(key); return { items: lists[key] }; } }, browseVisible: x => x,
-        $: s => (s === '#albumPanel' ? panel : grid), h: (tag, attrs, ...children) => Object.assign(el(), { attrs, children }), icon: id => id, coverEl: item => item.key, bandThumbs: () => [], cardTitle: i => i.title, GROUP_LABEL: {}, trackWord: n => `${n} tracks`, groupWord: () => 'album',
+        $: s => (s === '#albumPanel' ? panel : grid), h: (tag, attrs, ...children) => Object.assign(el(), { attrs, children }), icon: id => id, coverEl: item => Object.assign(el(), { key: item.key }), bandThumbs: () => [], cardTitle: i => i.title, GROUP_LABEL: {}, trackWord: n => `${n} tracks`, groupWord: () => 'album',
         franchiseOf: () => franchise, strkNode: item => { rows.push(item.key); return {}; }, stopHover() {}, fetchAllAhead() {}, fillLengths() {},
         franchiseOpen: new Set(), showMenu: (e, ...entries) => menu.splice(0, menu.length, ...entries), closeCardMenu() {}, Shortcuts: { binding() {} },
         window: { StockActions: require('../plugin/core/actions') }, listView: null, listStack: [],
@@ -82,7 +82,7 @@ test('Random songs on an album picks up to 20 tracks only from that album and us
     assert.equal(rows.length, 20);
     assert.equal(new Set(rows).size, 20);
     assert.ok(rows.every(key => lists[album.key].some(track => track.key === key)));
-    assert.equal(panel.children[0].children[0], album.key);
+    assert.equal(panel.children[0].children[0].key, album.key);
     context.out.closeAlbumPanel();
     assert.deepEqual(context.state.items.map(i => i.key), ['fr', album.key]);
     context.out.bandMenu({}, franchise);

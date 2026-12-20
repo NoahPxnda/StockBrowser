@@ -38,6 +38,10 @@ test('safeName is Windows-safe', () => {
     const n = safeName('a'.repeat(119) + ' .x');
     assert.ok(!/[. ]$/.test(n));
     assert.equal(safeName('con'), 'con_');
+    assert.equal(safeName('NUL.mp4'), 'NUL_.mp4');
+    assert.equal(safeName('Com1 .mix.wav'), 'Com1_.mix.wav');
+    assert.equal(safeName('LPT².mp3'), 'LPT²_.mp3');
+    assert.equal(safeName('concert.mp3'), 'concert.mp3');
     assert.equal(safeName(''), 'untitled');
 });
 

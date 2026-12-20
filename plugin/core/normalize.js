@@ -29,6 +29,14 @@ function soundSettings(raw) {
     return out;
 }
 
+// How Resolve should level a clip of this save group on the timeline (Settings > Downloads > Processing), or null.
+function timelineNormalize(settings, group) {
+    const mode = settings.get({ music: 'normalizeMusic', sfx: 'normalizeSounds', video: 'normalizeVideo' }[group]);
+    if (mode !== 'peak' && mode !== 'loudness') return null;
+    const s = soundSettings(settings.get('soundAdvanced'));
+    return { mode, target: mode === 'peak' ? s.peak : s.lufs };
+}
+
 function candidates(custom) {
     const list = [];
     if (custom) list.push(custom);
@@ -126,11 +134,11 @@ class Normalizer {
                 : 'WinGet could not install ffmpeg. Check your connection and try again, or set a custom tool path.';
             throw new Error(message, { cause: error });
         }
-        if (!(await this.status()).ok) throw new Error('DaVinci Stock Browser could not find ffmpeg after installation. Reopen the panel or set a custom tool path.');
+        if (!(await this.status()).ok) throw new Error('Stock Browser could not find ffmpeg after installation. Reopen the panel or set a custom tool path.');
     }
 
     // Whether a file has a sound track: true / false, or null when ffmpeg can't tell (not installed).
-    // Most stock-site videos (Pexels, Pixabay, Mixkit...) are silent by design.
+    // Most stock-site videos (Pixabay, Mixkit...) are silent by design.
     async hasAudio(file) {
         try {
             const { stderr } = await this.run(await this.ffmpeg(), ['-hide_banner', '-i', file, '-t', '0', '-f', 'null', '-'], AbortSignal.timeout(30000));
@@ -249,4 +257,4 @@ class Normalizer {
     }
 }
 
-module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings };
+module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, timelineNormalize };

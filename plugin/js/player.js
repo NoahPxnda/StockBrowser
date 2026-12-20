@@ -1,24 +1,41 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
+    const { api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
     let playerRaf = 0;
     let autoplayPreview = true;
     const items = () => state.playerItems || state.items;
-    const playerCard = key => document.querySelector(`${state.playerItems ? '#albumPanel ' : ''}.card[data-key="${CSS.escape(key)}"]`);
+    function playerResult(key) {
+        const match = `[data-key="${CSS.escape(key)}"]`;
+        if (state.site === 'disk' && !state.playerItems) {
+            const row = document.querySelector(`#diskTop .fr.file${match}`);
+            if (row?.getClientRects().length) return row;
+        }
+        const card = document.querySelector(`${state.playerItems ? '#albumPanel ' : ''}.card${match}`);
+        return card?.getClientRects().length ? card : null;
+    }
 
-    function openPlayer(key, queue = null) {
+    // Keep Tab and programmatic focus out of the covered panel. Menus and dialogs remain usable.
+    function showPlayer(open) {
+        $('#player').hidden = !open;
+        for (const selector of ['header.top', '#resultsBar', '#noticeSlot', '#collBar', '#listBar', '#mainRow', '#statusBar', '#basket']) {
+            $(selector).inert = open;
+        }
+    }
+
+    function openPlayer(key, queue = null, linkFocus = null) {
         if (state.editing) return; // no playing or marking in Edit library
         const idx = (queue || state.items).findIndex(i => i.key === key);
         if (idx < 0) return;
         stopHover();
         state.playerItems = queue;
         state.playerIndex = idx;
+        ui.playerSession = { linkFocus };
         autoplayPreview = true;
-        $('#player').hidden = false;
+        showPlayer(true);
         // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
         items()[idx].noVideoStream = false;
         items()[idx].srcRetried = false;
@@ -43,16 +60,19 @@ window.StockPlayer = function createPlayer(ctx) {
         ui.hoverQuietUntil = performance.now() + 400;
         $('#pStage').replaceChildren();
         $('#pTransport').replaceChildren();
-        $('#player').hidden = true;
+        showPlayer(false);
         const key = current()?.key;
-        const card = key ? playerCard(key) : null;
+        const result = ui.playerSession?.linkFocus || (key ? playerResult(key) : null);
         state.playerIndex = -1;
+        ui.playerSession = null;
         state.playerItems = null;
-        if (card) {
+        if (result) {
             // Return focus for keyboard users, without painting a ring after a pointer close.
-            card.classList.add('quiet-focus');
-            card.addEventListener('blur', () => card.classList.remove('quiet-focus'), { once: true });
-            card.focus({ preventScroll: true });
+            result.focus({ preventScroll: true });
+            if (!result.matches(':focus-visible')) {
+                result.classList.add('quiet-focus');
+                result.addEventListener('blur', () => result.classList.remove('quiet-focus'), { once: true });
+            }
         }
     }
 
@@ -60,9 +80,10 @@ window.StockPlayer = function createPlayer(ctx) {
         const n = state.playerIndex + d;
         if (n < 0 || n >= items().length) return;
         state.playerIndex = n;
+        ui.playerSession = {};
         autoplayPreview = true;
-        // Keep the card behind the player on screen so closing lands focus on a visible card.
-        playerCard(items()[n].key)?.scrollIntoView({ block: 'nearest' });
+        // Keep the current row or card on screen for focus on close.
+        playerResult(items()[n].key)?.scrollIntoView({ block: 'nearest' });
         buildStage();
         paintPlayer();
         refreshLazyStage();
@@ -78,6 +99,8 @@ window.StockPlayer = function createPlayer(ctx) {
         // YouTube videos play in the panel's own player from their small MP4 (like hovering), so in / out
         // can be marked; YouTube's player only when that link can't be had.
         const ytVideo = item.kind === 'video' && item.source === 'youtube' && !item.playlist;
+        const session = ui.playerSession;
+        const direct = !!session?.linkFocus;
         const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
         shuttleRate = 0;
@@ -93,6 +116,15 @@ window.StockPlayer = function createPlayer(ctx) {
             return;
         }
         stage.className = 'stage' + (item.kind === 'audio' && !embedded ? ' audio' : '');
+        // This site's previews are off: only its picture. In / out still work, from the length the site gives.
+        if (item.kind !== 'image' && !local && previewsOff(item)) {
+            playerMedia = null;
+            stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '',
+                ...(canMark(item) && item.duration ? buildTransport(item, null, false) : []));
+            paintYtRow(item);
+            paintPlayerMarks(item);
+            return;
+        }
         if (embedded) {
             // YouTube before downloading (videos and sounds): their own player.
             playerMedia = null;
@@ -105,16 +137,18 @@ window.StockPlayer = function createPlayer(ctx) {
             });
             frame.addEventListener('load', () => { if (!autoplayPreview) pauseEmbeddedPreview(frame); }, { once: true });
             stage.replaceChildren(frame, ytVideo ? h('div', { class: 'level-note muted small', text: 'Playing on YouTube: the panel’s own player could not get this video just now. Reopen it to try again.' }) : '');
-        } else if (ytVideo && item.embed && !local && !item.playerSrc) {
+        } else if (!local && !item.playerSrc && !item.noVideoStream &&
+            ((ytVideo && item.embed) || (direct && item.ytdlp && !item.preview && !item.previewLarge))) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Loading the preview…' }));
             (async () => {
                 // One retry: the first ask can lose to a busy queue or a dropped lookup.
-                const url = await quickly(videoStream(item, true), 12000) || await quickly(videoStream(item, true), 12000);
+                const url = await quickly(videoStream(item, true), 12000) || (session === ui.playerSession && await quickly(videoStream(item, true), 12000));
+                if (session !== ui.playerSession || current() !== item) return;
                 if (url) item.playerSrc = url; else item.noVideoStream = true;
                 if (current() === item && !$('#player').hidden) { buildStage(); }
             })();
-        } else if (item.kind === 'video' && !local && !item.playerSrc && !item.previewLarge && !item.preview) {
+        } else if (item.kind === 'video' && !local && !item.playerSrc && (item.noVideoStream || (!item.previewLarge && !item.preview))) {
             // A pasted link (yt-dlp): no preview before downloading, just its picture.
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Download it (or press Add to timeline) to watch it here, or open it on the site.' }));
@@ -133,7 +167,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 v.addEventListener('loadedmetadata', () => { v.currentTime = t; if (playing && autoplayPreview) v.play().catch(() => {}); }, { once: true });
                 v.src = fileUrl(file);
             }, { once: true });
-            if (ytVideo && item.playerSrc && !local) {
+            if ((ytVideo || direct) && item.playerSrc && !local) {
                 // An expired or refused link: look it up once more, else fall back to YouTube's player.
                 v.addEventListener('error', () => {
                     if (playerMedia !== v) return;
@@ -141,6 +175,12 @@ window.StockPlayer = function createPlayer(ctx) {
                     item.srcRetried = true;
                     item.playerSrc = null;
                     videoStreams.delete(item.key);
+                    buildStage();
+                }, { once: true });
+            } else if (direct && !local) {
+                v.addEventListener('error', () => {
+                    if (playerMedia !== v) return;
+                    item.noVideoStream = true;
                     buildStage();
                 }, { once: true });
             }
@@ -242,7 +282,8 @@ window.StockPlayer = function createPlayer(ctx) {
             h('span', { class: 'marks mono', title: 'Mark In / Out with I and O, or right-drag on the picture' }, mark('in', 'In'), mark('out', 'Out')),
             h('button', { class: 'btn ghost sm', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'),
         ];
-        $('#pTransport').replaceChildren(...row);
+        // No media (previews off): just the length and the marks.
+        $('#pTransport').replaceChildren(...(media ? row : [h('span', { class: 'tc mono t3', text: Marks.timecode(item.duration) }), ...row.slice(-3)]));
         applyVolume();
 
         // Two right-clicks within 400 ms on a handle or readout value remove that one point.
@@ -267,7 +308,7 @@ window.StockPlayer = function createPlayer(ctx) {
             e.preventDefault();
             const handle = e.target.closest('.handle');
             if (handle) drag = { mode: handle.classList.contains('h-in') ? 'in' : 'out' };
-            else if (e.shiftKey) drag = { mode: 'range', from: at(e) };
+            else if (e.shiftKey || !media) drag = { mode: 'range', from: at(e) };
             else { drag = { mode: 'scrub', wasPlaying: !media.paused && shuttleRate >= 0 }; setShuttle(0); seekTo(at(e)); }
             bar.setPointerCapture(e.pointerId);
             bar.classList.add('dragging');
@@ -293,6 +334,7 @@ window.StockPlayer = function createPlayer(ctx) {
         bar.addEventListener('pointerup', end);
         bar.addEventListener('pointercancel', end);
 
+        if (!media) { line.querySelector('.ph').remove(); return [line]; }
         media.addEventListener('loadedmetadata', () => paintMarks(item));
         for (const ev of ['play', 'pause', 'ratechange']) media.addEventListener(ev, paintSpeed);
         paintSpeed();
@@ -460,8 +502,8 @@ window.StockPlayer = function createPlayer(ctx) {
         if (Marks.isSet(mark)) marks.set(item.key, { in: mark.in, out: mark.out, dur: dur || marks.get(item.key)?.dur || item.duration || 0 });
         else marks.delete(item.key);
         paintMarks(item);
-        // A drag puts In/Out on the Media Pool clip; once the marks are gone here, they come off there too.
-        if (!markPart(item)) api.prepareDrag(item.key, null).catch(() => {});
+        // Restore only unchanged drag Marks from this session.
+        if (!markPart(item)) api.prepareDrag(item.key, null).catch(e => toast(`Check the Media Pool Marks. ${e.message}`, 'err'));
     }
 
     // I / O: the mark at time t (the player's or the hovering preview's playhead).
@@ -544,7 +586,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const b = Math.min(1, (m.out ?? dur) / dur);
         const wave = item.kind === 'audio' && card.querySelector('canvas.wave');
         if (wave && wave.offsetWidth) {
-            band.style.left = `${wave.offsetLeft + a * wave.offsetWidth}px`;
+            band.style.left = `${Marks.waveLeft(wave, band) + a * wave.offsetWidth}px`;
             band.style.width = `${(b - a) * wave.offsetWidth}px`;
         } else {
             band.style.left = `${a * 100}%`;
@@ -590,7 +632,7 @@ window.StockPlayer = function createPlayer(ctx) {
         if (clear) { setMark(item, null); return; }
         const dur = media && Number.isFinite(media.duration) ? media.duration : 0;
         if (!media || !dur) {
-            if (!$('#player').hidden) toast('In / out need the preview playing here: download it first, or open it once the preview loads.');
+            if (!$('#player').hidden) toast(previewsOff(item) ? 'Previews are off for this site: right-drag on the picture to mark In and Out.' : 'In / out need the preview playing here: download it first, or open it once the preview loads.');
             return;
         }
         markAt(item, act === 'mark.in' ? 'in' : 'out', media.currentTime, dur);
@@ -785,13 +827,15 @@ window.StockPlayer = function createPlayer(ctx) {
     const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end', 'player.previous', 'player.next', 'player.frameBack', 'player.frameForward', 'player.mute', 'search.focus'];
     const PLAYER_SHUTTLE = { 'player.back': 'j', 'player.pause': 'k', 'player.fwd': 'l' };
     document.addEventListener('keydown', e => {
-        if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
-        if (e.key === 'Escape') { closePlayer(); return; }
+        if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable) return;
+        if (e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type !== 'range')) return;
+        if (e.key === 'Escape') { e.preventDefault(); closePlayer(); return; }
+        if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
         // Enter adds to the timeline (a focused button or list keeps its own Enter).
         if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !['BUTTON', 'A'].includes(e.target.tagName)) { e.preventDefault(); if (!$('#pAdd').hidden && !$('#pAdd').disabled) playerAction('add', e); return; }
         const act = Shortcuts.actionFor(e, state.settings, PLAYER_ACTS);
         if (!act) return;
-        if (act === 'search.focus') { e.preventDefault(); $('#q').focus(); }
+        if (act === 'search.focus') { e.preventDefault(); return; }
         else if (act === 'player.mute') { e.preventDefault(); toggleMute(); }
         else if (act === 'player.previous' || act === 'player.next') { e.preventDefault(); stepPlayer(act === 'player.next' ? 1 : -1); }
         else if (act === 'player.frameBack' || act === 'player.frameForward') {

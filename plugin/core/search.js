@@ -1,5 +1,4 @@
 // Runs one search on one site, or on every site at once for the "All" tab.
-const pexels = require('./sources/pexels');
 const pixabay = require('./sources/pixabay');
 const brave = require('./sources/brave');
 const freesound = require('./sources/freesound');
@@ -33,8 +32,8 @@ const searchDefaults = require('./searchdefaults');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
-const SOURCES = { folders, pexels, pixabay, brave, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, sfxmint, magnific, openverse };
-const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', brave: 'braveKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey', magnific: 'magnificKey' };
+const SOURCES = { folders, pixabay, brave, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, sfxmint, magnific, openverse };
+const KEY_SETTING = { pixabay: 'pixabayKey', brave: 'braveKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey', magnific: 'magnificKey' };
 
 // The panel's types and what the sites are asked for. Sound and Music are both sounds (one
 // library entry, one key); a site that knows the difference is asked for the right one, and
@@ -71,12 +70,14 @@ class Searcher {
         return [...(this.settings.get('disabledSources') || []), ...fresh];
     }
 
-    sourcesFor(site, kind) {
+    sourcesFor(site, kind, forAll = false) {
         const disabled = this.offSources();
         const off = [...disabled, ...(this.settings.get('notInAll') || [])];
         const names = site === 'all' ? Object.keys(SOURCES).filter(n => !off.includes(n)) : [site];
         // A site's NOT_IN_ALL_KINDS (NASA sound: mostly hours of live coverage) are only searched on the site's own tab.
-        return names.filter(n => SOURCES[n] && !disabled.includes(n) && SOURCES[n].KINDS.includes(kind) && !(site === 'all' && (SOURCES[n].NOT_IN_ALL_KINDS || []).includes(kind)));
+        const inAll = site === 'all' || forAll;
+        return names.filter(n => SOURCES[n] && !disabled.includes(n) && SOURCES[n].KINDS.includes(kind)
+            && !(inAll && SOURCES[n].NOT_IN_ALL_KINDS?.includes(kind)));
     }
 
     // Sites we search directly with a key; Openverse skips their content so it isn't shown twice.
@@ -140,6 +141,16 @@ class Searcher {
         if (!ok.length) return runs[0];
         const seen = new Set();
         const lists = ok.map(r => r.items.filter(a => !seen.has(a.key) && seen.add(a.key)));
+        // A site may support only one of the merged kinds. Only sites still paging have
+        // a total in a run without also appearing in that run's exhausted list.
+        const totals = new Map();
+        const paging = new Set();
+        for (const run of ok) {
+            for (const [name, total] of Object.entries(run.totals || {})) {
+                totals.set(name, (totals.get(name) || 0) + total);
+                if (!run.exhausted.includes(name)) paging.add(name);
+            }
+        }
         return { ...ok[0],
             items: interleave(lists),
             hidden: ok.reduce((n, r) => n + (r.hidden || 0), 0),
@@ -147,13 +158,13 @@ class Searcher {
             missingKeys: [...new Set(ok.flatMap(r => r.missingKeys || []))],
             errors: ok.flatMap(r => r.errors || []),
             hasMore: ok.some(r => r.hasMore),
-            exhausted: ok[0].exhausted.filter(n => ok.every(r => r.exhausted.includes(n))),
-            totals: Object.fromEntries(Object.keys(ok[0].totals || {}).map(n => [n, ok.reduce((t, r) => t + (r.totals?.[n] || 0), 0)])),
+            exhausted: [...new Set(ok.flatMap(r => r.exhausted))].filter(n => !paging.has(n)),
+            totals: Object.fromEntries(totals),
             ...(ok.every(r => r.counts) ? { counts: Object.fromEntries(['n', 'groups', 'ungrouped'].map(k => [k, ok.reduce((t, r) => t + r.counts[k], 0)])) } : {}) };
     }
 
     async searchKind({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
-        const names = this.sourcesFor(site, kind);
+        const names = this.sourcesFor(site, kind, forAll);
         if (!names.length) {
             const which = site === 'all' ? 'None of the sites' : SOURCES[site]?.label || site;
             return { items: [], errors: [], hasMore: false, exhausted: [], unsupported: `${which} offers ${kindLabel(kind)}.` };
@@ -253,6 +264,7 @@ async function resolveAsset(asset, fetchFn = fetch) {
 
 function sourceInfo() {
     return Object.values(SOURCES).map(s => ({
+        notInAllKinds: s.NOT_IN_ALL_KINDS || [],
         name: s.NAME, label: s.label, kinds: s.KINDS, keyUrl: s.keyUrl, needsKey: !!KEY_SETTING[s.NAME], paid: !!s.PAID, aiOnly: !!s.AI_ONLY, keySetting: KEY_SETTING[s.NAME] || null,
     }));
 }

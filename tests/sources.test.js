@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const pexels = require('../plugin/core/sources/pexels');
 const pixabay = require('../plugin/core/sources/pixabay');
 const freesound = require('../plugin/core/sources/freesound');
 const { pickVideoVariant, qualityLabel } = require('../plugin/core/sources/common');
@@ -10,21 +9,6 @@ const { Searcher, interleave } = require('../plugin/core/search');
 const { tempSettings, fakeFetch, tempDir } = require('./helpers');
 
 // Trimmed copies of the documented response shapes.
-const PEXELS_VIDEOS = {
-    page: 1, per_page: 30, total_results: 2, next_page: 'https://api.pexels.com/videos/search?page=2',
-    videos: [{
-        id: 1093662, width: 1920, height: 1080, duration: 8, url: 'https://www.pexels.com/video/blue-sky-with-clouds-1093662/',
-        image: 'https://images.pexels.com/videos/1093662/free-video-1093662.jpg',
-        user: { name: 'Ana', url: 'https://www.pexels.com/@ana' },
-        video_files: [
-            { id: 1, quality: 'hd', file_type: 'video/mp4', width: 1920, height: 1080, fps: 25, link: 'https://videos.pexels.com/1080.mp4' },
-            { id: 2, quality: 'sd', file_type: 'video/mp4', width: 640, height: 360, fps: 25, link: 'https://videos.pexels.com/360.mp4' },
-            { id: 3, quality: 'uhd', file_type: 'video/mp4', width: 3840, height: 2160, fps: 25, link: 'https://videos.pexels.com/2160.mp4' },
-            { id: 4, quality: 'hd', file_type: 'video/mp4', width: 1280, height: 720, fps: 25, link: 'https://videos.pexels.com/720.mp4' },
-        ],
-    }],
-};
-
 const PIXABAY_VIDEOS = {
     total: 2, totalHits: 2,
     hits: [
@@ -61,15 +45,12 @@ test('quality labels use the short side', () => {
     assert.equal(qualityLabel(640, 360), 'sd');
 });
 
-test('pexels video parsing and variant choice', () => {
-    const a = pexels.videoAsset(PEXELS_VIDEOS.videos[0]);
-    assert.equal(a.key, 'pexels:video:1093662');
-    assert.equal(a.title, 'blue sky with clouds');
-    assert.equal(a.preview, 'https://videos.pexels.com/360.mp4', 'smallest usable file for hover');
-    assert.equal(pickVideoVariant(a.variants, '1080p').url, 'https://videos.pexels.com/1080.mp4');
-    assert.equal(pickVideoVariant(a.variants, '720p').url, 'https://videos.pexels.com/720.mp4');
-    assert.equal(pickVideoVariant(a.variants, '4k').url, 'https://videos.pexels.com/2160.mp4');
-    assert.equal(pickVideoVariant(a.variants, 'best').url, 'https://videos.pexels.com/2160.mp4');
+test('video variant choice respects target resolution', () => {
+    const variants = pixabay.videoAsset(PIXABAY_VIDEOS.hits[0]).variants;
+    assert.equal(pickVideoVariant(variants, '1080p').url, 'https://cdn.pixabay.com/l.mp4');
+    assert.equal(pickVideoVariant(variants, '720p').url, 'https://cdn.pixabay.com/m.mp4');
+    assert.equal(pickVideoVariant(variants, '4k').url, 'https://cdn.pixabay.com/l.mp4');
+    assert.equal(pickVideoVariant(variants, 'best').url, 'https://cdn.pixabay.com/l.mp4');
 });
 
 test('pixabay video parsing skips empty sizes and filters vertical', async () => {
@@ -100,18 +81,18 @@ test('freesound parsing and license', () => {
 });
 
 test('searcher: All tab skips sites without a key quietly', async () => {
-    const settings = tempSettings({ pexelsKey: 'P', pixabayKey: '' });
-    const f = async url => ({ ok: true, status: 200, json: async () => (url.includes('pexels') ? PEXELS_VIDEOS : {}) });
+    const settings = tempSettings({ pixabayKey: 'P', coverrKey: '' });
+    const f = async url => ({ ok: true, status: 200, json: async () => (url.includes('pixabay') ? PIXABAY_VIDEOS : {}) });
     const s = new Searcher(settings, f);
     const r = await s.search({ site: 'all', kind: 'video', query: 'sky', page: 1 });
-    assert.equal(r.items.length, 1);
-    assert.equal(r.items[0].source, 'pexels');
+    assert.equal(r.items.length, 2);
+    assert.equal(r.items[0].source, 'pixabay');
     assert.deepEqual(r.errors, []);
-    assert.deepEqual(r.missingKeys, ['Pixabay', 'Coverr', 'Europeana']);
-    assert.ok(r.exhausted.includes('pixabay'));
+    assert.deepEqual(r.missingKeys, ['Coverr', 'Europeana']);
+    assert.ok(r.exhausted.includes('coverr'));
 
-    // Asking Pixabay directly still explains the missing key.
-    const direct = await s.search({ site: 'pixabay', kind: 'video', query: 'sky', page: 1 });
+    // Asking Coverr directly still explains the missing key.
+    const direct = await s.search({ site: 'coverr', kind: 'video', query: 'sky', page: 1 });
     assert.equal(direct.errors[0].needsKey, true);
 
     const u = await s.search({ site: 'freesound', kind: 'video', query: 'sky', page: 1 });
@@ -119,19 +100,19 @@ test('searcher: All tab skips sites without a key quietly', async () => {
 });
 
 test('searcher caches identical searches', async () => {
-    const settings = tempSettings({ pexelsKey: 'P' });
+    const settings = tempSettings({ pixabayKey: 'P' });
     let n = 0;
-    const f = async () => { n++; return { ok: true, status: 200, json: async () => PEXELS_VIDEOS }; };
+    const f = async () => { n++; return { ok: true, status: 200, json: async () => PIXABAY_VIDEOS }; };
     const s = new Searcher(settings, f);
-    await s.search({ site: 'pexels', kind: 'video', query: 'sky', page: 1 });
-    await s.search({ site: 'pexels', kind: 'video', query: 'sky', page: 1 });
+    await s.search({ site: 'pixabay', kind: 'video', query: 'sky', page: 1 });
+    await s.search({ site: 'pixabay', kind: 'video', query: 'sky', page: 1 });
     assert.equal(n, 1);
 });
 
 test('bad key gives a readable message', async () => {
-    const settings = tempSettings({ pexelsKey: 'wrong' });
+    const settings = tempSettings({ pixabayKey: 'wrong' });
     const s = new Searcher(settings, async () => ({ ok: false, status: 401, json: async () => ({}) }));
-    const r = await s.search({ site: 'pexels', kind: 'video', query: 'sky', page: 1 });
+    const r = await s.search({ site: 'pixabay', kind: 'video', query: 'sky', page: 1 });
     assert.match(r.errors[0].message, /rejected the API key/);
 });
 

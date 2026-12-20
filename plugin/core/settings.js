@@ -9,7 +9,6 @@ const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
     welcomeDone: false,
-    pexelsKey: '',
     pixabayKey: '',
     braveKey: '',             // Brave Search API token (image discovery)
     freesoundKey: '',          // Freesound "client secret / API key"
@@ -59,7 +58,7 @@ const DEFAULTS = {
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip
     disabledSources: [],       // sites switched off in Settings: no tab, not searched by "All"
     notInAll: ['folders', 'brave'], // sites that keep their tab but stay out of "All"
-    noPreview: [],             // sites whose hover previews are off (nothing fetched ahead, nothing plays on hover)
+    noPreview: [],             // sites whose previews are off (nothing fetched ahead or on hover; the player shows only the picture)
     knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav
@@ -78,7 +77,10 @@ const DEFAULTS = {
     youtubeFolders: [],        // folders only checked for earlier yt-dlp downloads (not searchable, not in the library)
     ytdlpPath: '',             // empty = find it on PATH
     ytdlpCookies: '',          // '' | firefox | file: signed-in cookies yt-dlp may use for downloads and pasted links
-    normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
+    // Resolve's Normalize Audio Levels on clips added to the timeline, per type: off | peak | loudness
+    normalizeMusic: 'off',
+    normalizeSounds: 'off',
+    normalizeVideo: 'off',
     convertVideo: '',          // '' | dnxhr | prores | mp4: videos are converted when added to the timeline / Media Pool (needs ffmpeg)
     convertAudio: '',          // '' | wav
     convertSaveTo: 'library',  // library (<library>Converted) | beside (next to the original; those copies are never cleaned up)
@@ -92,6 +94,7 @@ const DEFAULTS = {
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
     smooth4kHover: false,      // true: hover and player videos use hardware decode (smoother 4K, ~190 MB more RAM); read at start-up
+    previewDownloads: true,    // allow local hover playback even when site previews are off
     hoverPreviews: true,       // hover previews on/off
     gifAutoplay: true,         // GIFs on screen play by themselves (off: they play on hover)
     autoLoadMore: true,        // a Load more button on screen presses itself
@@ -158,18 +161,26 @@ function choiceValues(patch) {
     return out;
 }
 
+function readSettings(file, onBad) {
+    const saved = readJson(file, {}, onBad);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Saved settings are unreadable.');
+    return saved;
+}
+
 class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
         const existing = fs.existsSync(file);
         let saved = {};
-        try { saved = readJson(file, {}); } catch { /* locked: start with defaults; update() re-reads and refuses to overwrite */ }
+        try { saved = readSettings(file); } catch { /* Start with defaults. Writes re-check the file. */ }
         this.data = { ...DEFAULTS };
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
         this.vaulted = pick(saved, VAULTED);
         Object.assign(this.data, editChoices(this.data), choiceValues(this.data));
+        // normalizeSounds used to cover music too.
+        if (Object.hasOwn(saved, 'normalizeSounds') && !Object.hasOwn(saved, 'normalizeMusic')) this.data.normalizeMusic = saved.normalizeSounds;
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !Object.hasOwn(saved, 'welcomeDone')) this.data.welcomeDone = true;
     }
@@ -180,7 +191,7 @@ class Settings {
 
     resetToDefaults({ keepKeys, keepLibrary } = {}) {
         if (typeof keepKeys !== 'boolean' || typeof keepLibrary !== 'boolean') throw new Error('Choose what to keep before resetting.');
-        const disk = readJson(this.file, {}, () => { throw new Error('Saved settings are unreadable.'); });
+        const disk = readSettings(this.file, () => { throw new Error('Saved settings are unreadable.'); });
         const next = structuredClone(DEFAULTS);
         const kept = [...(keepKeys ? Object.keys(DEFAULTS).filter(key => key !== 'hoverKey' && isSecret(key)) : []),
             ...(keepLibrary ? LIBRARY_SETTINGS : [])];
@@ -193,7 +204,7 @@ class Settings {
     update(patch) {
         // Re-read so keys saved meanwhile by another running copy are kept.
         let bad = false;
-        const disk = readJson(this.file, {}, () => { bad = true; });
+        const disk = readSettings(this.file, () => { bad = true; });
         const known = {};
         for (const [k, v] of Object.entries(disk)) if (k in DEFAULTS) known[k] = v;
         const mine = {};

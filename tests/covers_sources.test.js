@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const { tempDir, fakeFetch } = require('./helpers');
-const { onlineCover, groupCover, gameTitle, bestMatch, packIcon } = require('../plugin/core/covers');
+const { onlineCover, groupCover, savedGroupCover, gameTitle, bestMatch, packIcon } = require('../plugin/core/covers');
 
 const mb = (album, artist = '') => 'https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=' +
     encodeURIComponent(`release:"${album}"${artist ? ` AND artist:"${artist}"` : ''}`);
@@ -52,4 +52,16 @@ test('game covers: Steam and TheAudioDB results carry their source in the label'
     assert.match(r[0].label, /Steam$/);
     assert.match(r[0].url, /1687950\/library_600x900\.jpg$/);
     assert.match(r[1].label, /TheAudioDB$/);
+});
+
+test('a saved cover is found without making one; an unread file leaves the choice to groupCover', async () => {
+    const cacheDir = tempDir(), media = { a: null, b: cacheDir }; // a: known to have no picture, b: has one, others: not read yet
+    const localMedia = { saved: f => media[f], cachedTags: () => ({ album: 'X' }) };
+    const album = first => ({ type: 'album', virtual: true, first });
+    const find = g => savedGroupCover(g, { localMedia, cacheDir, online: true, fetchFn: () => assert.fail('no lookup') });
+    assert.equal(await find(album('b')), cacheDir);
+    assert.equal(await find(album('a')), null);
+    assert.equal(await find({ type: 'franchise', virtual: true, first: 'a', albums: [album('a'), album('b')] }), cacheDir);
+    assert.equal(await find({ type: 'franchise', virtual: true, first: 'a', albums: [album('unread'), album('b')] }), null);
+    assert.equal(await find({ type: 'series', virtual: true, first: 'b' }), cacheDir);
 });

@@ -148,7 +148,7 @@ test('an unfinished .part download does not take the save name', () => {
 
 test('stale .part leftovers are removed at startup; fresh ones stay', async () => {
     const lib = new Library(tempSettings(), () => { throw new Error('no net'); });
-    const dir = path.join(lib.root, 'Videos', 'pexels');
+    const dir = path.join(lib.root, 'Videos', 'coverr');
     fs.mkdirSync(dir, { recursive: true });
     const old = path.join(dir, `a.mp4.${crypto.randomUUID()}.part`), fresh = path.join(dir, `b.mp4.${crypto.randomUUID()}.part`);
     const foreign = path.join(dir, 'movie.mkv.part'); // another program's partial download
@@ -201,10 +201,10 @@ test('main.js: markUsed failures are logged, never thrown into a placement; open
 test('settings saved by another running copy survive a stale copy saving', () => {
     const file = path.join(tempDir(), 'settings.json');
     const a = new Settings(file), b = new Settings(file);
-    a.update({ pexelsKey: 'a' });
+    a.update({ coverrKey: 'a' });
     b.update({ uiScale: 'large' });
     const c = new Settings(file);
-    assert.strictEqual(c.get('pexelsKey'), 'a');
+    assert.strictEqual(c.get('coverrKey'), 'a');
     assert.strictEqual(c.get('uiScale'), 'large');
 });
 

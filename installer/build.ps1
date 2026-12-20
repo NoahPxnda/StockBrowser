@@ -1,4 +1,4 @@
-# Builds a release of DaVinci Stock Browser into dist\:
+# Builds a release of Stock Browser into dist\:
 #   StockBrowser-Setup-<version>.exe   the installer for other people (Inno Setup 6 needed to build it)
 #   StockBrowser-<version>.zip         what the panel downloads when it updates itself
 #   latest.json                        the update feed the panel checks (version, zip address, sha256)
@@ -63,7 +63,7 @@ if ($LASTEXITCODE) { throw "Inno Setup failed ($LASTEXITCODE)." }
 
 Remove-Item $stage -Recurse -Force
 Write-Host ''
-Write-Host "Built DaVinci Stock Browser $version in $dist"
+Write-Host "Built Stock Browser $version in $dist"
 Get-ChildItem $dist -File | ForEach-Object { Write-Host "  $($_.Name)  ($([math]::Round($_.Length / 1MB, 1)) MB)" }
 if ($Repo) { Write-Host "Upload these to a GitHub release tagged v$version on $Repo (mark it as the latest release)." }
 else { Write-Host 'No -Repo given: this build never checks for updates.' }

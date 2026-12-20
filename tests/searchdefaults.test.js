@@ -151,7 +151,7 @@ test('validation bounds new fields, source IDs, enum values and payload sizes', 
 });
 
 test('core aggregate and renderer-shaped source calls use the same per-source requests and post-filters', async () => {
-    const original = { pexels: SOURCES.pexels.search, pixabay: SOURCES.pixabay.search };
+    const original = { coverr: SOURCES.coverr.search, pixabay: SOURCES.pixabay.search };
     const calls = [];
     for (const name of Object.keys(original)) SOURCES[name].search = async params => {
         calls.push([name, params]);
@@ -161,13 +161,13 @@ test('core aggregate and renderer-shaped source calls use the same per-source re
         ], hasMore: true };
     };
     try {
-        const settings = tempSettings({ pexelsKey: 'fixture', pixabayKey: 'fixture', disabledSources: Object.keys(SOURCES).filter(n => !Object.hasOwn(original, n)) });
+        const settings = tempSettings({ coverrKey: 'fixture', pixabayKey: 'fixture', disabledSources: Object.keys(SOURCES).filter(n => !Object.hasOwn(original, n)) });
         const searcher = new Searcher(settings);
-        const defaults = D.edit(D.edit(D.seed({ hideAi: true }), {}, { kind: 'video', source: 'pixabay' }, { hideAi: false, maxLength: 10 }), {}, { source: 'pexels' }, { sort: 'latest' });
+        const defaults = D.edit(D.edit(D.seed({ hideAi: true }), {}, { kind: 'video', source: 'pixabay' }, { hideAi: false, maxLength: 10 }), {}, { source: 'coverr' }, { sort: 'latest' });
         const context = { defaults, explicit: {} };
         const result = await searcher.search({ site: 'all', kind: 'video', query: 'fixture', defaultsContext: context });
-        assert.deepEqual(result.items.map(a => a.key).sort(), ['pexels:real', 'pixabay:real']);
-        assert.equal(calls.find(([n]) => n === 'pexels')[1].sort, 'latest');
+        assert.deepEqual(result.items.map(a => a.key).sort(), ['coverr:real', 'pixabay:real']);
+        assert.equal(calls.find(([n]) => n === 'coverr')[1].sort, 'latest');
         const single = await searcher.search({ site: 'pixabay', kind: 'video', query: 'fixture', ...D.request(D.resolve(defaults, 'video', 'pixabay'), 'video') });
         assert.deepEqual(single.items.map(a => a.key), ['pixabay:real']);
         const manual = await searcher.search({ site: 'all', kind: 'video', query: 'fixture', defaultsContext: { defaults, explicit: { hideAi: false, maxLength: 0 } } });

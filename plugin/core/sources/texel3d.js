@@ -79,4 +79,4 @@ async function license(a, { key, fetchFn }, variant = {}) {
     throw new SourceError(NAME, '3DTexel sent no colour map for this asset.');
 }
 
-module.exports = { NAME, KINDS, search, license, asset, label: '3DTexel', keyUrl: 'https://3dtexel.com/' };
+module.exports = { NAME, KINDS, search, license, asset, label: '3DTexel', keyUrl: 'https://3dtexel.com/api-keys/' };

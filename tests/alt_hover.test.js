@@ -28,9 +28,9 @@ function fixture(kind) {
         requestAnimationFrame: () => 1, cancelAnimationFrame() {},
         h: () => new Media(), showWhenFramed: v => v, Audio: Media, whichFor: () => 'preview', readyAhead: () => false,
         knownLevel: () => null, startQuiet() {}, playPlain() {}, whenLevelled() {}, skipLeadingSilence() {},
-        playFraction: () => 0, learnShape() {}, previewsOff: () => false };
+        playFraction: () => 0, learnShape() {}, Marks: require('../plugin/js/marks.js') };
     vm.createContext(context);
-    vm.runInContext(app.slice(app.indexOf('    function onCover('), app.indexOf('    // Double-click opens')) +
+    vm.runInContext(app.slice(app.indexOf("    function previewsOff("), app.indexOf("    async function fetchAhead(")) + app.slice(app.indexOf('    function onCover('), app.indexOf('    // Double-click opens')) +
         app.slice(app.indexOf('    const hover ='), app.indexOf('    // The audio link of a yt-dlp result')) +
         app.slice(app.indexOf('    function stopHover('), app.indexOf('    // ---------- actions ----------')) +
         '\nglobalThis.preview = { hover, startHover, stopHover };', context);
@@ -123,3 +123,29 @@ for (const kind of ['audio', 'video']) {
         }
     });
 }
+
+test('site opt-out allows only downloaded hover previews by default', async () => {
+    for (const [item, settings, plays] of [
+        [{}, {}, false],
+        [{ previewFile: 'cache' }, {}, false],
+        [{ localFile: 'disk' }, {}, true],
+        [{ ready: true }, {}, true],
+        [{ ready: true, downloaded: 'video@12' }, {}, false],
+        [{ localFile: 'disk' }, { previewDownloads: false }, false],
+        [{ localFile: 'disk' }, { hoverPreviews: false }, false],
+        [{ localFile: 'disk' }, { previewDownloads: false, noPreview: [] }, true],
+    ]) {
+        const f = fixture('video');
+        Object.assign(f.item, { source: 'site' }, item);
+        f.context.state.settings = { noPreview: ['site'], ...settings };
+        f.context.fileUrl = path => 'file:' + path;
+        f.context.api = { previewFile: async (key, which) => which === 'local' ? 'disk' : null };
+        let src;
+        const create = f.context.h;
+        f.context.h = (tag, props) => { src = props.src; return create(); };
+        f.context.preview.startHover(f.card, f.item);
+        await f.timers.at(-1)?.();
+        assert.equal(f.hover.video?.plays || 0, Number(plays), JSON.stringify([item, settings]));
+        if (plays) assert.equal(src, 'file:disk');
+    }
+});

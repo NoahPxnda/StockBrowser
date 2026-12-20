@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy"
           content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
-    <title>DaVinci Stock Browser</title>
+    <title>Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/settings.css">
     <link rel="stylesheet" href="css/welcome.css">
@@ -54,6 +54,7 @@
         <symbol id="i-image" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-merge" viewBox="0 0 24 24"><path d="M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21V9a9 9 0 0 0 9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-top" viewBox="0 0 24 24"><path d="M5 3h14M12 21V7M6 13l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -67,7 +68,7 @@
         <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>DaVinci Stock Browser</span></div>
+    <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>Stock Browser</span></div>
     <!-- Window buttons: a popover so js/winctl.js can keep them clickable above modal dialogs. Not tabbable, like the Windows ones. -->
     <div id="winctl" popover="manual">
         <button type="button" tabindex="-1" data-win="minimize" aria-label="Minimize" title="Minimize"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h8"/></svg></button>
@@ -75,7 +76,7 @@
         <button type="button" tabindex="-1" data-win="close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
     </div>
     <header class="top">
-        <h1 class="visually-hidden">DaVinci Stock Browser</h1>
+        <h1 class="visually-hidden">Stock Browser</h1>
         <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
             <button type="button" data-scope="online" title="Search the sites"><svg width="14" height="14" aria-hidden="true"><use href="#g-globe"/></svg>Online</button>
             <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project."><svg width="14" height="14" aria-hidden="true"><use href="#g-library"/></svg>Library</button>
@@ -338,7 +339,7 @@
                         <section class="set-card">
                             <div class="head"><div><h3>About and updates</h3></div></div>
                             <div class="rows">
-                                <div class="row" data-setting="DaVinci Stock Browser"><div class="label lbl">DaVinci Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
+                                <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
                                 <div class="row" data-setting="Check for updates automatically"><label class="lbl" for="setting-updateChecks">Check for updates automatically</label><input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks"></div>
                                 <div class="row" data-setting="Sources and licensing"><div class="label lbl">Sources and licensing<small class="default-hint">How you may use files from each site.</small></div><button type="button" id="helpBtn">Open</button></div>
                                 <div class="row" data-setting="Welcome page"><div class="label lbl">Welcome page<small class="default-hint">Folder, download tools and site keys on one page.</small></div><button type="button" id="welcomeReplay">Show the welcome page</button></div>
@@ -400,6 +401,7 @@
                             <div class="head"><div><h3>Cards</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Play on hover"><label class="lbl" for="setting-hoverPreviews">Play on hover<small class="default-hint">Videos and sounds play when the pointer rests on a card.</small></label><input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews"></div>
+                                <div class="row" data-setting="Preview downloads"><label class="lbl" for="setting-previewDownloads">Preview downloads<small class="default-hint">Play downloaded files on hover even when site previews are off. Requires Play on hover.</small></label><input id="setting-previewDownloads" type="checkbox" class="switch" name="previewDownloads"></div>
                                 <div class="row" data-setting="Preview key"><label class="lbl" for="hoverKey">Preview key<small class="default-hint" id="hoverKeyHint">Not needed while Play on hover is on.</small></label><input name="hoverKey" id="hoverKey" aria-label="Preview key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></div>
                                 <div class="row" data-setting="Smooth 4K hover"><label class="lbl" for="setting-smooth4kHover">Smooth 4K hover<small class="default-hint">Plays 4K previews on the graphics card, using about 190 MB more RAM. Restart needed.</small></label><input id="setting-smooth4kHover" type="checkbox" class="switch" name="smooth4kHover"></div>
                                 <div class="row" data-setting="Autoplay GIFs"><label class="lbl" for="setting-gifAutoplay">Autoplay GIFs<small class="default-hint">GIFs move without hovering.</small></label><input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay"></div>
@@ -462,7 +464,9 @@
                         <section class="set-card">
                             <div class="head"><div><h3>Processing</h3><p>WebM/Ogg conversion replaces the download. "Convert to" makes a copy. Normalizing is done by Resolve on the timeline.</p></div></div>
                             <div class="rows">
-                                <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
+                                <div class="row" data-setting="Normalize new music"><div class="label lbl">Normalize new music<small class="default-hint" id="normalizeMusicHint"></small></div><span class="seg" data-seg="normalizeMusic" role="group" aria-label="Normalize new music"><input type="hidden" name="normalizeMusic"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
+                                <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeSoundsHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
+                                <div class="row" data-setting="Normalize new videos"><div class="label lbl">Normalize new videos<small class="default-hint" id="normalizeVideoHint"></small></div><span class="seg" data-seg="normalizeVideo" role="group" aria-label="Normalize new videos"><input type="hidden" name="normalizeVideo"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
                                 <div class="row" data-setting="Convert videos to"><label class="lbl" for="setting-convertVideo">Convert videos to<small class="default-hint">Applied when a video is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertVideo" name="convertVideo"><option value="">Leave as is</option><option value="dnxhr">DNxHR HQ (.mov)</option><option value="prores">ProRes 422 (.mov)</option><option value="mp4">MP4 H.264</option></select></div>
                                 <div class="row" data-setting="Convert sounds to"><label class="lbl" for="setting-convertAudio">Convert sounds to<small class="default-hint">Applied when a sound is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertAudio" name="convertAudio"><option value="">Leave as is</option><option value="wav">WAV 48 kHz</option></select></div>
                                 <div class="row" data-setting="Save converted files"><div class="label lbl">Save converted files<small class="default-hint" id="convertSaveHint"></small></div><span class="seg" data-seg="convertSaveTo" role="group" aria-label="Save converted files"><input type="hidden" name="convertSaveTo"><button type="button" data-value="library">Converted folder</button><button type="button" data-value="beside">Next to original</button></span></div>
@@ -759,9 +763,10 @@
         <form>
             <header class="dlg-h" id="devResetTitle">Reset to default</header>
             <div class="dev-reset-body">
-                <p id="devResetDescription">Choose what to keep. DaVinci Stock Browser will restart with default settings.</p>
+                <p id="devResetDescription">Choose what to keep. Stock Browser will restart with default settings.</p>
                 <label><input id="devResetKeepKeys" type="checkbox" checked> API keys and sign-ins</label>
-                <label><input id="devResetKeepLibrary" type="checkbox"> Library folders, collections, tags, and edits</label>
+                <label><input id="devResetKeepLibrary" type="checkbox" checked> Library folders, collections, tags, and edits</label>
+                <label><input id="devResetKeepWebsites" type="checkbox" checked> Websites links and categories</label>
                 <p class="t3">Media files stay on disk. If you clear library data, existing downloads may disappear from the Library view.</p>
                 <p id="devResetError" class="bad" role="alert" hidden></p>
             </div>
@@ -776,7 +781,7 @@
         <form method="dialog">
             <div class="dlg-h"><span class="grow" id="creditsTitle">Credits for this timeline</span><button class="btn sm" type="button" id="creditsCopyAll">Copy all</button></div>
             <section id="creditsBody"></section>
-            <div class="dlg-f"><button class="btn primary" type="button" value="close">Close</button></div>
+            <div class="dlg-f"><button class="btn ghost" type="button" id="creditsScope">Whole Library</button><button class="btn primary" type="button" value="close">Close</button></div>
         </form>
     </dialog>
 
@@ -818,7 +823,7 @@
         <main class="wl" aria-labelledby="wlTitle">
             <header class="wl-hero">
                 <img src="img/app.png" alt="">
-                <h1 id="wlTitle">Welcome to DaVinci Stock Browser</h1>
+                <h1 id="wlTitle">Welcome to Stock Browser</h1>
                 <p>Find free footage, music, sound and images, and add them straight to Resolve.</p>
             </header>
             <div class="wl-offline" id="wlOffline" hidden><b>You're offline.</b> Your Library still works.</div>
@@ -885,6 +890,83 @@
                 <button type="button" class="btn primary" id="wlStart">Start searching</button>
             </div>
         </footer>
+    </dialog>
+
+    <dialog class="websites" id="web-sites" aria-labelledby="web-heading">
+        <header>
+            <h2 id="web-heading">Websites list</h2>
+            <small id="web-count">
+            </small>
+            <button class="end close" aria-label="Close" data-close>×</button>
+        </header>
+        <section>
+            <input type=search autofocus id="web-search" placeholder="Search sites or uses…" aria-label="Search sites">
+            <button class=primary id="web-add">＋ Add site</button>
+        </section>
+        <div id="web-media">
+            <span class=edge>
+                <button id="web-prevTabs" aria-label="Previous categories">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="10 3 5 8 10 13"/>
+                    </svg>
+                </button>
+            </span>
+            <nav id="web-filters" aria-label="Website categories">
+            </nav>
+            <span class=edge>
+                <button id="web-nextTabs" aria-label="Next categories">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 3 11 8 6 13"/>
+                    </svg>
+                </button>
+            </span>
+        </div>
+        <div popover id="web-tabMenu">
+            <button id="web-addHere">Add website</button>
+            <button id="web-addCategory">Add category</button>
+            <button id="web-renameTab">Rename category</button>
+            <button id="web-deleteTab">Delete category</button>
+        </div>
+        <div id="web-rows">
+        </div>
+        <footer>
+            <span id="web-note">Free collections · Check each asset’s license and credit terms.</span>
+            <button hidden id="web-undo">Undo</button>
+            <button class=end data-close>Done</button>
+        </footer>
+        <div popover id="web-menu">
+            <button id="web-openSite">Open website ↗</button>
+            <button id="web-editSite">Edit website</button>
+            <button id="web-copyLink">Copy URL</button>
+            <button id="web-copyName">Copy name</button>
+            <select id="web-moveSite" aria-label="Move to category">
+            </select>
+            <button id="web-removeSite">Delete website</button>
+        </div>
+    </dialog>
+    <dialog class="websites" id="web-newCategory" aria-label="Add category">
+        <form id="web-categoryForm">
+            <h2>Add category</h2>
+            <input id="web-categoryName" required maxlength=32 placeholder="Category name" aria-label="Category name">
+            <section>
+                <button class=end type=button data-close>Cancel</button>
+                <button class=primary>Add category</button>
+            </section>
+        </form>
+    </dialog>
+    <dialog class="websites" id="web-editor" aria-label="Add site">
+        <form id="web-entry">
+            <h2>Add site</h2>
+            <input required id="web-address" placeholder="Website URL" aria-label="Website URL">
+            <input id="web-labelText" placeholder="Website name" aria-label="Website name" maxlength=60>
+            <select id="web-category" aria-label="Category">
+            </select>
+            <input aria-label="Note" id="web-desc" placeholder="Useful for… (optional)" maxlength=90>
+            <section>
+                <button class=end type=button data-close>Cancel</button>
+                <button class=primary>Add site</button>
+            </section>
+        </form>
     </dialog>
 
     <dialog id="helpDlg" class="settings help-dlg">
@@ -959,6 +1041,7 @@
     <script src="core/edgescroll.js"></script>
     <script src="core/motionplan.js"></script>
     <script src="js/pagemotion.js"></script>
+    <script src="js/websites-list.js"></script>
     <script src="js/app.js"></script>
     <script src="js/motion.js"></script>
     <script src="js/winctl.js"></script>

@@ -18,7 +18,16 @@ class Tags {
         this.cache = { file: '', mtime: -1, data: null };
     }
 
-    get file() { return path.join(require('./appdirs').libraryDataDir(this.settings), FILE); }
+    // The name is derived (a hash) from the settings file and library root: kept for as long as both
+    // are unchanged. shortcut: a relative root depends on the working folder, so it is never kept.
+    get file() {
+        const root = this.settings.get('libraryDir'), from = this.settings.file;
+        const kept = this.named;
+        if (kept && kept.from === from && kept.root === root) return kept.file;
+        const file = path.join(require('./appdirs').libraryDataDir(this.settings), FILE);
+        this.named = typeof root === 'string' && path.isAbsolute(root) ? { from, root, file } : null;
+        return file;
+    }
 
     // Looked at on disk at most once a second (a search asks for every file's tags).
     read() {

@@ -1,5 +1,5 @@
 const T0 = performance.now(); // start-up timings: see "startup" in the dev log
-// DaVinci Stock Browser: Electron main process.
+// Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
 const { app, BrowserWindow, ipcMain, Menu, shell, dialog, nativeImage, clipboard, session, screen, nativeTheme } = require('electron');
@@ -24,7 +24,7 @@ process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejecti
 const { Settings } = require('./core/settings');
 const { writeJsonAtomic } = require('./core/jsonfile');
 const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
-const { buildSetup, readSetup } = require('./core/setupfile');
+const { buildSetup, readSetup, previewSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, saveGroup, SAVE_DIRS } = require('./core/library');
@@ -35,7 +35,7 @@ const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
-const { Normalizer, soundSettings } = require('./core/normalize');
+const { Normalizer, soundSettings, timelineNormalize } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
@@ -51,7 +51,7 @@ const { YtDlp, cookiesFile, saveCookies, qualityLabel, videoIdFromName, youtubeS
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
-const { groupCover, coverCandidates, albumExists } = require('./core/covers');
+const { groupCover, savedGroupCover, coverCandidates, albumExists } = require('./core/covers');
 const { clean: cleanOrganizationName, DIVISIONS, TAG_LIMIT } = require('./core/organization');
 const { importDrop, undoDrop, replanDrop, wavDuration } = require('./core/dropimport');
 const { within } = require('./core/diskview');
@@ -152,8 +152,13 @@ folderSource.setTagsReader(f => localMedia.cachedTags(f));
 // Directory facts between launches: a fresh session revalidates from disk instead of a cold scan.
 folderSource.setCacheFile(path.join(app.getPath('userData'), 'folder-index.json'));
 // Slow-library diagnostics: one dev-log line per index/organization stage (only when checks are on).
-folderSource.setTrace((event, fields) => { if (devlog.checks) devlog.info('folders', event, { event, ...fields }); });
-organization.setTrace((event, fields) => { if (devlog.checks) devlog.info('organization', event, { event, ...fields }); });
+// Freeze entries name the longest of these stages either way.
+const traceStage = area => (event, fields) => {
+    devlog.note('step', event, fields.ms);
+    if (devlog.checks) devlog.info(area, event, { event, ...fields });
+};
+folderSource.setTrace(traceStage('folders'));
+organization.setTrace(traceStage('organization'));
 searcher.readTags = f => localMedia.tags(f);
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
@@ -289,12 +294,14 @@ async function decorate(items) {
     const inProject = new Set((await bridge.inProject(paths, { onFresh: poolFresh }).catch(() => [])).map(p => p.toLowerCase()));
     const fixes = library.categoryOverrides();
     const albumCovers = new Map();
-    return Promise.all(items.map(async a => {
+    return Promise.all(items.map(async (a, i) => {
         a = org().asset(a);
         const s = status[a.key];
         return {
             ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
+            // The first cards only: a folder can hold thousands, and each picture is a disk check.
+            ...(i < 60 ? await savedPicture(a) : null),
             ...(await trackCover(a, albumCovers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             // A downloaded part never stands in for the clip in the player: marks count from the clip's start.
@@ -480,8 +487,16 @@ function manualGroupCover(g) {
     const reviewed = org().coverOverride(g.id);
     return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, org().doc?.migration) : reviewed;
 }
-function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
+function folderCover(group, find = groupCover) {
+    return find(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
+}
+
+// A listed folder card's picture, when it was saved earlier: the card then draws with it instead of asking afterwards.
+async function savedPicture(a) {
+    if (a.source !== 'folders' || a.localThumb || a.thumb) return null;
+    const p = a.group ? await folderCover(a.group, savedGroupCover).catch(() => null)
+        : a.localFile && a.kind !== 'audio' ? localMedia.saved(a.localFile) : null;
+    return p ? { localThumb: p } : null;
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -730,6 +745,7 @@ function registerHandlers() {
     // The site's preview file (fetched ahead into the cache), or null: videos hover from disk.
     ipcMain.handle('stock:previewFile', wrap(async (key, which = 'preview') => {
         const a = assetFor(key);
+        if (which === 'local') return libraryStatus([key])[key]?.usePath || null;
         const url = await previewUrl(a, which).catch(() => null);
         return url ? previewCache.file(`${key}|${cacheName(a, which)}`, url) : null;
     }));
@@ -746,7 +762,7 @@ function registerHandlers() {
     // kept until it expires).
     async function streamOf(a, kind = 'audio', urgent = false) {
         if (!a.ytdlp || a.playlist || a.preview) return null;
-        if (kind === 'video' && (a.kind !== 'video' || a.source !== 'youtube')) return null;
+        if (kind === 'video' && (a.kind !== 'video' || !['youtube', 'link'].includes(a.source))) return null;
         // A pause or the lookup budget is expected: no preview, not an error.
         try { return (await ytdlp.streamUrl(a.ytdlpUrl || a.id, kind, { urgent: !!urgent })).url; } catch (e) { if (e.botCheck || e.deferred) return null; throw e; }
     }
@@ -771,9 +787,22 @@ function registerHandlers() {
         return scanHealth({ items: library.readIndex().items, roots, exists: ref => library.exists(ref), poolPaths });
     }));
     // action: 'relink' (keys + folder), 'remove' (keys), 'redownload' (keys), 'relinkPool' (paths + folder).
-    ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder } = {}) => {
+    ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder, preview, offlineRoot } = {}) => {
         const items = library.readIndex().items;
-        if (action === 'remove') { library.removeEntries(keys); return { done: keys.length }; }
+        if (action === 'remove') {
+            const roots = [...(settings.get('localFolders') || []), ...(settings.get('linkedPaths') || []), library.root];
+            // A file can return during the Library presence cache window. Check only the reviewed paths, uncached.
+            const selected = Object.fromEntries(keys.map(key => [key, items[key]]).filter(([, entry]) => entry));
+            const live = scanHealth({ items: selected, roots, exists: ref => fs.existsSync(library.abs(ref)) });
+            const entries = offlineRoot ? live.offline.find(o => o.root === offlineRoot)?.entries : live.missing;
+            const files = new Map((entries || []).map(e => [e.key, e.file]));
+            if (!Array.isArray(preview) || !keys.length || keys.some((key, i) =>
+                !files.has(key) || preview[i]?.key !== key || preview[i].file !== files.get(key))) {
+                throw new Error('Library entries changed. Check Library health again.');
+            }
+            library.removeEntries(keys);
+            return { done: keys.length };
+        }
         if (action === 'redownload') {
             let done = 0;
             for (const k of keys) {
@@ -870,16 +899,17 @@ function registerHandlers() {
         const placements = (() => {
             try { return organization.current().state.placements.filter(p => p.groupId.origin === 'manual').map(p => p.assetKey); } catch { return []; }
         })();
-        const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
         await dupPrepare(library.readIndex().items);
         await dupPrepareHashes(library.readIndex().items);
+        // Check after preparation, including on apply. Only a completed traversal can verify an empty Pool.
+        const poolPaths = await bridge.poolFiles().then(clips => clips.map(c => c.path)).catch(() => null);
         return { lib: library, tags, poolPaths, placements, trashItem: f => shell.trashItem(f), sizeOf: f => fs.statSync(f).size, hashOf: dupHash, fingerprint: f => dupFp.get(f)?.fp ?? null };
     };
     ipcMain.handle('stock:dupScan', wrap(async () => {
         const ctx = await dupCtx();
         const items = library.readIndex().items;
         const groups = dup.findDuplicates({ items, libraryDir: library.root, abs: r => library.abs(r), sizeOf: ctx.sizeOf, hashOf: ctx.hashOf, fingerprint: ctx.fingerprint, durationOf: e => e.asset.duration });
-        const use = { items, collections: library.collections(), poolPaths: ctx.poolPaths, placements: ctx.placements };
+        const use = { items, collections: library.collections(), poolPaths: ctx.poolPaths || [], placements: ctx.placements };
         return {
             groups: groups.map(g => {
                 const copies = g.copies.map(c => {
@@ -889,12 +919,36 @@ function registerHandlers() {
                 });
                 return { ...g, copies, suggest: dup.suggest(g, Object.fromEntries(copies.map(c => [c.key, c.used]))) };
             }),
-            poolChecked: ctx.poolPaths.length > 0,
+            poolChecked: ctx.poolPaths !== null,
         };
     }));
     ipcMain.handle('stock:dupApply', wrap(async ({ groupId, keep, remove } = {}) => {
         const r = await dup.applyGroup(await dupCtx(), { group: { id: groupId }, keep, remove });
         devlog.info('library', 'duplicates removed', { group: groupId, kept: keep, removed: remove.length, bytes: r.bytes });
+        return r;
+    }));
+    // Library pick bar: Remove (forget, files stay) or Delete (Recycle Bin, trash: true).
+    ipcMain.handle('stock:libraryRemove', wrap(async ({ keys = [], trash = false } = {}) => {
+        // Your own files are found by key among the scanned files, never by a path the page sends.
+        const own = new Map((await folderSource.libraryFiles(settings)).map(f => [folderSource.fileKey(f), f]));
+        const linked = (settings.get('linkedPaths') || []).map(l => path.resolve(l).toLowerCase());
+        const skip = [], failed = new Map();
+        for (const key of keys) {
+            const f = own.get(key);
+            if (!f) continue;
+            try {
+                if (trash) { if (fs.existsSync(f.path)) await shell.trashItem(f.path); }
+                else if (linked.includes(path.resolve(f.top).toLowerCase())) skip.push(f.path.toLowerCase());
+                else throw new Error('it is in Your folders: delete it, or remove its folder in Settings');
+            } catch (error) { failed.set(key, error.message); }
+        }
+        if (skip.length) settings.update({ linkSkip: [...new Set([...(settings.get('linkSkip') || []), ...skip])] });
+        if (trash || skip.length) folderSource.rescan(trash ? undefined : 'links');
+        const lib = await library.discard(keys.filter(k => !failed.has(k)), { trash, trashItem: f => shell.trashItem(f) });
+        for (const x of lib.failed) failed.set(x.key, x.error);
+        const done = keys.filter(k => !failed.has(k) && (own.has(k) || !library.readIndex().items[k])).length;
+        const r = { removed: done, failed: [...failed].map(([key, error]) => ({ key, error })) };
+        devlog.info('library', trash ? 'items deleted' : 'items removed', { removed: r.removed, failed: r.failed.length });
         return r;
     }));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
@@ -970,25 +1024,32 @@ function registerHandlers() {
     }));
 
     let resetting = false;
-    const resetToDefaults = wrap(async (options, browserSession) => {
-        if (resetting || restarting) throw new Error('DaVinci Stock Browser is already restarting.');
+    const resetToDefaults = wrap(async (options, contents) => {
+        if (resetting || restarting) throw new Error('Stock Browser is already restarting.');
         if (cancels.size) {
             throw new Error('Wait for active downloads to finish before resetting.');
         }
         settings.resetToDefaults(options);
         resetting = true;
-        try { await browserSession.clearStorageData({ storages: ['localstorage'] }); }
+        try {
+            if (options.keepWebsites === false) await contents.session.clearStorageData({ storages: ['localstorage'] });
+            else await contents.executeJavaScript(`
+                for (const key of Object.keys(localStorage)) {
+                    if (key !== 'websites-list-v1') localStorage.removeItem(key);
+                }
+            `);
+        }
         catch (e) { devlog.warn('app', 'could not clear panel storage during reset', { error: e.message }); }
         restartApp();
     });
     ipcMain.handle('stock:resetToDefaults', (event, options) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
-            return { ok: false, error: 'Reset can only be started from DaVinci Stock Browser Settings.' };
+            return { ok: false, error: 'Reset can only be started from Stock Browser Settings.' };
         }
-        return resetToDefaults(event, options, event.sender.session);
+        return resetToDefaults(event, options, event.sender);
     });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
-        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
+        if (resetting) throw new Error('Stock Browser is restarting.');
         patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders'), linkedPaths: settings.get('linkedPaths'), linkSkip: settings.get('linkSkip') });
         delete patch.updateFeed; // only the installer sets the feed
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
@@ -1038,14 +1099,21 @@ function registerHandlers() {
     ipcMain.handle('stock:importSetup', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
-        const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+        const { preferences: patch, folders, detail } = previewSetup(readSetup(fs.readFileSync(r.filePaths[0], 'utf8')), settings.all());
+        const buttons = detail ? ['Keep folders', 'Replace folders', 'Cancel'] : ['Import', 'Cancel'];
+        const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'question', title: 'Import Setup', message: 'Import settings from this backup?',
+            detail: 'Included preferences and API keys will overwrite yours. Your Library root and programs stay unchanged.' +
+                (detail ? '\n\nReplace folders also applies these changes:\n\n' + detail : ''),
+            buttons, defaultId: 0, cancelId: buttons.length - 1,
+        });
+        if (detail && response === 1) Object.assign(patch, folders);
+        else if (response !== 0) return { imported: false, settings: settings.all() };
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
-        afterSettingsChange(patch);
-        const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
-        if ('libraryDir' in patch) moveAppData(previousDir);
+        afterSettingsChange(patch);
         if ('uiScale' in patch) applyUiScale();
         return { imported: true, settings: saved };
     }));
@@ -1080,18 +1148,19 @@ function registerHandlers() {
 
     // "Convert to…": a copy in <library>/Converted goes to Resolve; the file itself stays as it is.
     // Only for what goes into a project (not plain downloads). A picture-only or sound-only pick converts as that kind.
-    async function convertedFor(r, opts, known) {
+    async function convertedFor(r, opts) {
         const kind = resolveKind(r);
         if (r.asset.gif) return r; // stickers keep their transparency
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
         const options = opts && opts.convertOptions;
         const c = await cancellable(`${r.asset.key}|convert`, signal => converter.convert(r.path, id, options, signal));
-        if (c.path !== r.path) {
-            const st = known || await bridge.status().catch(() => ({}));
+        // A transfer can outlive its destination. Attribute the copy only once the project is known.
+        const recordConversion = st => {
+            if (c.path === r.path) return;
             try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options), beside: c.beside }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
-        }
-        return { ...r, path: c.path, convertNote: c.fellBack ? `The original's folder can't be written to, so the converted copy went to ${path.join(settings.get('libraryDir'), 'Converted')}.` : undefined };
+        };
+        return { ...r, recordConversion, path: c.path, convertNote: c.fellBack ? `The original's folder can't be written to, so the converted copy went to ${path.join(settings.get('libraryDir'), 'Converted')}.` : undefined };
     }
 
     // Resolve's status plus how many converted files of the open project are missing (offered as "Restore").
@@ -1131,23 +1200,54 @@ function registerHandlers() {
 
     // A marked In / Out part: by default the WHOLE file is downloaded and only the part is placed
     // (the part rides along as source in / out). With Settings -> "download only the part" (yt-dlp
-    // downloads: YouTube, pasted links) just that section is downloaded and placed whole.
+    // downloads: YouTube, pasted links) download a section only if no compatible full source exists.
     async function ensureForPart(key, opts) {
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
-        if (part && settings.get('partOnlyDownload') && (await fullAsset(key)).ytdlp) {
-            const { part: _drop, ...rest } = opts;
-            return { r: await ensure(key, { ...rest, section: part }), part: null };
+        if (part && settings.get('partOnlyDownload')) {
+            const asset = await fullAsset(key);
+            if (asset.ytdlp) {
+                const variant = ytdlpVariant(asset, opts);
+                const full = library.findExisting(asset, variant) ||
+                    (asset.source === 'youtube' && !library.status([key])[key] && earlierFile(key, variant.opts.mode));
+                if (!full) {
+                    const { part: _drop, ...rest } = opts;
+                    return { r: await ensure(key, { ...rest, section: part }), part: null };
+                }
+            }
         }
         return { r: await ensure(key, opts), part };
     }
 
+    async function confirmMarks({ startFrame, last, partial, drag }) {
+        const answer = await dialog.showMessageBox(mainWindow, {
+            type: 'question', buttons: ['Replace Marks', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+            title: 'Media Pool Marks', message: 'Replace the saved In / Out Marks on this Media Pool clip?',
+            detail: `The new range is frames ${startFrame}–${last}. ` + (drag && !partial
+                ? 'Clearing the Panel Marks in this session restores the previous range unless it has changed in Resolve.'
+                : 'This replaces the saved Marks in Resolve.') + ' Cancel keeps the current Marks.',
+        });
+        return answer.response === 0;
+    }
+
+    async function confirmDestination(st, next, batch, action = 'Add') {
+        const where = d => d.project ? `“${d.project}” · ${d.timeline ? `“${d.timeline}”` : 'no timeline open'}` : 'no project open';
+        const answer = await dialog.showMessageBox(mainWindow, {
+            type: 'question', buttons: [`${action} here`, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+            title: 'Resolve destination changed',
+            message: `The ${st.projectId !== next.projectId ? 'project' : 'timeline'} changed. ${action} ${batch ? 'this and the remaining clips' : 'this clip'} here?`,
+            detail: `Previous destination · ${where(st)}\nCurrent destination · ${where(next)}\n\nCancel keeps downloaded files.`,
+        });
+        return answer.response === 0;
+    }
+
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
+        // A batch already captured its target before downloading its first files.
+        let st = opts?.destination || await bridge.status();
         const got = await ensureForPart(key, opts);
-        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
-        const r = await convertedFor(got.r, opts, st);
+        const r = await convertedFor(got.r, opts);
         const part = got.part;
         // Each clip gets a track of its own; a sequence keeps its clips on the tracks its first one got.
-        const keep = opts && opts.sequence && opts.keep && typeof opts.keep === 'object'
+        let keep = opts && opts.sequence && opts.keep && typeof opts.keep === 'object'
             ? Object.fromEntries(['video', 'audio'].filter(t => Number.isInteger(opts.keep[t]) && opts.keep[t] > 0).map(t => [t, opts.keep[t]])) : null;
         // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
         const media = ['av', 'video', 'audio'].includes(opts && opts.mode) ? opts.mode : 'av';
@@ -1155,24 +1255,53 @@ function registerHandlers() {
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        // Sounds: Resolve's Normalize Audio Levels on the placed clip (Settings > Downloads > Normalize sounds).
-        const mode = settings.get('normalizeSounds');
-        const sa = soundSettings(settings.get('soundAdvanced'));
-        const normalize = mode === 'peak' || mode === 'loudness' ? { mode, target: mode === 'peak' ? sa.peak : sa.lufs } : null;
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize });
-        markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
-        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        const normalize = timelineNormalize(settings, saveGroup(r.asset));
+        const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        let noTimeline = opts?.destination?.poolOnly ? 'pool' : null;
+        for (;;) {
+            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize, noTimeline, confirm: confirmMarks });
+            if (placed.needsTimeline) {
+                const answer = await dialog.showMessageBox(mainWindow, {
+                    type: 'question', buttons: ['Create Timeline', 'Media Pool only', 'Cancel'], defaultId: 2, cancelId: 2, noLink: true,
+                    title: 'No Timeline open', message: `No Timeline is open in “${st.project}”.`,
+                    detail: `Choose where to add ${opts?.destination ? 'this and the remaining clips' : 'this clip'}. Cancel keeps downloaded files.`,
+                });
+                if (![0, 1].includes(answer.response)) return { ...file, cancelled: true };
+                noTimeline = answer.response === 0 ? 'create' : 'pool';
+                continue;
+            }
+            if (placed.cancelled) return { ...file, cancelled: true };
+            const next = placed.destinationChanged;
+            if (!next) {
+                const dest = placed.destination;
+                r.recordConversion?.(dest);
+                markUsedSafely(key, { id: dest.projectId, name: dest.project });
+                return { ...placed, ...file };
+            }
+            if (!await confirmDestination(st, next, opts?.destination)) return { ...file, cancelled: true };
+            st = next; // addToTimeline checks these IDs again inside the write queue.
+            noTimeline = null;
+            keep = null;
+        }
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
+        let st = opts?.destination || await bridge.status();
         const got = await ensureForPart(key, opts);
-        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
-        const r = await convertedFor(got.r, opts, st);
+        const r = await convertedFor(got.r, opts);
         const part = got.part;
-        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
+        let placed;
+        for (;;) {
+            placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part, status: st, confirm: confirmMarks });
+            if (!placed.destinationChanged) break;
+            if (!await confirmDestination(st, placed.destinationChanged, opts?.destination, 'Import')) return { cancelled: true, quality: r.quality };
+            st = placed.destinationChanged;
+        }
+        if (placed.cancelled) return { cancelled: true, quality: r.quality };
+        r.recordConversion?.(st);
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         const markFailed = !!part && resolveKind(r) !== 'image' && !placed.marked;
-        return { ...placed, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        return { ...placed, destination: st, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -1385,34 +1514,33 @@ function registerHandlers() {
         const r = await installYtdlp({ dir: appDir(), detect: async () => { ytdlp.bin = null; try { await ytdlp.find(); return { version: ytdlp.version, path: ytdlp.bin }; } catch { return null; } } });
         ytdlp.bin = null;
         let now = await ytdlp.status();
-        if (!now.ok) throw new Error('DaVinci Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
+        if (!now.ok) throw new Error('Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
         if (!now.needsDeno) return r;
         await installDeno({ dir: appDir(), detect: async () => ytdlp.runtime });
         ytdlp.bin = null;
         now = await ytdlp.status();
-        if (now.needsDeno) throw new Error('DaVinci Stock Browser could not set up Deno, which YouTube needs. Install it with: winget install DenoLand.Deno');
+        if (now.needsDeno) throw new Error('Stock Browser could not set up Deno, which YouTube needs. Install it with: winget install DenoLand.Deno');
         return { ...r, deno: true };
     }));
 
     ipcMain.handle('stock:importCookies', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import cookies.txt', properties: ['openFile'], filters: [{ name: 'Cookies file', extensions: ['txt'] }] });
         if (r.canceled || !r.filePaths[0]) return settings.all();
-        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
+        if (resetting) throw new Error('Stock Browser is restarting.');
         saveCookies(r.filePaths[0]);
         return settings.update({ ytdlpCookies: 'file' });
     }));
     ipcMain.handle('stock:removeCookies', wrap(() => {
-        if (resetting) throw new Error('DaVinci Stock Browser is restarting.');
+        if (resetting) throw new Error('Stock Browser is restarting.');
         fs.rmSync(cookiesFile(), { force: true });
         return settings.update({ ytdlpCookies: '' });
     }));
 
     // Credits for the clips on the current Resolve timeline that came from this panel.
-    ipcMain.handle('stock:timelineCredits', wrap(async () => {
-        // Outside Resolve there is no timeline: the list is the whole library and nothing is marked as used.
-        const { timeline, files } = await bridge.timelineFiles().catch(() => ({ timeline: '', files: [] }));
-        const all = library.creditAssets(files);
-        const used = all.filter(x => x.onTimeline).map(x => x.asset);
+    ipcMain.handle('stock:timelineCredits', wrap(async scope => {
+        const whole = scope === 'library';
+        const { timeline, files, incomplete } = whole ? { timeline: '', files: [] } : await bridge.timelineFiles();
+        const all = library.creditAssets(files).filter(x => whole || x.onTimeline);
         // Earlier yt-dlp downloads on the timeline count too.
         const ids = new Map();
         for (const [id, list] of ytEarlier) for (const f of list) ids.set(path.normalize(f.path).toLowerCase(), id);
@@ -1422,7 +1550,7 @@ function registerHandlers() {
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
             license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a), onTimeline,
         })).sort((x, y) => Number(y.onTimeline) - Number(x.onTimeline) || Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
-        return { timeline, list, otherClips: files.length - used.length - fromYt.length };
+        return { timeline, list, incomplete, otherClips: whole ? 0 : files.length - list.length };
     }));
 
     ipcMain.handle('stock:checkUpdate', wrap(force => updater.check({ force: !!force })));
@@ -1432,7 +1560,7 @@ function registerHandlers() {
         const exe = uninstall.findUninstaller(__dirname);
         if (!exe) throw new Error('This copy was not installed with the installer, so there is nothing to uninstall.');
         const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Uninstall', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
-            title: 'Uninstall DaVinci Stock Browser', message: 'Uninstall DaVinci Stock Browser?',
+            title: 'Uninstall Stock Browser', message: 'Uninstall Stock Browser?',
             detail: uninstall.uninstallMessage({ libraryDir: settings.get('libraryDir'), dataDir: path.dirname(settings.file) }) });
         if (response !== 0) return false;
         devlog.info('app', 'uninstall started', { event: 'app.uninstall' });
@@ -1461,8 +1589,7 @@ function registerHandlers() {
     ipcMain.handle('stock:freesoundLogout', wrap(() => settings.update({ freesoundToken: null })));
 
     // Drag and drop must start synchronously from the drag gesture, so the file has to be on disk already.
-    // opts: { part, media } from the card (marked range, Shift = video only, Alt = audio only). Replies { pending } while the
-    // trimmed copy is still being made, so the whole file is never dragged by mistake.
+    // Drag the original with prepared Marks, or an already downloaded matching section.
     ipcMain.on('stock:startDrag', (event, key, opts) => {
         const s = dragSource(key, opts && opts.part, opts && opts.media);
         if (!s) { event.returnValue = { pending: false }; return; }
@@ -1479,13 +1606,15 @@ function registerHandlers() {
         const s = dragSource(key, part, media);
         const section = s && dragSection(s.quality, part);
         // Nothing usable: startDrag says why.
-        if (s && s.usePath && !section) await bridge.markClip(key, s.usePath, part);
+        if (s && s.usePath && !section) return bridge.markClip(key, s.usePath, part, confirmMarks);
     }));
 }
 
 let fallbackIcon = null;
-// What a drag takes: of several downloaded parts, the one that is exactly these marks and tracks.
+// Prefer the full source across Marks. Fall back to the exact section if that's all we have.
 function dragSource(key, part, media) {
+    const source = libraryStatus([key])[key];
+    if (!part || !source || !dragSection(source.quality, part)) return source;
     return libraryStatus([key], null, q => dragPrefers(q, part, media))[key];
 }
 
@@ -1533,7 +1662,7 @@ function createWindow() {
     const init = initialSize(display.workArea);
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
-        useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'DaVinci Stock Browser',
+        useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         // The top bar is the title bar; the page draws the window buttons (js/winctl.js). Edge snapping and Alt+Space stay.
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
         icon: nativeImage.createFromPath(path.join(__dirname, 'img', 'app.ico')),

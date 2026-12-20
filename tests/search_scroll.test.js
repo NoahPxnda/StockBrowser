@@ -27,13 +27,14 @@ async function search({ from = 0, whileLoading = () => {} }) {
         StockSiteSplit: { mixLists: lists => ({ items: lists.flat(), carry: lists.map(() => []) }) },
         StockSearchWait: { SOFT_BUDGET_MS: 3000 }, StockLoadMore: { retryPage: () => null, filteredRetries: () => 0 },
         performance, setTimeout, clearTimeout, h: () => ({}), browseVisible: items => items, cardFor: i => i,
-        searchQuery: () => '', isLink: () => false, libViewKey: () => 'v', readyScope: () => null, warmPics: async () => {},
+        searchQuery: () => '', isLink: () => false, libViewKey: () => 'v', readyScope: () => null, warmPics: async () => {}, fetchBands: async () => {},
         editMode: false, bandsApplied: false, readyFill: false, readyGen: 0, bandsOn: () => false, groupSel: new Set(), inlineOpen: new Set(), inlineCache: new Map(), inlineStale: new Set(), bandLoading: new Set(),
+        bandShown: { body: {} }, bandCache: new Map([['old', { node: {} }]]),
         asksYoutube: () => false, mixSeed: () => 1,
     };
     for (const name of ['closeAlbumPanel', 'leavePlaylistView', 'clearGroupSel', 'resetGalleries', 'releaseCardObservers', 'stopHover', 'fetchAllAhead', 'clearSearchNotices', 'updateResultInfo', 'paintLibView', 'startupMark', 'showNotices', 'refreshEditActions', 'showEmpty', 'queueViewportFill', 'prepareScopes', 'watchMore']) ctx[name] = nothing;
     const done = vm.runInNewContext(`${source}\nrunSearch(true)`, ctx);
-    whileLoading(box);
+    whileLoading(box, ctx);
     answer({ items: [{ key: 'a' }] });
     await done;
     return box.scrollTop;
@@ -45,4 +46,11 @@ test('first results keep a scroll made over the loading placeholders', async () 
 
 test('a new search still starts at the top', async () => {
     assert.equal(await search({ from: 400 }), 0);
+});
+
+test('a replacement search releases the old Load more grid and cached bands immediately', async () => {
+    await search({ whileLoading: (_, ctx) => {
+        assert.equal(ctx.bandShown, null);
+        assert.equal(ctx.bandCache.size, 0);
+    } });
 });

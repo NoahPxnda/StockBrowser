@@ -73,7 +73,7 @@ function cards(settings, items) {
         }
     }
     const noop = () => {};
-    const context = { editMode: false, window: { StockAppearance: A }, state: { settings, items, site: 'folders' }, inlineCache: new Map(), groupSel: new Set(), basket: { items: new Map() }, listView: null,
+    const context = { editMode: false, galleriesOn: () => false, window: { StockAppearance: A }, state: { settings, items, site: 'folders' }, inlineCache: new Map(), groupSel: new Set(), basket: { items: new Map() }, listView: null,
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), aheadImg: attrs => new Element('img', attrs, []), fileUrl: src => 'file://' + src, icon: name => new Element('svg', { name }),
         countText: item => `${item.playlist.count || 0} tracks`, groupName: item => item.group.type, groupWord: item => item.group.type,
         cardTitle: item => item.title, isFolderGroup: () => true, listUnit: () => 'track',

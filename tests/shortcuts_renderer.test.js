@@ -92,12 +92,79 @@ function playerFixture(shortcuts = {}) {
     return { key, calls, nodes, context };
 }
 
-test('real player dispatch rebinds search, marks, clips and frames once; old keys stop acting', () => {
+test('Player keeps Search behind the overlay inactive until Escape', () => {
+    const f = playerFixture();
+    for (const key of ['/', 'B', 'l', 'u', 'e', 'Escape']) f.key(key);
+    assert.deepEqual(f.calls, [['shuttle', 1], ['close']]);
+});
+
+test('Escape dismisses the Player from its volume and format controls', () => {
+    for (const target of [{ tagName: 'INPUT', type: 'range' }, { tagName: 'SELECT' }]) {
+        const f = playerFixture();
+        f.key('Escape', { target });
+        assert.deepEqual(f.calls, [['close']]);
+    }
+});
+
+test('Player close unloads playback and returns focus to the visible result', () => {
+    for (const list of [true, false]) {
+        const calls = [];
+        const result = name => ({
+            classList: { add(value) { calls.push(value); } }, addEventListener() {}, focus() { calls.push(name); },
+            matches: selector => selector === ':focus-visible',
+            getClientRects: () => (name === 'row') === list ? [{}] : [],
+        });
+        const row = result('row'), card = result('card');
+        const document = {
+            addEventListener() {},
+            querySelector(selector) {
+                if (!selector.includes('[data-key="clip"]')) return null;
+                return selector.includes('.fr.file') ? row : card;
+            },
+        };
+        const context = { window: {}, document, performance, cancelAnimationFrame() {}, CSS: { escape: String } };
+        vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/player.js'), 'utf8'), context);
+        const overlay = { hidden: false, addEventListener() {} };
+        const player = context.window.StockPlayer({
+            $: id => id === '#player' ? overlay : { addEventListener() {}, replaceChildren() {} },
+            state: { site: 'disk', items: [{ key: 'clip' }], playerIndex: 0 },
+            ui: {}, stopHover() {}, previewEls: ['video'], unloadMedia: el => calls.push(el),
+        });
+        player.closePlayer();
+        assert.equal(overlay.hidden, true);
+        assert.deepEqual(calls, ['video', list ? 'row' : 'card']);
+    }
+});
+
+test('only a successful Add from the same Player session closes the preview', async () => {
+    const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const action = source.slice(source.indexOf('    async function doAction('), source.indexOf('    // Stops a running download'));
+    for (const outcome of ['success', 'cancel', 'failure', 'reopened', 'outside']) {
+        const item = { key: 'clip', kind: 'video' };
+        let closed = 0;
+        const ctx = {
+            ui: { playerSession: outcome === 'outside' ? null : {} },
+            state: { busy: new Map() }, editMode: false, itemByKey: () => item,
+            currentPlayerItem: () => item, withPart: () => ({}), repaint() {}, toast() {}, silentNote: () => '',
+            closePlayer() { closed++; }, isCancel: () => false, errorToast(e) { if (e.message !== 'offline') throw e; },
+            async addClip() {
+                if (outcome === 'failure') throw Error('offline');
+                if (outcome === 'reopened') ctx.ui.playerSession = {};
+                return outcome === 'cancel' ? null : { track: 1 };
+            },
+        };
+        vm.runInNewContext(action, ctx);
+        await ctx.doAction('add', item.key);
+        assert.equal(closed, Number(outcome === 'success'), outcome);
+    }
+});
+
+test('real player dispatch ignores rebound Search and rebinds marks, clips and frames once', () => {
     const f = playerFixture({ 'search.focus': 'Ctrl+F', 'mark.in': 'Alt+M', 'player.next': 'Alt+N', 'player.frameBack': 'Alt+B' });
     for (const key of ['/', 'i', 'ArrowRight']) f.key(key);
     f.key('ArrowLeft', { shiftKey: true }); assert.deepEqual(f.calls, []);
     f.key('f', { ctrlKey: true }); f.key('m', { altKey: true }); f.key('n', { altKey: true }); f.key('b', { altKey: true });
-    assert.deepEqual(f.calls, [['search'], ['mark', 'in'], ['clip', 1], ['frame', -1]]);
+    assert.deepEqual(f.calls, [['mark', 'in'], ['clip', 1], ['frame', -1]]);
 });
 
 test('real player guards dialogs and native input, keeps button Space and default clip aliases', () => {

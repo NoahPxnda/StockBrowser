@@ -151,9 +151,11 @@ function unusedColour(state, division) {
     return pool[randomInt(0, pool.length)];
 }
 class LibraryOrganization {
-    constructor({ file, downloads = () => [], version = null, tags = null }) {
+    constructor({ file, downloads = () => [], filesOf = a => [a.localFile], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
         this.downloads = downloads;
+        this.filesOf = filesOf; // every file on disk that belongs to a download
+        this.owned = new Map(); // file path -> key of the download it belongs to
         this.tags = tags;
         this.version = version; // () => value that changes when the downloads change; null = unknown
         this.doc = null;
@@ -218,6 +220,7 @@ class LibraryOrganization {
         const started = Date.now();
         const downloads = this.downloads();
         this.listed = new Set(files.map(require('./sources/folders').fileKey));
+        this.owned = new Map(downloads.flatMap(a => this.filesOf(a).filter(Boolean).map(p => [lower(p), a.key])));
         const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
         // Steady state (the common Library open): the stored organization already has every asset
         // and the legacy overrides are unchanged. Project it directly; no per-file tags, no migration.
@@ -336,6 +339,7 @@ class LibraryOrganization {
         const { fileKey } = require('./sources/folders'); // once: a lookup per file is slow in Resolve's Electron
         const raw = new Map(files.map(f => [fileKey(f), f]));
         for (const a of this.inventory.values()) if (!raw.has(a.key)) raw.set(a.key, { key: a.key, asset: a, path: a.localFile, kind: a.kind, name: a.title, rel: a.title, top: path.dirname(a.localFile || '.'), root: path.dirname(a.localFile || '.') });
+        for (const key of this.twins()) raw.delete(key);
         const sections = new Map(state.sections.map(s => [s.id, s.label.value]));
         const byId = new Map();
         const member = new Map();
@@ -501,7 +505,7 @@ class LibraryOrganization {
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: a.display?.value.title || path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
-        const loose = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key));
+        const loose = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key) && !this.twins().has(a.key));
         for (const division of Object.keys(divisions)) {
             const list = loose.filter(a => divisionOf(a) === division);
             if (list.length) divisions[division].push({ name: 'Ungrouped files', unassigned: true,
@@ -528,14 +532,38 @@ class LibraryOrganization {
                 return { id: g.id, key: `folders:${kind}:${g.id}`, name: g.label.value, role: g.role, parentId: g.parent?.value || null,
                     artist: meta.artist || '', year: meta.year || '', genre: meta.genre || '', files: all.slice(0, 200).map(file), more: Math.max(0, all.length - 200) }; });
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
-        const loose = assets.filter(a => divisionOf(a) === division && !placed.has(a.key));
+        const loose = assets.filter(a => divisionOf(a) === division && !placed.has(a.key) && !this.twins().has(a.key));
         for (const a of loose) for (const t of tagsOf(a.key)) counts.set(t, (counts.get(t) || 0) + 1);
         return { division, revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, groups: list, ungrouped: loose.length,
             tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
     }
 
+    // A download saved inside Your folders is stored twice: as the download and as each scanned file. These keys are
+    // the spare ones. The download is shown, unless only its file was sorted into a group.
+    twins() {
+        if (!this.owned?.size) return new Set();
+        const index = this.index();
+        if (index.twinsFor === this.owned) return index.twins;
+        index.twinsFor = this.owned;
+        index.twins = new Set();
+        const groupOf = key => index.placements.get(key)?.groupId.value || null;
+        for (const file of index.assets.values()) {
+            const key = file.source === 'folders' && file.path && this.owned.get(lower(file.path));
+            const download = key && index.assets.get(key);
+            if (!download || !this.isScanned(file)) continue;
+            const division = divisionOf(download), group = groupOf(file.key);
+            if (!division) index.twins.add(key); // a sound with no division yet: its file has one
+            else if (division !== divisionOf(file)) continue; // shown under different tabs
+            else if (!group || group === groupOf(key)) index.twins.add(file.key);
+            else if (!groupOf(key)) index.twins.add(key);
+        }
+        return index.twins;
+    }
+
     // Assets stay stored for relinking; a folder file the last scan did not list is not shown.
-    isListed(a) { return a.source !== 'folders' || !this.listed || this.listed.has(a.key); }
+    isScanned(a) { return a.source !== 'folders' || !this.listed || this.listed.has(a.key); }
+
+    isListed(a) { return this.isScanned(a) && !this.twins().has(a.key); }
 
     shownName(stored) { return stored.display?.value.title || nameOf(this.inventory.get(stored.key) || stored); }
 

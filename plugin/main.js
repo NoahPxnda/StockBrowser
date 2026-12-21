@@ -100,7 +100,7 @@ const { draftSlot } = require('./core/draftslot');
 const { runSteps } = require('./core/ipc/organization');
 const { resolveGroupCover } = require('./core/groupcover');
 const tags = new Tags(settings);
-const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
+const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), filesOf: a => library.ownFiles(a.key), version: () => { library.readIndex(); return library.keysVersion; } });
 folderSource.setOrganization(organization);
 library.organization = organization;
 // Edit library works on a draft until Done. While one is open, everything the panel shows and edits goes through org();

@@ -777,6 +777,38 @@ test('Library search lists downloads that are in no group', async () => {
     } finally { folders.setOrganization(null); }
 });
 
+test('a download saved inside Your folders shows one card, not one per file', async () => {
+    const downloads = [];
+    const f = fixture(downloads);
+    const [av, silent] = f.videos;
+    f.org.filesOf = () => [av.path, silent.path];
+    downloads.push({ key: 'youtube:video:abc', source: 'youtube', id: 'abc', kind: 'video', title: 'Clip', tags: '', localFile: av.path });
+    f.refresh(f.files, []);
+    folders.setOrganization(f.org);
+    folders.__setIndex({ get: async () => f.files });
+    try {
+        const cards = async (query = '') => (await folders.search({ query, kind: 'video', division: 'video', page: 1, perPage: 100, groups: true }, { settings: f.settings })).items.map(i => i.key);
+        const tray = () => f.org.ungrouped({ division: 'video' }).items.map(i => i.key);
+        assert.deepEqual(await cards(), ['youtube:video:abc']);
+        assert.deepEqual(tray(), ['youtube:video:abc']);
+        assert.equal(f.org.overview().divisions.video[0].files.length, 1);
+        assert.equal(f.org.review({ division: 'video' }).ungrouped, 1);
+        // A file already sorted into a group stays there and stands for the download.
+        const fileKey = folders.fileKey(av);
+        f.org.change(s => {
+            s.groups.push({ id: 'g1', division: 'video', role: 'set', label: { value: 'Mine', origin: 'manual' }, parent: { value: null, origin: 'manual' } });
+            s.placements.find(p => p.assetKey === fileKey).groupId = { value: 'g1', origin: 'manual' };
+        });
+        assert.deepEqual(tray(), []);
+        assert.deepEqual((await cards()).length, 1);
+        assert.deepEqual(folders.groupsOf(f.files, f.settings).byId.get('g1').files.map(x => x.path), [av.path]);
+        // Forgetting the download brings the plain files back.
+        downloads.length = 0;
+        f.refresh(f.files, []);
+        assert.ok(tray().includes(folders.fileKey(silent)));
+    } finally { folders.setOrganization(null); folders.__setIndex(new folders.FolderIndex()); }
+});
+
 test('loose groups are ordered by name in every view; franchises and their groups by hand', () => {
     const dir = tempDir(), org = new LibraryOrganization({ file: path.join(dir, 'organization.json') });
     org.store.reconcile({ soundKeys: new Set(), inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });

@@ -288,6 +288,12 @@ class Library {
         return known.present;
     }
 
+    // Every file made by one download, converted copies included.
+    ownFiles(key) {
+        const { files, derived } = this.readIndex().items[key] || {};
+        return [...Object.values(files || {}), ...Object.values(derived || {})].filter(f => f?.file).map(f => this.abs(f.file));
+    }
+
     // Files of this entry that are still on disk, best quality first.
     presentFiles(entry) {
         if (!entry) return [];

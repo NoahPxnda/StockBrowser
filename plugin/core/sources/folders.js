@@ -553,7 +553,8 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     // folder type and the file's own kind; the persisted division simply isn't available yet.
     const ownDivision = f => (divisionOf ? divisionOf.get(fileKey(f)) : '') || CATEGORY[typeOf(f)] || (f.kind === 'audio' ? 'sfx' : f.kind);
     const eligible = f => !division || ownDivision(f) === (division === 'audio' ? 'sfx' : division);
-    const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
+    const twins = organization?.twins?.(); // files already shown as the download they belong to
+    const fits = f => f.kind === want && !twins?.has(fileKey(f)) && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
     const matches = (text, f) => { const own = words(text); let extra; return q.every(w => own.includes(w) || (f && (extra ||= words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`)).includes(w))) || !!(f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query))); };
     const low = tagKey(tag);

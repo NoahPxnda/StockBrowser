@@ -411,6 +411,12 @@
                             </div>
                         </section>
                         <section class="set-card">
+                            <div class="head"><div><h3>Custom Randomizer</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Colors only"><label class="lbl" for="setting-randomizerColorsOnly">Colors only<small class="default-hint">Clips show as season colors instead of video pictures. Uses less memory.</small></label><input id="setting-randomizerColorsOnly" type="checkbox" class="switch" name="randomizerColorsOnly"></div>
+                            </div>
+                        </section>
+                        <section class="set-card">
                             <div class="head"><div><h3>Media type tabs</h3><p>Applies to Online, Folders and Library.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
@@ -1007,6 +1013,8 @@
     <script src="js/player.js"></script>
     <script src="js/coveredit.js"></script>
     <script src="js/editdialogs.js"></script>
+    <script src="core/randomizer.js"></script>
+    <script src="js/randomizer.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/noticequeue.js"></script>
     <script src="core/bandpatch.js"></script>

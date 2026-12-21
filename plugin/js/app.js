@@ -6315,7 +6315,7 @@
             const lab = e.target.closest('.sec-label');
             if (editMode && lab && f.group?.stable) return sectionMenu(e, f, { id: lab.parentElement.dataset.section, label: lab.textContent });
             const now = itemByKey(f.key) || f;
-            if (editMode && f.group?.stable) editMenu(e, now); else bandMenu(e, now);
+            if (editMode && f.group?.stable) editMenu(e, now); else bandMenu(e, now, lab && { id: lab.parentElement.dataset.section || '', label: lab.textContent });
         });
         const blocks = shut ? [] : bandSectionList(sections, albums, editMode, looseLabel()), owner = f.group?.id;
         if (blocks.length) {
@@ -6555,12 +6555,49 @@
         closeAlbumPanel();
     });
 
+    // ---------- Custom Randomizer (js/randomizer.js) ----------
+    const canRandomize = () => state.site === 'folders' && state.kind === 'video' && !editMode;
+    let randomizer = null;
+    // divider: { label, id } = the members of f under that divider ('' = under none), or { label, from, to } = the videos from one up to another.
+    async function openRandomizer(f, divider = null) {
+        async function groupsOf(g, section) {
+            const { items, sections = [] } = await openTracksGroup(g), names = new Map(sections.map(s => [s.id, s.label]));
+            let shown = browseVisible(items);
+            if (g === f && divider?.from) {
+                const start = shown.findIndex(i => i.key === divider.from), end = shown.findIndex(i => i.key === divider.to);
+                shown = start < 0 ? [] : shown.slice(start, end < 0 ? undefined : end);
+            } else if (g === f && divider) shown = shown.filter(i => (names.has(i.sectionId) ? i.sectionId : '') === divider.id);
+            const nested = await Promise.all(shown.filter(i => i.playlist).map(m => groupsOf(m, section ?? names.get(m.sectionId) ?? '')));
+            const own = shown.filter(i => !i.playlist && i.kind === 'video' && i.localFile);
+            return [...nested.flat(), ...(own.length ? [{ name: cardTitle(g), section, color: g.group?.color ? tagColour(g.group.color) : null, items: own }] : [])];
+        }
+        try {
+            const groups = await groupsOf(f);
+            if (!groups.length) return toast('No videos here to pick from.', 'err');
+            stopHover();
+            player.pausePlayback();
+            randomizer ||= window.StockRandomizer({ api, h, icon, toast, fileUrl, state, plural });
+            randomizer.open({ name: divider ? `${cardTitle(f)} › ${divider.label}` : cardTitle(f), type: divider ? 'Divider' : f.group?.role === 'umbrella' ? 'Franchise' : 'Group', groups });
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    // Dividers inside an opened group.
+    $('#grid').addEventListener('contextmenu', e => {
+        const line = e.target.closest('.grid-divider, .section-head'), owner = line && (itemByKey(line.closest('.inline-group')?.dataset.of) || listView?.item);
+        if (!owner || !canRandomize()) return;
+        e.preventDefault();
+        let next = line.nextElementSibling;
+        while (next && !next.matches('.grid-divider, .section-head')) next = next.nextElementSibling;
+        const divider = line.matches('.section-head') ? { label: line.textContent.replace(/ · \d+$/, ''), id: line.dataset.section } : { label: line.textContent, from: line.nextElementSibling?.dataset.key, to: next?.nextElementSibling?.dataset.key };
+        showMenu(e, mi('Custom Randomizer', () => { closeCardMenu(); openRandomizer(owner, divider); }));
+    });
+
     // A franchise band's own menu (Menus board, "In the library").
-    function bandMenu(e, f) {
+    function bandMenu(e, f, divider = null) {
         const shut = !franchiseOpen.has(f.key);
         showMenu(e,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); toggleBand(f.key); } }, h('span', { text: shut ? 'Expand' : 'Collapse' })),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
+            canRandomize() ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openRandomizer(f, divider); } }, h('span', { text: 'Custom Randomizer' })) : null,
             h('div', { class: 'msep', role: 'separator' }),
             ...(state.kind === 'music' ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openRandomSongs(f); } }, h('span', { text: 'Random songs' })),
                 h('div', { class: 'msep', role: 'separator' })] : []),
@@ -7214,6 +7251,7 @@
         e.stopPropagation();
         showMenu(e, isMusicAlbum(item) ? mi('Random songs', () => openRandomAlbumSongs(item)) : null,
             item.group ? mi('Details…', () => { closeCardMenu(); editDialogs.openDetailsDialog(item); }, { k: keyOf('edit.details') }) : null,
+            item.group && canRandomize() ? mi('Custom Randomizer', () => { closeCardMenu(); openRandomizer(item); }) : null,
             h('div', { class: 'msep' }),
             state.site === 'folders' ? mi('Edit library…', () => setEditMode(true), { k: keyOf('organization.edit') }) : null);
     }

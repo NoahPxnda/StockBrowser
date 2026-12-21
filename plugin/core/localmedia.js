@@ -223,6 +223,21 @@ class LocalMedia {
         }, 'thumb');
     }
 
+    // One small picture of a video at `at` seconds, as a data: URL that is never saved; null when it can't be made.
+    async frame(file, at) {
+        let ff;
+        try { ff = await this.ffmpegPath(); } catch { return null; }
+        const release = await this.slot('thumb');
+        try {
+            const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(Math.max(0, at)), '-i', file, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '5', '-f', 'mjpeg', '-'], { windowsHide: true }));
+            const chunks = [];
+            p.stdout.on('data', c => chunks.push(c));
+            p.stderr.resume();
+            const r = await exited(p, 15000);
+            return r.ok && r.code === 0 && chunks.length ? `data:image/jpeg;base64,${Buffer.concat(chunks).toString('base64')}` : null;
+        } finally { release(); }
+    }
+
     // Cached header length for the file as it is now, or 0; never probes.
     measuredDuration(file) {
         try { return this.audioHeaders.get(fileSig(file))?.duration || 0; } catch { return 0; }

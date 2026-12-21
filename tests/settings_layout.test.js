@@ -51,7 +51,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
     const pages = Object.fromEntries([...dlg.matchAll(/data-page="([^"]+)"([\s\S]*?)(?=data-page=|<footer>)/g)].map(m => [m[1], m[2]]));
     const expected = {
         general: ['uiScale', 'theme', 'hideHelp', 'animations', 'updateChecks'],
-        browsing: ['hoverKey', 'hoverPreviews', 'previewDownloads', 'smooth4kHover', 'gifAutoplay', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'autoLoadMore', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
+        browsing: ['hoverKey', 'hoverPreviews', 'previewDownloads', 'smooth4kHover', 'gifAutoplay', 'randomizerColorsOnly', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'autoLoadMore', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'copySiteTags', 'youtubeMode', 'ytdlpCookies', 'ytdlpPath', 'normalizeMusic', 'normalizeSounds', 'normalizeVideo', 'sa.lufs', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],
         library: ['onlineCovers'],

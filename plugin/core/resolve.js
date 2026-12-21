@@ -558,6 +558,102 @@ class ResolveBridge {
             return { imported, track, trackType, audioTrack, normalized, timeline: destination.timeline, destination };
         }).catch(reportDestinationChange);
     }
+
+    // Media Pool clips for many files. Files the project lacks go in with one import per bin (= one undo step).
+    async mediaPoolItems(files, project, check) {
+        const norm = p => path.normalize(p).toLowerCase();
+        const map = (await this.poolMap({ project, wait: true })) || new Map(), out = new Map(), missing = new Map();
+        for (const { path: file, bin } of files) {
+            const key = norm(file);
+            if (map.has(key)) out.set(file, map.get(key));
+            else if (![...missing.values()].some(list => list.includes(file))) missing.set(bin, [...(missing.get(bin) || []), file]);
+        }
+        const pool = await project.GetMediaPool();
+        for (const [binPath, list] of missing) {
+            const bin = await this.binAt(pool, binPath, check);
+            // The map can be a minute old: check the target bin right now before importing second copies.
+            const there = await clipsByPath((await bin.GetClipList()) || []);
+            const fresh = list.filter(file => !there.has(norm(file)));
+            if (fresh.length) {
+                const before = await pool.GetCurrentFolder();
+                await check();
+                await pool.SetCurrentFolder(bin);
+                try {
+                    for (const [key, clip] of await clipsByPath((await pool.ImportMedia(fresh)) || [])) there.set(key, clip);
+                } finally {
+                    if (before) { await check(); await pool.SetCurrentFolder(before); }
+                }
+            }
+            for (const file of list) {
+                const clip = there.get(norm(file));
+                if (!clip) throw new Error(`Resolve could not import “${path.basename(file)}”.`);
+                map.set(norm(file), clip);
+                out.set(file, clip);
+            }
+        }
+        return out;
+    }
+
+    // Custom Randomizer: parts of videos one after another on one track, all in ONE append (= one undo step).
+    // clips: [{ path, bin, start, length }] in seconds. newTimeline: its name; without it they go at the playhead
+    // of the open timeline (a new one named `fallbackName` when none is open).
+    addClips(clips, { audio = false, newTimeline = '', fallbackName = 'Random clips', movePlayhead = true, status = null, normalize = null } = {}) {
+        return this.inTurn(async () => {
+            const manager = await (await this.connect())?.GetProjectManager();
+            const target = await this.checkTarget(status, manager), { project } = target;
+            const check = () => this.checkTarget(target, manager);
+            const items = await this.mediaPoolItems(clips, project, check);
+            const pool = await project.GetMediaPool();
+            let tl = target.tl;
+            const made = !!newTimeline || !tl;
+            if (made) {
+                await check();
+                const name = newTimeline || fallbackName;
+                tl = null;
+                // Resolve refuses a name the project already has.
+                for (let n = 1; !tl && n <= 50; n++) tl = await pool.CreateEmptyTimeline(n > 1 ? `${name} ${n}` : name);
+                if (!tl) throw new Error('Resolve could not create a new timeline.');
+                await project.SetCurrentTimeline(tl);
+                target.tl = tl;
+                target.timelineId = await timelineId(tl);
+            }
+            const fps = await frameRate(tl, project);
+            const timecode = made ? null : await tl.GetCurrentTimecode();
+            const first = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
+            const facts = new Map();
+            for (const item of new Set(items.values())) facts.set(item, { fps: Number(await item.GetClipProperty('FPS')) || fps, frames: Number(await item.GetClipProperty('Frames')) || Infinity });
+            let at = first, seconds = 0;
+            const infos = clips.map(c => {
+                const item = items.get(c.path), src = facts.get(item);
+                const want = Math.max(1, Math.round((seconds + c.length) * fps) - (at - first));
+                seconds += c.length;
+                // Resolve rounds a part's length on the timeline down, so the source part rounds up: no gaps.
+                const frames = Math.min(src.frames, Math.max(1, Math.ceil(want * src.fps / fps - 1e-6)));
+                const startFrame = Math.max(0, Math.min(Math.round(c.start * src.fps), src.frames - frames));
+                const info = { mediaPoolItem: item, startFrame, endFrame: startFrame + frames, recordFrame: at };
+                at += Math.max(1, Math.floor(frames * fps / src.fps + 1e-6));
+                return info;
+            });
+            const track = audio ? await pairTrack(tl, first, at, null, check) : await clipTrack(tl, 'video', first, at, null, check);
+            for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
+            const destination = await describeTarget(target);
+            await check();
+            const placed = ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
+            if (!placed.length) throw new Error('Resolve refused to place the clips on the timeline.');
+            if (audio && normalize) {
+                const sounds = [];
+                for (const item of placed) { try { sounds.push(...((await item.GetLinkedItems?.()) || [])); } catch { /* linked sound unknown */ } }
+                if (sounds.length) await normalizeLevel(this.resolve, tl, sounds, normalize, check);
+            }
+            // AppendToTimeline moves the playhead on its own.
+            try {
+                const drop = /;/.test(timecode || '');
+                await check();
+                await tl.SetCurrentTimecode(made || !movePlayhead ? timecode || framesToTimecode(first, fps, drop) : framesToTimecode(at, fps, drop));
+            } catch { /* the clips are placed */ }
+            return { placed: placed.length, wanted: clips.length, made, track, timeline: destination.timeline, destination };
+        }).catch(reportDestinationChange);
+    }
 }
 
 // Resolve's Normalize Audio Levels on timeline items. False when this Resolve can't (before 21) or refuses:
@@ -621,6 +717,13 @@ async function clipIn(folder, key) {
         if (path.normalize((await clip.GetClipProperty('File Path')) || '').toLowerCase() === key) return clip;
     }
     return null;
+}
+
+// Normalized, lower-case file path -> clip.
+async function clipsByPath(clips) {
+    const out = new Map();
+    for (const clip of clips) out.set(path.normalize((await clip.GetClipProperty('File Path')) || '').toLowerCase(), clip);
+    return out;
 }
 
 async function childFolder(folder, name) {

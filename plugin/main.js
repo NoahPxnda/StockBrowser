@@ -1285,6 +1285,46 @@ function registerHandlers() {
         }
     }));
 
+    // Custom Randomizer: lengths and single frames of local videos, then all clips onto the timeline in one step.
+    const videoFile = key => libraryStatus([String(key)])[key]?.usePath || null;
+    ipcMain.handle('stock:clipLengths', wrap(async keys => {
+        const out = {}, queue = [...keys];
+        await Promise.all(Array.from({ length: 6 }, async () => {
+            for (let key; (key = queue.shift()) !== undefined;) {
+                const file = videoFile(key);
+                out[key] = (file && await localMedia.probeDuration(file).catch(() => 0)) || 0;
+            }
+        }));
+        return out;
+    }));
+    ipcMain.handle('stock:clipFrame', wrap((key, at) => {
+        const file = videoFile(key);
+        return file && Number.isFinite(at) ? localMedia.frame(file, at) : null;
+    }));
+    ipcMain.handle('stock:addRandomClips', wrap(async ({ clips, audio, newTimeline, name }) => {
+        let st = await bridge.status();
+        const paths = new Map();
+        for (const { key } of clips) if (!paths.has(key)) {
+            const file = videoFile(key);
+            if (!file) throw new Error('A video of this mix is no longer on disk. Shuffle again.');
+            paths.set(key, file);
+        }
+        const normalize = audio ? timelineNormalize(settings, 'video') : null;
+        for (;;) {
+            const bins = new Map();
+            for (const key of paths.keys()) bins.set(key, await binFor(assetFor(key), st));
+            const placed = await bridge.addClips(clips.map(c => ({ path: paths.get(c.key), bin: bins.get(c.key), start: c.start, length: c.length })),
+                { audio: !!audio, newTimeline: newTimeline ? name : '', fallbackName: name, movePlayhead: settings.get('movePlayhead'), status: st, normalize });
+            const next = placed.destinationChanged;
+            if (!next) {
+                for (const key of paths.keys()) markUsedSafely(key, { id: placed.destination.projectId, name: placed.destination.project });
+                return placed;
+            }
+            if (!await confirmDestination(st, next, true)) return { cancelled: true };
+            st = next;
+        }
+    }));
+
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
         let st = opts?.destination || await bridge.status();
         const got = await ensureForPart(key, opts);

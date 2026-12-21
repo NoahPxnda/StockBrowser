@@ -115,7 +115,7 @@ const DEFAULTS = {
     tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
     showUngroupedPanel: true, // edit mode: list ungrouped files in a side panel instead of loose cards
     showUngroupedBelow: true,  // Library: files that fit no group show below the groups
-    randomizerColorsOnly: false, // Custom Randomizer: season colors instead of video pictures (saves memory)
+    randomizerColorsOnly: true, // Custom Randomizer: season colors instead of video pictures (saves memory)
     textureTab: 'own',         // own | image: Textures get their own tab, or show as part of Image
     illustrationTab: 'own',    // own | image: same for Illustrations
     gifTab: 'own',             // own | image: same for GIFs

@@ -98,6 +98,9 @@ button:focus:not(:focus-visible), input:focus:not(:focus-visible), select:focus:
 /* ---------- header (Graphite, chunk 216): two rows, 52 + 42 px ---------- */
 /* Empty title bar row, room on the right for #winctl: the only sure place to drag the window. */
 .titlebar { height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 12px; font-size: 12px; font-weight: 500; color: var(--text-3); user-select: none; background: var(--surface); -webkit-app-region: drag; padding-right: 100px; }
+.logo { width: 16px; height: 16px; flex: none; overflow: visible; color: #e0703c; }
+.logo > g { transform-origin: 11px 11px; }
+.logo [data-logo] { opacity: 0; }
 #winctl { position: fixed; inset: 0 0 auto auto; width: auto; height: var(--titlebar-h); margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; align-items: stretch; gap: 0; -webkit-app-region: no-drag; }
 #winctl:popover-open { display: flex; }
 /* Hit area is the full title bar height and 46 px wide, like a native window's; the visible pill stays 28 x 24. */
@@ -1455,7 +1458,7 @@ body.editing #grid.bands .sec-label:has(> .sec-end:hover, > .sec-end:focus-withi
 @media (max-width: 860px) { body.editing { --cover: 116px; } }
 /* Edit library as the prototype shows it: thin scrollbars, a bare title bar. */
 body.editing * { scrollbar-color: var(--line-2) transparent; scrollbar-width: thin; }
-body.editing .titlebar > :is(img, span) { visibility: hidden; }
+body.editing .titlebar > :is(svg, span) { visibility: hidden; }
 body.editing #grid.bands .card.alb.picked { background: var(--accent-soft); border: 0; box-shadow: none; }
 body.editing #grid.bands .card.alb.picked .cover { transform: scale(.94); }
 body.editing #grid.bands .card.alb.picked .t { color: var(--accent); }
@@ -2272,6 +2275,14 @@ html.page-colors #scopeTabs, html.page-colors .search { border-color: transparen
 html.page-colors #scopeTabs button[data-scope].on { background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: none; }
 html.page-colors #scopeTabs button.on svg { color: inherit; }
 html.page-colors .top .kinds button:not(.on, [aria-checked="true"], :hover), html.page-colors .top .resolve-stat, html.page-colors .titlebar span { color: var(--pc-quiet); }
+/* The title bar logo takes the page's color and shows its symbol; js/pagemotion.js swings it. */
+html.page-colors .logo { width: 18px; height: 18px; color: var(--accent); }
+html.page-colors[data-page-scope="online"] .logo [data-logo="online"], html.page-colors[data-page-scope="folders"] .logo [data-logo="folders"],
+html.page-colors[data-page-scope="disk"] .logo [data-logo="disk"], html.page-colors[data-page-scope="collections"] .logo [data-logo="collections"] { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+    html.page-colors:not(.no-motion) .logo { transition: color .26s; }
+    html.page-colors:not(.no-motion) .logo [data-logo] { transition: opacity .14s; }
+}
 html.page-colors .tree .ti.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 html.page-colors .fpanel .pill.y { color: var(--accent); }
 /* Spots that write the orange directly. */

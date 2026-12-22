@@ -486,7 +486,9 @@
             syncedSite = state.site;
         }
         const selected = scopeButton(state.site);
-        document.documentElement.dataset.pageScope = selected;
+        const page = document.documentElement.dataset, pages = [...document.querySelectorAll('#scopeTabs button')].map(b => b.dataset.scope);
+        if (state.settings.pageColors && page.pageScope && page.pageScope !== selected) pageMotion.swingLogo(pages.indexOf(selected) > pages.indexOf(page.pageScope) ? 1 : -1);
+        page.pageScope = selected;
         for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
         $('#siteTabs').hidden = scope !== 'online';
         paintCrumb();

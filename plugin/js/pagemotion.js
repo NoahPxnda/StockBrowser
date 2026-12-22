@@ -82,6 +82,11 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
         r.timer = setTimeout(finish, 600); // a window that is not painting never finishes its animations
     }
 
+    // Page colors: the title bar logo swings toward the new page while its symbol changes (css/app.css).
+    function swingLogo(dir) {
+        anim($('.logo > g'), [{ transform: 'rotate(0deg)' }, { transform: `rotate(${26 * dir}deg)`, offset: .35 }, { transform: `rotate(${-7 * dir}deg)`, offset: .75 }, { transform: 'rotate(0deg)' }], 380, { easing: 'ease-out' });
+    }
+
     // ---------- numbers: the old one leaves upwards, the new one rises ----------
     const numbers = [];
     const NUMBERS = [['#resultInfo', '.count, .count-tip'], ['#filtersCount'], ['#libraryLine'], ['#libraryCrumb', '.mono'], ['#librarySize']];
@@ -153,5 +158,5 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
         }).observe(range, { attributes: true, attributeFilter: ['hidden'] });
     }
 
-    return { run, finish, sliding: () => busy, watchNumbers, watchVolume };
+    return { run, finish, swingLogo, sliding: () => busy, watchNumbers, watchVolume };
 };

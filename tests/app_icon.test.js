@@ -36,3 +36,14 @@ test('app branding ships a multi-size Windows icon and wires window and installe
     assert.deepEqual(sizes, [16, 20, 24, 32, 48, 64, 128, 256]);
     assert.match(main, /'img', 'drag\.png'/, 'media drag fallback stays separate');
 });
+
+test('the title bar logo has a symbol for every Scope button', () => {
+    const html = read('plugin/index.html').toString();
+    const tabs = html.slice(html.indexOf('id="scopeTabs"'));
+    const scopes = [...tabs.slice(0, tabs.indexOf('</div>')).matchAll(/data-scope="([^"]+)"/g)].map(m => m[1]);
+    assert.equal(scopes.length, 4);
+    const logo = html.match(/<svg class="logo"[\s\S]*?<\/svg>/)?.[0] || '';
+    assert.deepEqual([...logo.matchAll(/data-logo="([^"]+)"/g)].map(m => m[1]), scopes);
+    const css = read('plugin/css/app.css').toString();
+    for (const s of scopes) assert.ok(css.includes(`html.page-colors[data-page-scope="${s}"] .logo [data-logo="${s}"]`), s);
+});

@@ -14,11 +14,9 @@
         const chips = SHARED_CHIPS.includes(from) && SHARED_CHIPS.includes(to) ? [] : ['#kindChips'];
         return { mode: 'push', dir, parts: [...chips, '#resultsBar', '#mainRow'] };
     }
-    // The Media type row sits right of the Scope buttons, so it comes out from them whichever way the page slides.
-    const partDir = (part, dir) => (part === '#kindChips' ? -1 : dir);
     // Views: what a Library number was counted for ('' = not an exact count yet); Online numbers have none.
     function shouldRoll({ before, after, viewBefore, viewAfter, sliding, sinceMs }) {
         return !!before && !!after && before !== after && !sliding && sinceMs >= 120 && viewBefore === viewAfter && viewBefore !== '';
     }
-    return { pageMove, partDir, shouldRoll };
+    return { pageMove, shouldRoll };
 });

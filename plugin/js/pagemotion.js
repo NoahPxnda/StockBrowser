@@ -55,8 +55,7 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
     // move: from plan.pageMove; change: repaints the page (and returns its search).
     async function run(move, change) {
         finish();
-        // The old Media types leave at once: their copy would slide across the search box.
-        const shots = move.parts.map(sel => ({ sel, shot: sel === '#kindChips' ? null : snapshot(sel) }));
+        const shots = move.parts.map(sel => ({ sel, shot: snapshot(sel) }));
         busy = true;
         const done = change();
         if (readyFill()) await done; // a kept page: only microtasks, nothing is painted in between
@@ -66,7 +65,7 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
         for (const { sel, shot } of shots) {
             // The wider of old and new, so the two never overlap on the way.
             const el = $(sel), dist = push ? Math.max(el.getBoundingClientRect().width, shot ? parseFloat(shot.box.style.width) : 0) : 28;
-            const x = plan.partDir(sel, move.dir) * dist, from = `translateX(${x}px)`, to = `translateX(${-x}px)`;
+            const from = `translateX(${move.dir * dist}px)`, to = `translateX(${-move.dir * dist}px)`;
             if (shot) {
                 D.body.append(shot.box);
                 r.boxes.push(shot.box);
@@ -75,6 +74,7 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
                     : anim(shot.clone, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: to }], 120, { fill: 'forwards' }));
             }
             // A push stays inside the part's own place (the Media type row sits next to the search box): the clip counters the move.
+            const x = move.dir * dist;
             r.anims.push(push ? anim(el, [{ transform: from, clipPath: `inset(0 ${x}px 0 ${-x}px)` }, { transform: 'translateX(0px)', clipPath: 'inset(0 0px 0 0px)' }], 160)
                 : anim(el, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], 200, { delay: 60 }));
         }

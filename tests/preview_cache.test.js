@@ -141,3 +141,22 @@ test('preview cache: a download that stops sending gives up after stallMs', asyn
     assert.ok(Date.now() - t < 1000);
     assert.deepEqual(fs.readdirSync(dir).filter(n => n.endsWith('.part')), []);
 });
+
+test('preview cache: a download that grows past the cap or breaks off leaves no file', async () => {
+    const dir = tempDir();
+    const fetchFn = async url => {
+        let n = 0;
+        return new Response(new ReadableStream({
+            pull(c) {
+                if (n++ < 3) return c.enqueue(new Uint8Array(16));
+                if (url.endsWith('broken')) c.error(new Error('connection lost')); else c.close();
+            },
+        }));
+    };
+    const cache = new PreviewCache(dir, { fetchFn, maxFileBytes: 40 });
+    assert.equal(await cache.file('big', 'https://x/big'), null);
+    cache.maxFileBytes = 100;
+    assert.equal(await cache.file('cut', 'https://x/broken'), null);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    assert.equal(fs.statSync(await cache.file('ok', 'https://x/ok')).size, 48);
+});

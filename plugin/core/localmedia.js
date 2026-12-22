@@ -18,34 +18,69 @@ function fileSig(p) {
     return crypto.createHash('sha1').update(`${p.toLowerCase()}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20);
 }
 
-// Raw 8 kHz mono float samples via ffmpeg, without loading the file into memory.
+const MAX_BLOCKS = 1 << 21; // 8 MB: up to 4.4 minutes of sound is kept sample by sample
+
+// Waveform and loudness of raw f32le mono sound, taken in as ffmpeg writes it.
+function waveMeter() {
+    const blocks = new Float32Array(MAX_BLOCKS); // loudest value of each run of `size` samples
+    const loudness = Loudness.meter(RATE);
+    let size = 1, count = 0, rest = null;
+    return {
+        push(data) {
+            const buf = rest ? Buffer.concat([rest, data]) : data;
+            const whole = buf.length - (buf.length % 4);
+            rest = whole < buf.length ? Buffer.from(buf.subarray(whole)) : null; // a sample split across two chunks
+            for (let at = 0; at < whole; at += 4) {
+                const v = buf.readFloatLE(at);
+                loudness.push(v);
+                if (count === MAX_BLOCKS * size) { // full: join neighbours, each block now covers twice as much
+                    for (let i = 0; i < MAX_BLOCKS / 2; i++) blocks[i] = Math.max(blocks[2 * i], blocks[2 * i + 1]);
+                    blocks.fill(0, MAX_BLOCKS / 2);
+                    size *= 2;
+                }
+                const i = Math.floor(count++ / size);
+                const a = v < 0 ? -v : v;
+                if (a > blocks[i]) blocks[i] = a;
+            }
+        },
+        result: () => ({ count, peaks: peaksOf(blocks, size, count), gainDb: Loudness.gainFor(loudness.result()) }),
+    };
+}
+
+// { count, peaks, gainDb } from ffmpeg's 8 kHz mono decode, without holding the file or the sound.
 // input: a file path, or a Buffer (a site's preview) fed through stdin.
 function decodeSmall(ffmpeg, input) {
     return new Promise((resolve, reject) => {
         const piped = Buffer.isBuffer(input);
         const p = track(spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-t', String(MAX_SECONDS), '-i', piped ? 'pipe:0' : input,
             '-vn', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { windowsHide: true }));
-        const chunks = [];
-        p.stdout.on('data', d => chunks.push(d));
+        const meter = waveMeter();
+        let bytes = 0;
+        p.stdout.on('data', d => {
+            bytes += d.length;
+            meter.push(d);
+            p.stdout.pause(); // one turn for the rest of the app: chunks can arrive back to back for a second
+            setImmediate(() => p.stdout.resume());
+        });
         if (piped) { p.stdin.on('error', () => {}); p.stdin.end(input); }
         // Up to an hour of sound: a generous limit, but a hung decode must not hold its slot forever.
         exited(p, 120000).then(({ code, ok }) => {
-            const buf = Buffer.concat(chunks);
-            if (!ok || (code !== 0 && !buf.length)) return reject(new Error('ffmpeg could not read the file'));
-            resolve(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4)));
+            if (!ok || (code !== 0 && !bytes)) return reject(new Error('ffmpeg could not read the file'));
+            resolve(meter.result());
         });
     });
 }
 
-function peaksOf(samples) {
+// The 160 bars of a sound `count` samples long, from the loudest value of each block of `size` samples.
+function peaksOf(blocks, size, count) {
     const out = new Array(WAVE_BARS).fill(0);
-    if (!samples.length) return out;
-    const step = Math.max(1, Math.floor(samples.length / WAVE_BARS));
+    if (!count) return out;
+    const step = Math.max(1, Math.floor(count / WAVE_BARS));
     let max = 0;
     for (let b = 0; b < WAVE_BARS; b++) {
         let peak = 0;
-        const end = Math.min(samples.length, (b + 1) * step);
-        for (let i = b * step; i < end; i++) { const v = samples[i] < 0 ? -samples[i] : samples[i]; if (v > peak) peak = v; }
+        const end = Math.ceil(Math.min(count, (b + 1) * step) / size);
+        for (let i = Math.floor(b * step / size); i < end; i++) if (blocks[i] > peak) peak = blocks[i];
         out[b] = peak;
         if (peak > max) max = peak;
     }
@@ -118,9 +153,8 @@ class LocalMedia {
         return this.once(`w${sig}`, async () => {
             let ff;
             try { ff = await this.ffmpegPath(); } catch { return null; }
-            const samples = await decodeSmall(ff, file);
-            const m = Loudness.measure([samples], RATE);
-            const w = { peaks: peaksOf(samples), gainDb: Loudness.gainFor(m) };
+            const { peaks, gainDb } = await decodeSmall(ff, file);
+            const w = { peaks, gainDb };
             this.waves.set(sig, w);
             writeJsonAtomic(disk, w);
             return w;
@@ -159,9 +193,9 @@ class LocalMedia {
             try { ff = await this.ffmpegPath(); } catch { return null; }
             const bytes = await getBytes();
             if (!bytes) return null;
-            const samples = await this.slot().then(release => decodeSmall(ff, bytes).finally(release));
-            if (!samples.length) return null;
-            return this.keep(sig, { peaks: peaksOf(samples), gainDb: Loudness.gainFor(Loudness.measure([samples], RATE)) });
+            const { count, peaks, gainDb } = await this.slot().then(release => decodeSmall(ff, bytes).finally(release));
+            if (!count) return null;
+            return this.keep(sig, { peaks, gainDb });
         })().finally(() => this.jobs.delete(sig));
         this.jobs.set(sig, p);
         return p;
@@ -441,4 +475,4 @@ function keepPart(part, out, r) {
     return false;
 }
 
-module.exports = { killAll, LocalMedia, peaksOf, parseMetadata, WAVE_BARS };
+module.exports = { killAll, LocalMedia, waveMeter, parseMetadata, WAVE_BARS };

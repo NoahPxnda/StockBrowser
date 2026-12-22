@@ -44,6 +44,32 @@
                 for (let i = start; i < start + hop && i + win < n; i++) sum += power[i + win] - power[i];
             }
         }
+        return gated(energies, peak);
+    }
+
+    // measure() for one channel that arrives sample by sample: the same sums in the same order,
+    // holding only the last 400 ms instead of the whole sound.
+    function meter(sampleRate) {
+        const win = Math.max(1, Math.round(0.4 * sampleRate));
+        const hop = Math.max(1, Math.round(0.1 * sampleRate));
+        const ring = new Float32Array(win);
+        const energies = [];
+        let n = 0, sum = 0, peak = 0;
+        return {
+            push(v) {
+                const at = n % win, a = v < 0 ? -v : v;
+                if (a > peak) peak = a;
+                const p = Math.fround(v * v);
+                sum += n < win ? p : p - ring[at];
+                ring[at] = p;
+                n++;
+                if (n >= win && (n - win) % hop === 0) energies.push(sum / win);
+            },
+            result: () => gated(n > win ? energies : n ? [sum / n] : [], peak),
+        };
+    }
+
+    function gated(energies, peak) {
         const absGate = Math.pow(10, -70 / 10);
         const audible = energies.filter(e => e > absGate);
         if (!audible.length) return { loudDb: -Infinity, peakDb: toDb(peak * peak), silent: true };
@@ -78,5 +104,5 @@
         return at < 0.02 ? 0 : at;
     }
 
-    return { measure, gainFor, firstSoundAt, TARGET_DB };
+    return { measure, meter, gainFor, firstSoundAt, TARGET_DB };
 });

@@ -51,31 +51,42 @@ class PreviewCache {
         const controller = new AbortController();
         let stall;
         const arm = () => { clearTimeout(stall); stall = setTimeout(() => controller.abort(), this.stallMs); };
-        let buf;
+        // Written beside the cache file as it arrives (not collected in memory); only a whole,
+        // in-limit download takes the real name.
+        const tmp = `${file}.${process.pid}.part`;
+        let reader, out, total = 0, kept = false;
         try {
             arm();
             const res = await this.fetchFn(url, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]) });
             if (!res.ok) return null;
             if (Number(res.headers.get('content-length')) > this.maxFileBytes) return null;
-            const reader = res.body.getReader();
-            const chunks = [];
-            let total = 0;
+            reader = res.body.getReader();
             for (;;) {
                 const { done, value } = await reader.read();
                 if (done) break;
-                arm();
+                clearTimeout(stall); // a slow disk is not a stalled site
                 total += value.length;
-                if (total > this.maxFileBytes) { reader.cancel?.().catch(() => {}); return null; }
-                chunks.push(value);
+                if (total > this.maxFileBytes) return null;
+                if (!out) {
+                    fs.mkdirSync(this.dir, { recursive: true });
+                    out = await fs.promises.open(tmp, 'w');
+                }
+                await out.writeFile(value); // reads wait for the disk
+                arm();
             }
-            buf = Buffer.concat(chunks);
-        } finally { clearTimeout(stall); }
-        if (!buf.length) return null;
-        fs.mkdirSync(this.dir, { recursive: true });
-        const tmp = `${file}.${process.pid}.part`;
-        await fs.promises.writeFile(tmp, buf);
-        await fs.promises.rename(tmp, file);
-        return file;
+            if (!total) return null;
+            await out.close();
+            await fs.promises.rename(tmp, file);
+            kept = true;
+            return file;
+        } finally {
+            clearTimeout(stall);
+            if (!kept) {
+                reader?.cancel().catch(() => {});
+                await out?.close().catch(() => {});
+                if (out) await fs.promises.unlink(tmp).catch(() => {});
+            }
+        }
     }
 
     // Deletes every preview and half-written download (when the panel closes or starts). Other files

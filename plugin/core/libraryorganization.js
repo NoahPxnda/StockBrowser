@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { staleError, clean, nameFits, TAG_LIMIT, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
+const { staleError, clean, nameFits, TAG_LIMIT, DIVISIONS, TYPED_DIVISIONS, kindDivision, clone, sameJson } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 const { orderRank } = require('./editactions');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
@@ -14,6 +14,10 @@ const groupType = (division, role) => division === 'music' ? role === 'umbrella'
 const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null : a.kind);
 const cardKind = division => ['music', 'sfx'].includes(division) ? 'audio' : ['texture', 'illustration'].includes(division) ? 'image' : division;
 const natural = (a, b) => NATURAL.compare(String(a), String(b));
+// Row by key; like Array.find, the first one wins.
+const firstBy = (list, key) => { const out = new Map(); for (const x of list) if (!out.has(x[key])) out.set(x[key], x); return out; };
+// Writes the order of files: the given ones first, then the rest as they were. placed: Map of assetKey to placement.
+const orderFiles = (members, placed) => [...new Set([...members, ...placed.keys()])].forEach((k, i) => { placed.get(k).order = decision(i); });
 const nameOf = a => String(a.title || path.basename(a.path || a.localFile || a.key)).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240);
 // Where a stored group or divider sorts before its name: loose groups ignore the stored order.
 const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
@@ -285,7 +289,7 @@ class LibraryOrganization {
         const doc = this.current();
         if (expectedRevision !== doc.revision) throw staleError('The library changed. Refresh and try again.');
         const base = opts.undo || doc.state;
-        const state = structuredClone(base);
+        const state = clone(base); // a stored state is plain JSON and is never changed in place
         action(state);
         for (const g of state.groups) if (g.collage) { // a collage pick stops counting when its group leaves the franchise
             const kids = g.collage.value.filter(c => state.groups.some(x => x.id === c && x.parent?.value === g.id));
@@ -300,7 +304,7 @@ class LibraryOrganization {
             const existing = new Set(base.groups.map(g => g.id));
             for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(unusedColour(state, g.division));
         }
-        if (!opts.drop && JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
+        if (!opts.drop && sameJson(state, doc.state)) return doc;
         this.doc = this.store.commit(expectedRevision, state, origin, opts);
         return this.doc;
     }
@@ -654,10 +658,11 @@ class LibraryOrganization {
         if (edit.expectedRevision !== doc.revision) throw staleError('The library changed. Refresh and confirm again.');
         const { confirmation, ...request } = edit;
         const keys = new Set();
+        const groups = firstBy(doc.state.groups, 'id'), assets = firstBy(doc.state.assets, 'key');
         for (const key of [...(edit.keys || []), ...(edit.targetId ? [edit.targetId] : [])]) {
-            const group = doc.state.groups.find(g => g.id === idOf(key));
+            const group = groups.get(idOf(key));
             if (group) for (const k of this.keys(doc.state, group.id)) keys.add(k);
-            else if (doc.state.assets.some(a => a.key === key)) keys.add(key);
+            else if (assets.has(key)) keys.add(key);
             else throw new Error('Selection changed. Refresh and confirm again.');
         }
         // Key order in the request must not matter: the renderer may rebuild it (e.g. prepending expectedRevision
@@ -696,7 +701,8 @@ class LibraryOrganization {
         for (const v of [edit.label, edit.artist, ...Object.values(edit.fields || {})]) if (typeof v === 'string') nameFits(v);
         const { action, keys = [], targetId, label, artist, expectedRevision, division: selectedDivision, role: selectedRole, parentId = null, order } = edit;
         const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
-        const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => personal.some(g => this.keys(this.doc.state, g.id).includes(key)))
+        const accepted = new Set(personal.flatMap(g => this.keys(this.doc.state, g.id)));
+        const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => accepted.has(key))
             || action === 'move' && personal.some(g => g.id === targetId);
         const acceptedMerge = ['merge', 'nest', 'disc'].includes(action) && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
         if (action === 'dissolve' || acceptedMerge || membershipEdit || edit.confirmation !== undefined) {
@@ -723,18 +729,19 @@ class LibraryOrganization {
         if (['display', 'albumMetadata', 'tags'].includes(action) && expectedRevision === undefined) throw new Error('Refresh the selection before editing.');
         if (action === 'tags') {
             const state = this.current().state;
-            const selected = keys.map(key => state.assets.find(a => a.key === key));
+            const byKey = firstBy(state.assets, 'key'), selected = keys.map(key => byKey.get(key));
             if (selected.some(a => !a) || selected.some(a => divisionOf(a) !== divisionOf(selected[0]))) throw new Error('Select files in one media division.');
             if (!edit.tags || typeof edit.tags !== 'object' || Array.isArray(edit.tags) || Object.keys(edit.tags).some(k => !['add', 'remove'].includes(k))) throw new Error('Those tag changes are not valid.');
             this.doc = this.store.commitTags(expectedRevision, keys, edit.tags);
             return this.doc;
         }
         return this.change(s => {
-            const groups = keys.map(key => s.groups.find(g => g.id === idOf(key)));
+            const byId = firstBy(s.groups, 'id'), byKey = firstBy(s.assets, 'key');
+            const groups = keys.map(key => byId.get(idOf(key)));
             const groupSelection = groups.every(Boolean);
             if (groupSelection && new Set(groups.map(g => g.id)).size !== groups.length) throw new Error('Select distinct groups first.');
             if (!groupSelection && groups.some(Boolean)) throw new Error('Select groups or files, not both.');
-            const assets = groupSelection ? [] : keys.map(key => s.assets.find(a => a.key === key));
+            const assets = groupSelection ? [] : keys.map(key => byKey.get(key));
             if (assets.some(a => !a)) throw new Error('A selected file changed. Refresh and try again.');
             const division = groupSelection ? groups[0].division : divisionOf(assets[0]);
             if (!division || (groupSelection ? groups.some(g => g.division !== division || g.role !== groups[0].role) : assets.some(a => divisionOf(a) !== division))) throw new Error('Select one compatible media division.');
@@ -780,13 +787,13 @@ class LibraryOrganization {
                     if (layout !== undefined) this.applyLayout(s, groups, layout);
                     if (collage !== undefined) {
                         if (groups.length !== 1 || groups[0].role !== 'umbrella' || collage.length > 4 || new Set(collage).size !== collage.length
-                            || collage.some(c => s.groups.find(x => x.id === c)?.parent?.value !== groups[0].id)) throw new Error('Group changed. Refresh and try again.');
+                            || collage.some(c => byId.get(c)?.parent?.value !== groups[0].id)) throw new Error('Group changed. Refresh and try again.');
                         if (collage.length) groups[0].collage = decision(collage); else delete groups[0].collage;
                     }
                     if (members !== undefined) {
-                        const own = s.placements.filter(p => p.groupId.value === groups[0].id);
-                        if (groups.length !== 1 || groups[0].role !== 'set' || !members.length || new Set(members).size !== members.length || members.some(k => !own.some(p => p.assetKey === k))) throw new Error('Group changed. Refresh and try again.');
-                        [...members, ...own.map(p => p.assetKey).filter(k => !members.includes(k))].forEach((k, i) => { own.find(p => p.assetKey === k).order = decision(i); });
+                        const own = firstBy(s.placements.filter(p => p.groupId.value === groups[0].id), 'assetKey');
+                        if (groups.length !== 1 || groups[0].role !== 'set' || !members.length || new Set(members).size !== members.length || members.some(k => !own.has(k))) throw new Error('Group changed. Refresh and try again.');
+                        orderFiles(members, own);
                     }
                 }
             } else if (action === 'merge') {
@@ -812,13 +819,13 @@ class LibraryOrganization {
                 if ([target, ...groups].some(g => g.role !== 'set' || g.division !== target.division)) throw new Error('Choose groups of one type.');
                 const ids = [target, ...groups].map(g => g.id);
                 const placed = ids.flatMap(id => s.placements.filter(p => p.groupId.value === id));
-                const { members, names } = edit;
-                if (!members?.length || new Set(members).size !== members.length || members.some(k => !placed.some(p => p.assetKey === k))
+                const { members, names } = edit, placedBy = firstBy(placed, 'assetKey');
+                if (!members?.length || new Set(members).size !== members.length || members.some(k => !placedBy.has(k))
                     || !names || typeof names !== 'object' || Object.values(names).some(v => typeof v !== 'string')) throw new Error('Group changed. Refresh and try again.');
                 if (label !== undefined) { if (!clean(label)) throw new Error('Type a name first.'); this.group(s, targetId).label = decision(clean(label)); }
                 for (const g of groups) this.mergeState(s, g.id, target.id, true);
-                [...members, ...placed.map(p => p.assetKey).filter(k => !members.includes(k))].forEach((k, i) => { placed.find(p => p.assetKey === k).order = decision(i); });
-                for (const a of members.map(key => s.assets.find(a => a.key === key))) a.legacy = decision({ ...a.legacy?.value, dividers: clean(names[a.key] || '').slice(0, MAX_DIVIDER) });
+                orderFiles(members, placedBy);
+                for (const a of members.map(key => byKey.get(key))) a.legacy = decision({ ...a.legacy?.value, dividers: clean(names[a.key] || '').slice(0, MAX_DIVIDER) });
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
                 if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');
@@ -833,24 +840,27 @@ class LibraryOrganization {
                     if (g.id === target?.id) throw new Error('A group cannot contain itself.');
                     if ((g.parent?.value || null) !== (target?.id || null)) { g.parent = decision(target?.id || null); delete g.section; }
                 }
-                else for (const a of assets) {
-                    const p = s.placements.find(p => p.assetKey === a.key);
-                    if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
-                    if (p.groupId.value !== target.id) { p.groupId = decision(target.id); delete p.section; }
-                    s.exclusions = s.exclusions.filter(e => e.assetKey !== a.key || e.kind !== 'ungrouped');
+                else {
+                    const placed = firstBy(s.placements, 'assetKey'), chosen = new Set(assets.map(a => a.key));
+                    for (const a of assets) {
+                        const p = placed.get(a.key);
+                        if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
+                        if (p.groupId.value !== target.id) { p.groupId = decision(target.id); delete p.section; }
+                    }
+                    s.exclusions = s.exclusions.filter(e => !chosen.has(e.assetKey) || e.kind !== 'ungrouped');
                 }
                 if ('sectionId' in edit) {
                     const sec = edit.sectionId && s.sections.find(x => x.id === edit.sectionId);
                     if (!groupSelection || !target || edit.sectionId && sec?.groupId !== target.id) throw staleError('The library changed. Refresh and try again.');
-                    const peers = s.groups.filter(x => x.parent?.value === target.id && !keys.includes(x.id) && (x.section?.value || null) === edit.sectionId);
+                    const picked = new Set(keys), peers = s.groups.filter(x => x.parent?.value === target.id && !picked.has(x.id) && (x.section?.value || null) === edit.sectionId);
                     let next = Math.max(-1, ...peers.map(x => x.order?.value ?? -1)) + 1;
                     for (const g of groups) { g.section = decision(edit.sectionId); g.order = decision(next++); }
                 }
                 if (edit.members !== undefined) {
                     if (groupSelection) throw new Error('Only files have member order.');
-                    const own = s.placements.filter(p => p.groupId.value === target.id);
-                    if (!edit.members.length || new Set(edit.members).size !== edit.members.length || edit.members.some(k => !own.some(p => p.assetKey === k))) throw new Error('Group changed. Refresh and try again.');
-                    [...edit.members, ...own.map(p => p.assetKey).filter(k => !edit.members.includes(k))].forEach((k, i) => { own.find(p => p.assetKey === k).order = decision(i); });
+                    const own = firstBy(s.placements.filter(p => p.groupId.value === target.id), 'assetKey');
+                    if (!edit.members.length || new Set(edit.members).size !== edit.members.length || edit.members.some(k => !own.has(k))) throw new Error('Group changed. Refresh and try again.');
+                    orderFiles(edit.members, own);
                 }
                 if (order !== undefined) { if (!groupSelection) throw new Error('Only groups have sibling order.'); this.orderGroups(s, division, target?.id || null, order); }
                 else if (action === 'create' && groupSelection) this.placeFranchise(s, target, from);
@@ -858,16 +868,22 @@ class LibraryOrganization {
                 if (groupSelection) {
                     if (groups.some(g => g.role !== 'set')) throw new Error('Select leaf groups to remove from their parent.');
                     for (const g of groups) { g.parent = decision(null); delete g.section; }
-                } else for (const a of assets) {
-                    const p = s.placements.find(p => p.assetKey === a.key);
-                    if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
-                    p.groupId = decision(null); delete p.section; this.exclude(s, a.key, 'ungrouped');
+                } else {
+                    const placed = firstBy(s.placements, 'assetKey');
+                    for (const a of assets) {
+                        const p = placed.get(a.key);
+                        if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
+                        p.groupId = decision(null); delete p.section;
+                    }
+                    this.exclude(s, assets.map(a => a.key), 'ungrouped');
                 }
             } else if (action === 'dissolve') {
                 if (!groupSelection || groups.length !== 1) throw new Error('Select one group to dissolve.');
                 const ids = new Set([groups[0].id, ...s.groups.filter(g => g.parent?.value === groups[0].id).map(g => g.id)]);
                 for (const g of s.groups.filter(g => ids.has(g.id))) this.archiveAlbum(s, g);
-                for (const p of s.placements.filter(p => ids.has(p.groupId.value))) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
+                const freed = s.placements.filter(p => ids.has(p.groupId.value));
+                for (const p of freed) { p.groupId = decision(null); delete p.section; }
+                this.exclude(s, freed.map(p => p.assetKey), 'ungrouped');
                 s.sections = s.sections.filter(x => !ids.has(x.groupId));
                 s.groups = s.groups.filter(x => !ids.has(x.id));
             } else if (action === 'ungroup') {
@@ -875,7 +891,9 @@ class LibraryOrganization {
                 const g = groups[0];
                 if (require('./organization').personalAlbum(g)) throw new Error('Reset personal album decisions before deleting their group.');
                 if (g.role === 'umbrella') for (const c of s.groups.filter(c => c.parent?.value === g.id)) { c.parent = decision(null); delete c.section; }
-                for (const p of s.placements.filter(p => p.groupId.value === g.id)) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
+                const freed = s.placements.filter(p => p.groupId.value === g.id);
+                for (const p of freed) { p.groupId = decision(null); delete p.section; }
+                this.exclude(s, freed.map(p => p.assetKey), 'ungrouped');
                 s.sections = s.sections.filter(x => x.groupId !== g.id);
                 s.groups = s.groups.filter(x => x.id !== g.id);
             } else throw new Error('That change is not supported.');
@@ -895,8 +913,9 @@ class LibraryOrganization {
         if (parentId) { const parent = this.group(s, parentId); if (parent.role !== 'umbrella' || parent.division !== division) throw new Error('Choose a compatible parent.'); }
         const siblings = s.groups.filter(g => g.division === division && (g.parent?.value || null) === parentId)
             .sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id));
-        if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some(id => typeof id !== 'string' || !siblings.some(g => g.id === id))) throw new Error('Group order changed. Refresh and try again.');
-        [...order, ...siblings.map(g => g.id).filter(id => !order.includes(id))].forEach((id, i) => { siblings.find(g => g.id === id).order = decision(i); });
+        const byId = firstBy(siblings, 'id');
+        if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some(id => typeof id !== 'string' || !byId.has(id))) throw new Error('Group order changed. Refresh and try again.');
+        [...new Set([...order, ...byId.keys()])].forEach((id, i) => { byId.get(id).order = decision(i); });
     }
 
     mergeState(s, source, target, confirmed = false) {
@@ -926,9 +945,11 @@ class LibraryOrganization {
         return this.edit({ action: 'ungroup', keys: [key], expectedRevision: revision });
     }
 
-    exclude(s, key, kind) {
-        s.exclusions = s.exclusions.filter(x => x.assetKey !== key || x.kind !== kind);
-        s.exclusions.push({ assetKey: key, kind, decision: decision(true) });
+    // keys: distinct asset keys, excluded in one pass over the list.
+    exclude(s, keys, kind) {
+        const chosen = new Set(keys);
+        s.exclusions = s.exclusions.filter(x => !chosen.has(x.assetKey) || x.kind !== kind);
+        for (const assetKey of keys) s.exclusions.push({ assetKey, kind, decision: decision(true) });
     }
 
     join(key, target, revision) {
@@ -939,11 +960,11 @@ class LibraryOrganization {
     applyLayout(s, groups, layout) {
         const [franchise] = groups;
         if (groups.length !== 1 || franchise.role !== 'umbrella') throw new Error('Group changed. Refresh and try again.');
-        const seen = new Set();
+        const seen = new Set(), byId = firstBy(s.groups, 'id');
         for (const { sectionId, ids } of layout) {
             if (sectionId && s.sections.find(x => x.id === sectionId)?.groupId !== franchise.id) throw staleError('The library changed. Refresh and try again.');
             ids.forEach((id, i) => {
-                const g = s.groups.find(x => x.id === id);
+                const g = byId.get(id);
                 if (!g || g.role !== 'set' || g.division !== franchise.division || seen.has(id)) throw new Error('Group changed. Refresh and try again.');
                 seen.add(id);
                 if ((g.parent?.value || null) !== franchise.id) g.parent = decision(franchise.id);
@@ -1067,7 +1088,7 @@ class LibraryOrganization {
             if (!group || group.division === division) return;
             p.groupId = decision(null);
             delete p.section;
-            this.exclude(s, key, 'ungrouped');
+            this.exclude(s, [key], 'ungrouped');
         }, doc.revision);
     }
 }

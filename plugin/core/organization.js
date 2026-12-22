@@ -14,6 +14,20 @@ const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const check = (ok, message) => { if (!ok) throw new Error(`Invalid organization: ${message}`); };
 // State is plain JSON (it is persisted as JSON); the JSON round trip is several times faster than structuredClone.
 const clone = value => JSON.parse(JSON.stringify(value));
+// Whether two values would be written as the same JSON text, without building it (key order counts).
+function sameJson(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+    const left = Object.keys(a), right = Object.keys(b);
+    let j = 0;
+    for (const key of left) {
+        if (a[key] === undefined) continue;
+        while (j < right.length && b[right[j]] === undefined) j++;
+        if (right[j++] !== key || !sameJson(a[key], b[key])) return false;
+    }
+    while (j < right.length && b[right[j]] === undefined) j++;
+    return j === right.length;
+}
 
 /** @typedef {'manual'|'ai'|'source'|'legacy'} Origin */
 /** @typedef {{value: *, origin: Origin}} Decision */
@@ -272,4 +286,4 @@ function enforceOrigin(before, after, origin) {
 // A revision mismatch: the panel reads the code, not the words, to know it must refresh.
 const staleError = message => Object.assign(new Error(message), { code: 'STALE' });
 
-module.exports = { staleError, NAME_LIMIT, TAG_LIMIT, nameFits, DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+module.exports = { staleError, NAME_LIMIT, TAG_LIMIT, nameFits, DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, sameJson, ALBUM_FIELDS, personalAlbum };

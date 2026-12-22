@@ -1,11 +1,23 @@
 // Edit library's working copy: a LibraryOrganization whose store lives in memory, written once on save.
 const { isDeepStrictEqual: same } = require('util');
-const { staleError, validateState, enforceOrigin } = require('./organization');
+const { staleError, checkState, validateState, enforceOrigin, clone, sameJson } = require('./organization');
 
 const COLLECTIONS = { groups: x => x.id, sections: x => x.id, assets: x => x.key, placements: x => x.assetKey, exclusions: x => `${x.assetKey}|${x.kind}`, albumHistory: x => x.id };
-const rows = (state, name) => new Map((state[name] || []).map(x => [COLLECTIONS[name](x), x]));
+const rows = (state, name) => { const out = new Map(), key = COLLECTIONS[name]; for (const x of state[name] || []) out.set(key(x), x); return out; };
 const conflict = what => new Error(what ? `${what} was removed in another panel. Your changes to it can't be saved.` : 'The library changed while you edited, and your changes no longer fit. They\'re still here.');
 const called = (row, key) => row?.label?.value ? `“${row.label.value}”` : row?.display?.value?.title ? `“${row.display.value.title}”` : 'Something you edited';
+
+// The state to store: unchanged rows of the state before are used again, so an undo step costs only what it changed,
+// and only the rest is copied. A stored state is therefore never changed in place: edits work on a copy.
+const SHARED = new Set(['groups', 'sections', 'assets', 'placements', 'exclusions']);
+function share(before, after) {
+    const keep = (old, value) => (old !== undefined && sameJson(old, value) ? old : clone(value));
+    return Object.fromEntries(Object.entries(after).filter(([, value]) => value !== undefined).map(([name, value]) => {
+        if (!SHARED.has(name)) return [name, keep(before[name], value)];
+        const was = rows(before, name), key = COLLECTIONS[name];
+        return [name, value.map(row => keep(was.get(key(row)), row))];
+    }));
+}
 
 // What a step changed, for the flash: card ids (groups, sections, moved files and their groups) and their divisions.
 function touched(before, after) {
@@ -39,10 +51,10 @@ function merge(base, ours, theirs, dropGone = false) {
             if (same(a, b)) continue;
             if (!b) { now.delete(key); continue; }
             if (a && !c) { if (dropGone) continue; throw conflict(called(a)); }
-            if (!c) { now.set(key, b); continue; }
+            if (!c) { now.set(key, structuredClone(b)); continue; } // the save may change it; the draft's rows stay
             for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b)])) {
                 if (same(a?.[field], b[field])) continue;
-                if (b[field] === undefined) delete c[field]; else c[field] = b[field];
+                if (b[field] === undefined) delete c[field]; else c[field] = structuredClone(b[field]);
             }
         }
         if (now.size || out[name]) out[name] = [...now.values()];
@@ -151,7 +163,8 @@ class DraftStore {
 
     commit(expectedRevision, candidate, origin) {
         this.check(expectedRevision);
-        const before = this.doc.state, after = validateState(candidate);
+        checkState(candidate);
+        const before = this.doc.state, after = share(before, candidate);
         enforceOrigin(before, after, origin);
         this.last = touched(before, after);
         this.past.push({ before, after, touched: this.last, label: describe(before, after) });

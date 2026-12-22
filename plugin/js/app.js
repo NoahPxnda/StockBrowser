@@ -5045,6 +5045,7 @@
             const p = call(item.key).catch(() => null).then(w => {
                 if (forLevel && !local && w && w.gainDb != null) { measured.add(item.key); capSize(measured); }
                 if (w) answerBytes.set(p, (w.peaks?.length || 0) * 8 + 100);
+                else if (bgWaves.get(id) === p) bgWaves.delete(id); // no answer: ask again next time
                 return w;
             });
             bgWaves.set(id, p);
@@ -8199,13 +8200,14 @@
         if (state.playerIndex >= 0) paintPlayer();
     }
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
-    // The main process saw the app past its RAM limit: forget the per-item caches and rebuild the grid (not while playing or editing).
+    // The main process saw the app past its RAM limit: forget the per-item caches. The grid is rebuilt only while
+    // the panel is hidden (and not playing or editing), so the place on screen is never lost.
     if (api.onTrimMemory) api.onTrimMemory(() => {
         albumPrep.clear();
         for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured, inlineCache]) c.clear();
         window.PreviewLevel.clear();
         readyPages.clear();
-        if (state.playerIndex < 0 && !state.editing && !editMode) runSearch(true);
+        if (document.hidden && state.playerIndex < 0 && !state.editing && !editMode) runSearch(true);
     });
 
     // Converted files this project uses were cleaned up: one offer per project opening.
@@ -8231,7 +8233,7 @@
     // One check at a time: a Resolve that's busy for a while doesn't pile up calls every 4 s.
     let polling = false;
     async function pollResolve() {
-        if (!state.inResolve || polling) return;
+        if (!state.inResolve || polling || document.hidden) return;
         polling = true;
         try {
             const prev = state.resolve;
@@ -8243,6 +8245,7 @@
             }
         } catch { /* keep the old status */ } finally { polling = false; }
     }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollResolve(); });
 
     // ---------- start ----------
     // Start-up timings (ms since the panel began loading), reported once to the dev log when the first results show.

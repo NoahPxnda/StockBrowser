@@ -224,3 +224,20 @@ test('an unchanged revalidation does not rewrite the persisted cache', async () 
     assert.ok(files.some(f => f.name === '7.mp4'));
     assert.ok(t2.writes() >= 1, 'a changed directory persists the new facts');
 });
+
+test('a watched folder that is deleted stops reporting changes', async () => {
+    const top = build(tempDir());
+    const index = new FolderIndex();
+    index.watch([top]);
+    let events = 0;
+    index.watchers[0].on('change', () => events++);
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    fs.rmSync(top, { recursive: true, force: true });
+    await wait(300);
+    const settled = events;
+    await wait(300);
+    const more = events - settled;
+    for (const w of index.watchers) w.close();
+    assert.equal(more, 0);
+    assert.equal(index.dirty, true);
+});

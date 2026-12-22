@@ -76,6 +76,11 @@
         if (cache.has(id)) { sizes.set(id, bytes.byteLength); trim(); }
     }
 
+    // An empty answer is not remembered: the next play asks again.
+    function forgetEmpty(id, p) {
+        p.then(r => { if (!r && cache.get(id) === p) { cache.delete(id); sizes.delete(id); } });
+    }
+
     // which: 'preview' | 'previewLarge' | 'local'. Resolves to null when the file can't be had
     // (too big, fetch failed); the caller then plays the plain URL.
     function prepare(key, which) {
@@ -101,6 +106,7 @@
             }
         })().catch(() => null);
         cache.set(id, p);
+        forgetEmpty(id, p);
         trim();
         return p;
     }
@@ -114,6 +120,7 @@
             .then(bytes => { if (!bytes) return null; sized(id, bytes); return { url: URL.createObjectURL(new Blob([bytes])), gainDb, peaks: null }; })
             .catch(() => null);
         cache.set(id, p);
+        forgetEmpty(id, p);
         trim();
         return p;
     }

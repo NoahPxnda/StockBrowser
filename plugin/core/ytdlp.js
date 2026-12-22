@@ -27,6 +27,8 @@ const QUIET_MS = 60 * 60000; // this long without a bot reply starts over at the
 const AHEAD_BUDGET = 15;
 const BUDGET_WINDOW_MS = 10 * 60000;
 const MISS_MS = 15 * 60000; // a lookup that found nothing isn't repeated for this long
+// yt-dlp got no answer (network down, server error, killed for time): not a miss.
+const NO_ANSWER = /timed? ?out|getaddrinfo|urlopen error|TransportError|Failed to resolve|Temporary failure in name|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|Remote end closed|Connection (?:reset|refused|aborted)|Network is unreachable|HTTP Error (?:429|5\d\d)|^spawn /im;
 // A download with no output for this long is stuck: killed, so it can't hold a slot forever.
 const STALL_MS = 3 * 60 * 1000;
 const BOT_CHECK = /confirm you(?:.re| are) not a bot/i;
@@ -57,7 +59,7 @@ function killTree(p) {
 function execTree(bin, args, { timeout, ...options }, done) {
     let timer;
     const child = execFile(bin, args, { ...options, killSignal: 'SIGKILL' }, (...result) => { clearTimeout(timer); done(...result); });
-    if (timeout) timer = setTimeout(() => killTree(child), timeout);
+    if (timeout) timer = setTimeout(() => { child.timedOut = true; killTree(child); }, timeout);
     return child;
 }
 
@@ -200,7 +202,7 @@ class YtDlp {
                 const child = execTree(bin, args, { windowsHide: true, timeout, maxBuffer }, (e, so, se) => {
                     this.children.delete(child);
                     finish?.(e, { ...exitDetail(e, se, this.cancelledChildren.has(child)), ...(!e ? { exitCode: 0 } : {}) });
-                    res([String(so || ''), String(se || (e && e.message) || '')]);
+                    res([String(so || ''), `${child.timedOut ? 'yt-dlp timed out\n' : ''}${se || (e && e.message) || ''}`]);
                 });
                 this.children.add(child);
                 if (onLine && child.stdout) {
@@ -502,6 +504,7 @@ class YtDlp {
     async lookUpStreams(kind, list) {
         let out = '';
         let err = '';
+        let ran = false;
         const started = Date.now();
         const queued = list.map(x => x.queuedAt).filter(value => Number.isFinite(value) && value >= 0 && value <= started);
         const queueMs = queued.length ? Math.max(...queued.map(value => started - value)) : undefined;
@@ -523,15 +526,18 @@ class YtDlp {
             this.spend(list.filter(x => isYouTubeLink(x.link)).length);
             const args = [...this.baseArgs(), '--print','%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', '--', ...list.map(x => x.link)];
             [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length, onLine });
+            ran = true;
         } catch (e) {
             err = e.message;
         }
         const bot = this.noteBotCheck(err);
         for (const line of out.split(/\r?\n/)) onLine(line);
+        for (const [key, miss] of this.misses) if (miss.until <= this.now()) this.misses.delete(key);
+        const answered = ran && !bot && !NO_ANSWER.test(err);
         for (const x of list) {
             if (settled.has(x)) continue;
             const message = bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.';
-            if (!bot) this.misses.set(`${kind}|${x.link}`, { until: this.now() + MISS_MS, message });
+            if (answered) this.misses.set(`${kind}|${x.link}`, { until: this.now() + MISS_MS, message });
             x.reject(new Error(message));
         }
     }

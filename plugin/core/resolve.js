@@ -245,6 +245,12 @@ class ResolveBridge {
         return filePaths.filter(p => map.has(path.normalize(p).toLowerCase()));
     }
 
+    // A remembered clip may since have been deleted from the Media Pool: read the pool again.
+    async rewalk(project) {
+        if (this.walking) await this.walking;
+        this.pathCache = { projectId: await project.GetUniqueId(), at: Date.now(), map: await this.walkPool(project) };
+    }
+
     // The bin a path names ("Stock Library/Videos"), made where missing. '' = the bin open right now.
     async binAt(pool, binPath, check) {
         const parts = String(binPath || '').split(/[\\/]+/).map(x => x.trim()).filter(Boolean);
@@ -266,7 +272,7 @@ class ResolveBridge {
         const key = path.normalize(filePath).toLowerCase();
         const map = await this.poolMap({ project, wait: true });
         const existing = map && map.get(key);
-        if (existing) return { item: existing, imported: false };
+        if (existing) return { item: existing, imported: false, remembered: true };
 
         const pool = await project.GetMediaPool();
         const bin = await this.binAt(pool, binPath, check);
@@ -484,7 +490,7 @@ class ResolveBridge {
                 if (visual) verify((await fusionTarget(this.resolve, current.tl)).key);
             };
             const selected = fusion.comp && await checkFusionComp(fusion.comp);
-            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
+            let { item, imported, remembered } = await this.mediaPoolItem(filePath, kind, bin, project, check);
             if (poolOnly) {
                 const result = part && kind !== 'image' ? await this.setPoolMarks(item, target, part, confirm) : {};
                 return { imported, poolOnly: true, destination: await describeTarget(target), markFailed: result.marked === false, ...result };
@@ -534,7 +540,15 @@ class ResolveBridge {
             if (!both) info.mediaType = soundOnly ? 2 : 1;
             const destination = await describeTarget(target, fusion.key);
             await check();
-            const placed = await pool.AppendToTimeline([info]);
+            let placed = await pool.AppendToTimeline([info]);
+            // Nothing placed, so a second append cannot add the clip twice.
+            if (remembered && !placed?.some(Boolean)) {
+                await this.rewalk(project);
+                ({ item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check));
+                Object.assign(info, { mediaPoolItem: item }, usePart ? await sourceFrames(item, part, fps) : {});
+                await check();
+                placed = await pool.AppendToTimeline([info]);
+            }
             const newItem = (placed && placed[0]) || null;
             if (!newItem) {
                 throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
@@ -563,9 +577,10 @@ class ResolveBridge {
     async mediaPoolItems(files, project, check) {
         const norm = p => path.normalize(p).toLowerCase();
         const map = (await this.poolMap({ project, wait: true })) || new Map(), out = new Map(), missing = new Map();
+        let remembered = false;
         for (const { path: file, bin } of files) {
             const key = norm(file);
-            if (map.has(key)) out.set(file, map.get(key));
+            if (map.has(key)) { out.set(file, map.get(key)); remembered = true; }
             else if (![...missing.values()].some(list => list.includes(file))) missing.set(bin, [...(missing.get(bin) || []), file]);
         }
         const pool = await project.GetMediaPool();
@@ -591,6 +606,7 @@ class ResolveBridge {
                 out.set(file, clip);
             }
         }
+        out.remembered = remembered;
         return out;
     }
 
@@ -620,25 +636,39 @@ class ResolveBridge {
             const fps = await frameRate(tl, project);
             const timecode = made ? null : await tl.GetCurrentTimecode();
             const first = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
-            const facts = new Map();
-            for (const item of new Set(items.values())) facts.set(item, { fps: Number(await item.GetClipProperty('FPS')) || fps, frames: Number(await item.GetClipProperty('Frames')) || Infinity });
-            let at = first, seconds = 0;
-            const infos = clips.map(c => {
-                const item = items.get(c.path), src = facts.get(item);
-                const want = Math.max(1, Math.round((seconds + c.length) * fps) - (at - first));
-                seconds += c.length;
-                // Resolve rounds a part's length on the timeline down, so the source part rounds up: no gaps.
-                const frames = Math.min(src.frames, Math.max(1, Math.ceil(want * src.fps / fps - 1e-6)));
-                const startFrame = Math.max(0, Math.min(Math.round(c.start * src.fps), src.frames - frames));
-                const info = { mediaPoolItem: item, startFrame, endFrame: startFrame + frames, recordFrame: at };
-                at += Math.max(1, Math.floor(frames * fps / src.fps + 1e-6));
-                return info;
-            });
+            const build = async items => {
+                const facts = new Map();
+                for (const item of new Set(items.values())) facts.set(item, { fps: Number(await item.GetClipProperty('FPS')) || fps, frames: Number(await item.GetClipProperty('Frames')) || Infinity });
+                let at = first, seconds = 0;
+                const infos = clips.map(c => {
+                    const item = items.get(c.path), src = facts.get(item);
+                    const want = Math.max(1, Math.round((seconds + c.length) * fps) - (at - first));
+                    seconds += c.length;
+                    // Resolve rounds a part's length on the timeline down, so the source part rounds up: no gaps.
+                    const frames = Math.min(src.frames, Math.max(1, Math.ceil(want * src.fps / fps - 1e-6)));
+                    const startFrame = Math.max(0, Math.min(Math.round(c.start * src.fps), src.frames - frames));
+                    const info = { mediaPoolItem: item, startFrame, endFrame: startFrame + frames, recordFrame: at };
+                    at += Math.max(1, Math.floor(frames * fps / src.fps + 1e-6));
+                    return info;
+                });
+                return { infos, at };
+            };
+            let { infos, at } = await build(items);
             const track = audio ? await pairTrack(tl, first, at, null, check) : await clipTrack(tl, 'video', first, at, null, check);
-            for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
             const destination = await describeTarget(target);
             await check();
-            const placed = ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
+            const append = async () => {
+                for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
+                return ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
+            };
+            let placed = await append();
+            // Nothing placed, so a second append cannot add a clip twice.
+            if (!placed.length && items.remembered) {
+                await this.rewalk(project);
+                ({ infos, at } = await build(await this.mediaPoolItems(clips, project, check)));
+                await check();
+                placed = await append();
+            }
             if (!placed.length) throw new Error('Resolve refused to place the clips on the timeline.');
             if (audio && normalize) {
                 const sounds = [];

@@ -197,3 +197,32 @@ test('each freeze entry carries its own delay, longest operation and longest loa
         .map(r => [r.delayMs, r.operation, r.operationMs, r.step, r.stepMs]);
     assert.deepEqual(stalls, [[700, 'stock:browse', 900, 'groups.refresh', 640], [300, 'stock:search', 250, undefined, undefined], [400, undefined, undefined, undefined, undefined]]);
 });
+
+test('a quiet operation is logged only when it is slow or fails', async t => {
+    const log = new DevLog(temp());
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    await log.time('ipc', 'stock:poll', () => 1, { quiet: true });
+    log.flush();
+    assert.equal(fs.existsSync(path.join(log.dir, 'dev.log')), false);
+    await log.time('ipc', 'stock:poll', () => { now += 1000; }, { quiet: true });
+    await log.time('ipc', 'stock:poll', () => ({ ok: false, error: 'x' }), { quiet: true });
+    log.flush();
+    assert.deepEqual(rows(log.dir).map(r => r.outcome), ['success', 'failure']);
+    log.close();
+});
+
+test('reading back an interrupted session parses only its own lines', t => {
+    const dir = temp(), log = new DevLog(dir);
+    log.start({});
+    const other = JSON.stringify({ sessionId: 'someone-else', event: 'noise' }) + '\n';
+    const file = path.join(dir, 'dev.log');
+    fs.writeFileSync(file, other.repeat(50) + fs.readFileSync(file, 'utf8')); // before this session's lines
+    const parse = JSON.parse;
+    let parsedOthers = 0;
+    t.mock.method(JSON, 'parse', (text, ...rest) => { if (String(text).includes('someone-else')) parsedOthers++; return parse(text, ...rest); });
+    const again = new DevLog(dir);
+    again.start({});
+    assert.equal(parsedOthers, 0);
+    again.close(); log.close();
+});

@@ -65,3 +65,13 @@ test('a saved cover is found without making one; an unread file leaves the choic
     assert.equal(await find({ type: 'franchise', virtual: true, first: 'a', albums: [album('unread'), album('b')] }), null);
     assert.equal(await find({ type: 'series', virtual: true, first: 'b' }), cacheDir);
 });
+
+test('a cover lookup that got no answer is not saved as "no cover"', async () => {
+    const cacheDir = tempDir();
+    const routes = { [mb('Nowhere')]: { releases: [] }, [itunes('Nowhere')]: () => { throw new Error('offline'); }, [deezer('Nowhere')]: { data: [] } };
+    assert.equal(await onlineCover({ album: 'Nowhere' }, { fetchFn: fakeFetch(routes), cacheDir }), null);
+    assert.deepEqual(fs.readdirSync(cacheDir), []);
+    routes[itunes('Nowhere')] = { results: [] };
+    await onlineCover({ album: 'Nowhere' }, { fetchFn: fakeFetch(routes), cacheDir });
+    assert.equal(fs.readdirSync(cacheDir).filter(n => n.endsWith('.none')).length, 1);
+});

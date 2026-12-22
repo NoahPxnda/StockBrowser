@@ -68,7 +68,7 @@ function fixture() {
         return handler('importSetup', { settings, fs, ...require('../plugin/core/setupfile'), mainWindow: null,
             dialog: { showOpenDialog: async () => ({ filePaths: [file], canceled: response === -1 }),
                 showMessageBox: async (_, options) => { prompts.push(options); return { response }; } },
-            afterSettingsChange: patch => changes.push(patch),
+            afterSettingsChange: patch => changes.push(patch), searcher: { cache: new Map() },
         })();
     }
     return { root, settings, prompts, changes, restore, disk: () => fs.readFileSync(settings.file, 'utf8') };

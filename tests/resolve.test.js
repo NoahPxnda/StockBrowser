@@ -941,3 +941,42 @@ test('a failed import puts the open Media Pool bin back', async () => {
     await assert.rejects(b.importOnly('C:\Lib\a.mp4', 'video'), /import failed/);
     assert.equal(await f.pool.GetCurrentFolder(), open);
 });
+
+// A pool that refuses clips deleted from it, as Resolve does.
+function deletable(f) {
+    const append = f.pool.AppendToTimeline;
+    f.pool.AppendToTimeline = async infos => {
+        const there = await f.pool.GetRootFolder();
+        const all = [...there.clips, ...there.subs.flatMap(s => [...s.clips, ...s.subs.flatMap(t => t.clips)])];
+        if (infos.every(i => all.includes(i.mediaPoolItem))) return append(infos);
+        f.log.push(['Refused']);
+        return infos.map(() => null);
+    };
+    const wipe = async folder => { folder.clips.length = 0; for (const s of folder.subs) await wipe(s); };
+    return () => wipe(f.root);
+}
+
+test('a clip deleted from the Media Pool is imported again and placed once', async () => {
+    const f = fakeResolve(), empty = deletable(f), b = new ResolveBridge(f.wi, 'id');
+    await b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10);
+    await empty();
+    f.log.length = 0;
+    const r = await b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10);
+    assert.equal(r.imported, true);
+    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['Refused', 'ImportMedia', 'Append']);
+    await empty();
+    f.log.length = 0;
+    const many = await b.addClips([{ path: 'C:\\Lib\\a.mp4', bin: 'Videos', start: 0, length: 2 }]);
+    assert.equal(many.placed, 1);
+    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['Refused', 'ImportMedia', 'Append']);
+});
+
+test('a refused placement is retried only once, and only for a remembered clip', async () => {
+    const f = fakeResolve(), b = new ResolveBridge(f.wi, 'id');
+    let appends = 0;
+    f.pool.AppendToTimeline = async () => { appends++; return [null]; };
+    await assert.rejects(b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10), /refused/);
+    assert.equal(appends, 1, 'just imported: nothing to look up again');
+    await assert.rejects(b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10), /refused/);
+    assert.equal(appends, 3);
+});

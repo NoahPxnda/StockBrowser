@@ -306,3 +306,21 @@ test('player: a site with previews off shows its picture and can still be marked
     assert.equal(held.children[0].src, 'pic.jpg');
     assert.equal(held.children[1], 'line');
 });
+
+test('misses: a network failure or a time-out is not remembered, expired ones are dropped', async () => {
+    const y = fakeYtdlp();
+    const clock = { t: 1e12 };
+    y.now = () => clock.t;
+    for (const err of ['ERROR: [youtube] abc: Unable to download API page: <urlopen error [Errno 11001] getaddrinfo failed>', 'timed out']) {
+        y.run = async (bin, args, { what }) => { y.calls[what]++; return ['', err]; };
+        const runs = y.calls.lookup;
+        await assert.rejects(y.streamUrl(YT, 'audio', { urgent: true }));
+        await assert.rejects(y.streamUrl(YT, 'audio', { urgent: true }));
+        assert.equal(y.calls.lookup, runs + 2, err);
+    }
+    y.run = async () => ['', ''];
+    await assert.rejects(y.streamUrl(YT, 'audio', { urgent: true }));
+    clock.t += 16 * MIN;
+    await assert.rejects(y.streamUrl(YT, 'video', { urgent: true }));
+    assert.equal(y.misses.size, 1);
+});

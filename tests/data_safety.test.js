@@ -193,7 +193,7 @@ test('main.js: markUsed failures are logged, never thrown into a placement; open
     const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     assert.strictEqual(main.match(/library\.markUsed\(/g).length, 1, 'only the safe wrapper calls markUsed');
     assert.ok(main.includes("devlog.warn('library', 'markUsed failed'"));
-    assert.strictEqual(main.match(/markUsedSafely\(/g).length, 3);
+    assert.strictEqual(main.match(/markUsedSafely\(/g).length, 4); // download-and-add, randomizer, pool import, drag
     assert.strictEqual(main.match(/shell\.openPath\(await folderToOpen\(/g).length, 2);
     assert.ok(main.includes("require('./core/folderopen')"));
 });
@@ -224,4 +224,17 @@ test('renderer settings patch can remove folders but never add them or move the 
     const { safeFolderPatch } = require('../plugin/core/folderpatch');
     const out = safeFolderPatch({ localFolders: ['/a', '/evil'], youtubeFolders: [], libraryDir: '/x', hoverVolume: 1 }, saved);
     assert.deepStrictEqual(out, { localFolders: ['/a'], youtubeFolders: [], hoverVolume: 1 });
+});
+
+test('removing many entries writes the index once; a file that cannot be trashed keeps only its own entry', async t => {
+    const lib = new Library(tempSettings(), () => { throw new Error('no net'); });
+    const dir = tempDir(), file = n => { const f = path.join(dir, `${n}.mp4`); fs.writeFileSync(f, 'x'); return f; };
+    lib.mutate(idx => { for (const k of ['a', 'b', 'c']) idx.items[k] = { asset: {}, files: { original: { file: file(k) } } }; });
+    const writes = t.mock.method(lib, 'mutate');
+    const trashItem = async f => { if (f.endsWith('b.mp4')) throw new Error('locked'); fs.unlinkSync(f); };
+    const r = await lib.discard(['a', 'b', 'c', 'a'], { trash: true, trashItem });
+    assert.equal(writes.mock.callCount(), 1);
+    assert.equal(r.removed, 2);
+    assert.deepStrictEqual(r.failed, [{ key: 'b', error: 'locked' }]);
+    assert.deepStrictEqual(Object.keys(lib.readIndex().items), ['b']);
 });

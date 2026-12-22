@@ -649,18 +649,38 @@ function diagnosticsStatus() {
 // A reloaded panel counts from 0 again, so navigation resets it (createWindow).
 const searchGen = { id: 0, ctl: new AbortController() };
 
+// Quit and restart both run this, once. It never writes settings, so a Reset stays reset.
+let cleanedUp = false;
+function cleanup() {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    memoryMonitor?.stop();
+    try {
+        require('./core/normalize').killAll(); require('./core/localmedia').killAll();
+        ytdlp.killAll(); // no yt-dlp left running after the panel closes
+        previewCache.clear(); // previews don't outlive the panel
+        localMedia.flushTags();
+        library.flushTouches();
+        require('./core/sources/folders').flush();
+        if (WorkflowIntegration && bridge.resolve) {
+            try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
+        }
+    } finally { devlog.close(); }
+}
+
 let restarting = false;
 function restartApp() {
     if (restarting || askBeforeLeaving()) return;
     restarting = true;
     devlog.info('app', 'restart requested', { event: 'app.restart' });
-    setImmediate(() => { app.relaunch(); app.exit(0); });
+    // app.exit fires no quit events.
+    setImmediate(() => { try { cleanup(); } finally { app.relaunch(); app.exit(0); } });
 }
 
 function registerHandlers() {
     // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
-    ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args)));
+    ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args), { quiet: channel === 'stock:resolveStatus' }));
     ipcMain.on('stock:window', (event, action) => {
         if (!mainWindow || event.sender !== mainWindow.webContents) return;
         if (action === 'minimize') mainWindow.minimize();
@@ -1119,6 +1139,7 @@ function registerHandlers() {
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
         const saved = settings.update(patch);
+        searcher.cache.clear(); // results of the old API keys and search defaults
         afterSettingsChange(patch);
         if ('uiScale' in patch) applyUiScale();
         return { imported: true, settings: saved };
@@ -1809,17 +1830,4 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
     event: 'process.childGone', kind: details.type, reason: details.reason, exitCode: details.exitCode,
 }));
 
-app.on('before-quit', () => {
-    memoryMonitor?.stop();
-    try {
-        require('./core/normalize').killAll(); require('./core/localmedia').killAll();
-        ytdlp.killAll(); // no yt-dlp left running after the panel closes
-        previewCache.clear(); // previews don't outlive the panel
-        localMedia.flushTags();
-        library.flushTouches();
-        require('./core/sources/folders').flush();
-        if (WorkflowIntegration && bridge.resolve) {
-            try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
-        }
-    } finally { devlog.close(); }
-});
+app.on('before-quit', cleanup);

@@ -315,7 +315,9 @@ class FolderIndex {
         this.watchers = [];
         for (const f of folders) {
             try {
-                const w = fs.watch(f, { recursive: true }, () => { this.dirty = true; });
+                // A deleted or unplugged folder floods events until its watcher is closed; the next rescan watches it again.
+                const w = fs.watch(f, { recursive: true }, () => { this.dirty = true; if (!fs.existsSync(f)) w.close(); });
+                w.on('error', () => { this.dirty = true; w.close(); });
                 w.unref(); // never keep the app (or the tests) running just for this
                 this.watchers.push(w);
             } catch { /* folder gone or not watchable; the timed rescan still covers it */ }

@@ -127,6 +127,16 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     const none = `${out}.none`;
     if (fs.existsSync(out)) return out;
     if (fs.existsSync(none) || !fetchFn) return null;
+    // "No cover" is only saved when every lookup answered (a 404 is an answer).
+    let unanswered = false;
+    const plain = fetchFn;
+    fetchFn = async (...args) => {
+        try {
+            const r = await plain(...args);
+            if (!r.ok && r.status !== 404) unanswered = true;
+            return r;
+        } catch (e) { unanswered = true; throw e; }
+    };
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const save = async url => {
         const img = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
@@ -155,7 +165,7 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
             const hit = bestMatch(await otherCovers(t, fetchFn, 8), t);
             if (hit && await save(hit.url)) return out;
         }
-        fs.writeFileSync(none, '');
+        if (!unanswered) fs.writeFileSync(none, '');
     } catch { /* offline: no cover this time */ }
     return null;
 }

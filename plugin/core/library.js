@@ -728,9 +728,9 @@ class Library {
     // Library pick bar: Remove forgets entries (files stay on disk); trash: true (Delete) first moves each
     // entry's files, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
     async discard(keys, { trash = false, trashItem } = {}) {
-        let removed = 0;
+        const done = [];
         const failed = [];
-        for (const key of keys) {
+        for (const key of new Set(keys)) {
             const entry = this.readIndex().items[key];
             if (!entry) continue;
             try {
@@ -739,11 +739,14 @@ class Library {
                     const paths = [...new Set([...files, ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])];
                     for (const f of paths) if (fs.existsSync(f)) await trashItem(f);
                 }
-                this.removeEntries([key]);
-                removed++;
+                done.push(key);
             } catch (error) { failed.push({ key, error: error.message }); }
         }
-        return { removed, failed };
+        // One index write for the whole batch; a failed file above keeps only its own entry.
+        if (done.length) {
+            try { this.removeEntries(done); } catch (error) { return { removed: 0, failed: [...failed, ...done.map(key => ({ key, error: error.message }))] }; }
+        }
+        return { removed: done.length, failed };
     }
 
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops

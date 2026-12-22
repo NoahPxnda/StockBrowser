@@ -210,10 +210,12 @@ class DevLog {
                     if (!prior || typeof prior.sessionId !== 'string' || typeof prior.clean !== 'boolean') throw new Error('marker shape');
                 } catch { this.warn('app', 'marker unavailable', { event: 'session.markerUnreadable' }); }
                 if (prior && !prior.clean && typeof prior.sessionId === 'string') {
+                    const own = `"sessionId":${JSON.stringify(prior.sessionId)}`; // up to 25 MB of log: parse only these lines
                     for (let i = 4; i >= 0; i--) {
                         const file = path.join(this.dir, i ? `dev.log.${i}` : 'dev.log');
                         if (!fs.existsSync(file)) continue;
                         for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+                            if (!line.includes(own)) continue;
                             try {
                                 const r = JSON.parse(line);
                                 if (r.sessionId !== prior.sessionId) continue;
@@ -305,12 +307,13 @@ class DevLog {
             }
         };
     }
-    async time(area, name, fn, detail = {}) {
+    // quiet: a frequent poll, logged only when it is slow or fails.
+    async time(area, name, fn, { quiet = false, ...detail } = {}) {
         const parentId = this.context.getStore()?.operationId;
         const context = { operationId: randomUUID() };
         return this.context.run(context, async () => {
             const start = performance.now();
-            if (this.checks) this.info(area, name, { ...detail, event: `${label(name)}.start`, parentId });
+            if (this.checks && !quiet) this.info(area, name, { ...detail, event: `${label(name)}.start`, parentId });
             let result, thrown;
             try { result = await fn(); return result; }
             catch (error) { thrown = error; throw error; }
@@ -319,7 +322,7 @@ class DevLog {
                 const failed = !!error || result?.ok === false;
                 const cancelled = isCancelled(error) || (result?.ok === false && result.error === 'Cancelled');
                 const ms = Math.round(performance.now() - start);
-                this.write(failed && !cancelled ? 'error' : ms >= SLOW_MS && !cancelled ? 'perf' : 'info', area, name, { ...detail, event: name,
+                if (!quiet || failed || ms >= SLOW_MS) this.write(failed && !cancelled ? 'error' : ms >= SLOW_MS && !cancelled ? 'perf' : 'info', area, name, { ...detail, event: name,
                     parentId, error, ms,
                     outcome: cancelled ? 'cancelled' : failed ? 'failure' : 'success' });
             }

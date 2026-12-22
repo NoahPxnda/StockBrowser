@@ -79,3 +79,14 @@ test('idle playback releases the context retaining unloaded previews, never an a
     play();
     assert.equal(made, 2);
 });
+
+test('a preview that could not be had is asked for again', async () => {
+    let asked = 0;
+    const window = { stockAPI: { previewBytes: async () => (asked++ % 2 ? new Uint8Array(4) : null) } };
+    vm.runInNewContext(src, { window, Blob: class {}, URL: { createObjectURL: () => 'blob:1', revokeObjectURL() {} } });
+    assert.equal(await window.PreviewLevel.prepareGiven('k', 'preview', 0), null);
+    assert.equal((await window.PreviewLevel.prepareGiven('k', 'preview', 0)).url, 'blob:1');
+    assert.equal(await window.PreviewLevel.prepare('j', 'preview'), null);
+    await window.PreviewLevel.prepare('j', 'preview').catch(() => {});
+    assert.equal(asked, 4);
+});

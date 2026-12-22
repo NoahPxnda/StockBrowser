@@ -24,7 +24,7 @@ function base(r, kind) {
         title: r.title || `${origin} ${kind}`,
         tags: tags.join(', '),
         author: r.creator || '', authorUrl: r.creator_url || '', pageUrl: r.foreign_landing_url || '',
-        license: lic.license, licenseUrl: r.license_url || '', credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: r.license_url || '', credit: lic.credit, nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         // Openverse writes the credit line itself.
         usage: lic.credit ? (r.attribution || '').replace(/\s+/g, ' ').trim() : '',
     };

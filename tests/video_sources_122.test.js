@@ -119,3 +119,19 @@ test('key tests: Coverr sends the header, Europeana puts the key in the address'
     assert.equal(f.calls[0].opts.headers['x-api-key'], 'k');
     assert.equal((await testKey('europeana', 'k', f)).ok, true);
 });
+
+test('Library of Congress: only a clear public domain statement counts as public domain', async () => {
+    const rights = async text => {
+        const f = fakeFetch({
+            'https://www.loc.gov/film-and-videos/?fo=json&c=30&sp=1&at=results%2Cpagination&q=edison': { ...LOC_SEARCH, results: [{ ...LOC_SEARCH.results[0], rights: '' }] },
+            'https://www.loc.gov/item/00694239/?fo=json': { ...LOC_ITEM, item: { rights_advisory: text } },
+        });
+        const r = await new Searcher(tempSettings({ disabledSources: [], knownSources: ['loc'] }), f).search({ site: 'loc', kind: 'video', query: 'edison', page: 1 });
+        assert.equal(r.items[0].rightsUnknown, true, 'unknown until the item page is read');
+        const a = await resolveAsset(r.items[0], f);
+        return [a.license === 'Public domain', !!a.rightsUnknown];
+    };
+    assert.deepEqual(await rights('This film is in the public domain.'), [true, false]);
+    for (const text of ['This film is not in the public domain.', 'Some items may not be in the public domain.', "It isn't in the public domain."])
+        assert.deepEqual(await rights(text), [false, true], text);
+});

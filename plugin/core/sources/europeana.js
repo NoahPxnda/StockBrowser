@@ -19,7 +19,7 @@ function asset(r) {
         title: first(r.title) || `Europeana film ${id}`, tags: (r.dcDescription || []).join(' ').slice(0, 200),
         author: first(r.dcCreator) || first(r.dataProvider), authorUrl: '', pageUrl: r.guid || `https://www.europeana.eu/item${id}`,
         thumb: first(r.edmPreview), preview: file, previewLarge: file, duration: 0, width: 0, height: 0,
-        license: lic.license, licenseUrl: rights, credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: rights, credit: lic.credit, nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         variants: VIDEO_EXT.test(file) ? [{ quality: 'original', url: file, ext: extFromUrl(file, 'mp4') }] : [],
     };
 }

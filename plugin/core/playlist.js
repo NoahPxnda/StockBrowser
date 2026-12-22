@@ -8,7 +8,9 @@ const crypto = require('crypto');
 
 // Windows-safe file and folder names.
 function safeName(s, max = 120) {
-    const n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).replace(/[. ]+$/, '') || 'untitled';
+    const n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
+        .replace(/[\ud800-\udbff]$/, '') // the cut went through an emoji: half of one is not a valid file name
+        .replace(/[. ]+$/, '') || 'untitled';
     // Windows checks the device name before the first dot, regardless of extension.
     return n.replace(/^(con|prn|aux|nul|(?:com|lpt)[1-9¹²³]) *(?=\.|$)/i, '$1_');
 }

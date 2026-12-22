@@ -53,3 +53,11 @@ test('takes over an old empty lock file left by a crash before the pid was writt
     fs.utimesSync(file, old, old);
     assert.strictEqual(withLock(file, () => 1, { waitMs: 200 }), 1);
 });
+
+test('takes over a very old lock even when its pid now belongs to a running program', () => {
+    const file = path.join(tempDir(), 'store.lock');
+    fs.writeFileSync(file, String(process.pid));
+    const old = (Date.now() - 10 * 60000) / 1000;
+    fs.utimesSync(file, old, old);
+    assert.strictEqual(withLock(file, () => 'ran', { waitMs: 200 }), 'ran');
+});

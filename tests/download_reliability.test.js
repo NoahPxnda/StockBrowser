@@ -43,6 +43,8 @@ test('safeName is Windows-safe', () => {
     assert.equal(safeName('LPT².mp3'), 'LPT²_.mp3');
     assert.equal(safeName('concert.mp3'), 'concert.mp3');
     assert.equal(safeName(''), 'untitled');
+    assert.equal(safeName('Übung 東京 🎵'), 'Übung 東京 🎵');
+    assert.equal(safeName('a'.repeat(99) + '🎵 x', 100), 'a'.repeat(99), 'an emoji is never cut in half');
 });
 
 test('link file extension must look like an extension', () => {

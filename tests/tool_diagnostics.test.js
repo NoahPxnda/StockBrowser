@@ -179,3 +179,23 @@ test('yt-dlp successful spawn preserves final output path and safe completion', 
     assert.equal(log.rows[0].extra.exitCode, 0);
     assert.ok(!JSON.stringify(log.rows[0].extra).includes('private'));
 });
+
+test('yt-dlp: a finished file with an emoji title is kept even when its printed path is unreadable', async t => {
+    const dir = tempDir('tool-emoji-');
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const stem = path.join(dir, 'Übung 🎵 [abc] 1080p');
+    fs.writeFileSync(`${stem}.jpg`, 'here before');
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    let args;
+    const tool = new (ytdlp({ spawn: (bin, list) => { args = list; return child; } }))(settings, undefined, logger());
+    tool.find = async () => 'yt-dlp';
+    const job = tool.download('private-url', stem, { mode: 'av' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(args[args.indexOf('--encoding') + 1], 'utf-8');
+    fs.writeFileSync(`${stem}.f137.mp4`, 'stream'); fs.writeFileSync(`${stem}.mp4`, 'video');
+    child.stdout.emit('data', `${path.join(dir, 'bung  [abc] 1080p.mp4')}\n`);
+    child.emit('close', 0, null);
+    assert.equal(await job, `${stem}.mp4`);
+    assert.equal(fs.readFileSync(`${stem}.mp4`, 'utf8'), 'video');
+});

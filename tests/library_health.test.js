@@ -70,7 +70,7 @@ test('relinkEntries points each entry at its new file with one index write', () 
     lib.mutate(idx => { idx.items.a = item('a.mp4'); idx.items.b = item('b.mp4'); });
     const fa = lib.abs('moved-a.mp4'), fb = lib.abs('moved-b.mp4');
     countMutates(lib);
-    lib.relinkEntries({ a: fa, b: fb });
+    lib.relinkEntries({ a: { 'a.mp4': fa }, b: { 'b.mp4': fb } });
     assert.strictEqual(lib.calls, 1);
     const items = lib.readIndex().items;
     assert.strictEqual(lib.abs(items.a.files['720p'].file), fa);
@@ -134,4 +134,12 @@ test('316: health removal rechecks the preview, root state and recovered files',
     library.mutate(idx => { idx.items.c = item(lost); });
     await fix({ action: 'remove', keys: ['c'], offlineRoot: other, preview: [{ key: 'c', file: lost }] });
     assert.deepEqual(Object.keys(library.readIndex().items), ['a']);
+});
+
+test('relinkEntries gives each quality its own found file and leaves the others alone', () => {
+    const lib = new Library(tempSettings());
+    lib.mutate(idx => { idx.items.a = { files: { '720p': { file: 'a-720.mp4', bytes: 3 }, '1080p': { file: 'a-1080.mp4', bytes: 9 }, '4k': { file: 'a-4k.mp4', bytes: 20 } } }; });
+    lib.relinkEntries({ a: { 'a-720.mp4': lib.abs('new/a-720.mp4'), 'a-1080.mp4': lib.abs('new/a-1080.mp4') } });
+    const { files } = lib.readIndex().items.a;
+    assert.deepStrictEqual(Object.values(files).map(f => lib.abs(f.file)), ['new/a-720.mp4', 'new/a-1080.mp4', 'a-4k.mp4'].map(f => lib.abs(f)));
 });

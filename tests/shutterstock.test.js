@@ -58,6 +58,15 @@ test('a refused licence charges nothing and downloads nothing', async () => {
     assert.equal(lib.presentFiles(lib.readIndex().items['shutterstock:image:991']).length, 0);
 });
 
+test('an unclear answer to a purchase never says nothing was charged', async () => {
+    const answer = (status, json) => async () => ({ ok: status < 400, status, json });
+    const buy = fetchFn => shutterstock.license(shutterstock.asset(ROW), { key: 'tok', fetchFn, settings: tempSettings({ shutterstockKey: 'tok' }) });
+    const cut = async () => { throw new SyntaxError('Unexpected end of JSON input'); };
+    for (const fetchFn of [answer(502, cut), answer(200, cut), answer(200, async () => ({ data: [{}] }))])
+        await assert.rejects(buy(fetchFn), e => /may have been bought/.test(e.message) && !/Nothing was charged/.test(e.message));
+    await assert.rejects(buy(answer(200, async () => ({ data: [{ error: 'No credits' }] }))), /No credits\)\. Nothing was charged/);
+});
+
 test('key test uses the free subscriptions call', async () => {
     const ok = fakeFetch({ 'https://api.shutterstock.com/v2/user/subscriptions': { data: [] } });
     assert.equal((await testKey('shutterstock', 'tok', ok)).ok, true);

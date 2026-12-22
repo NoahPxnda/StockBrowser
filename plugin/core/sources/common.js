@@ -37,6 +37,7 @@ function pickVideoVariant(variants, wanted) {
 }
 
 // Creative Commons license URL or code ("by-nc", "cc0") -> label, credit needed, commercial use allowed.
+// Anything else is rightsUnknown: "Commercial use allowed only" hides it and the card says to check the rights.
 function licenseInfo(urlOrCode) {
     const u = String(urlOrCode || '').toLowerCase();
     if (/publicdomain\/zero|^cc0$/.test(u)) return { license: 'CC0', credit: false, nc: false };
@@ -46,7 +47,7 @@ function licenseInfo(urlOrCode) {
     const m = /(by(?:-nc)?(?:-sa|-nd)?)/.exec(u);
     if (m) return { license: `CC ${m[1].toUpperCase()}${nc ? ' (no commercial use)' : ''}`, credit: true, nc };
     if (/attribution/.test(u)) return { license: `CC BY${nc ? '-NC (no commercial use)' : ''}`, credit: true, nc };
-    return { license: 'See the source page', credit: true, nc: false };
+    return { license: 'See the source page', credit: true, nc: false, rightsUnknown: true };
 }
 
 // "3:29" -> 209, "1:02:03" -> 3723, "2442.98" -> 2442.98; anything else 0.

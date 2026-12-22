@@ -71,15 +71,17 @@ async function license(a, { key, fetchFn, settings }) {
         const unsent = ['ENOTFOUND', 'ECONNREFUSED'].includes(e.cause?.code);
         throw new SourceError(NAME, `Can't reach Shutterstock (${e.message}).${unsent ? ' Nothing was charged.' : ' Check your Shutterstock account before trying again: the licence may have been bought.'}`);
     }
-    const out = await res.json().catch(() => ({}));
+    const out = await res.json().catch(() => null);
+    const UNSURE = 'Check your Shutterstock account before trying again: the licence may have been bought.';
     if (res.status === 401 || res.status === 403) {
         throw new SourceError(NAME, 'Shutterstock refused the licence: the token needs the licenses.create scope and a paid API plan. Nothing was charged.', { needsKey: true });
     }
-    if (!res.ok) throw new SourceError(NAME, `Shutterstock could not license this image (${out.message || `HTTP ${res.status}`}). Nothing was charged.`);
-    const row = (out.data || [])[0] || {};
-    if (row.error || !row.download || !row.download.url) {
-        throw new SourceError(NAME, `Shutterstock could not license this image (${row.error || 'no download link'}). Nothing was charged.`);
-    }
+    // Only a clear refusal means no purchase; a server error or a cut-off answer can come after it went through.
+    const refused = res.status >= 400 && res.status < 500 && res.status !== 408;
+    if (!res.ok) throw new SourceError(NAME, `Shutterstock could not license this image (${out?.message || `HTTP ${res.status}`}). ${refused ? 'Nothing was charged.' : UNSURE}`);
+    const row = (out?.data || [])[0] || {};
+    if (row.error) throw new SourceError(NAME, `Shutterstock could not license this image (${row.error}). Nothing was charged.`);
+    if (!row.download || !row.download.url) throw new SourceError(NAME, `Shutterstock sent no download link. ${UNSURE}`);
     return { url: row.download.url, ext: 'jpg' };
 }
 

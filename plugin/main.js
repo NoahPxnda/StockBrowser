@@ -627,14 +627,20 @@ async function applyCategories(list = []) {
             steps.push({ key, category, inUse: !!file && (await bridge.inProject([file]).catch(() => [])).length > 0 });
         } catch (error) { notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message }); }
     }
-    library.batch(() => {
-        for (const { key, category, own, inUse } of steps) {
-            try {
-                const result = library.setCategory(key, category, own ? {} : { inUse });
-                if (!own && result?.moved) moved++;
-            } catch (error) { notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message }); }
-        }
-    });
+    const refuse = (key, error) => notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message });
+    try {
+        library.batch(() => {
+            for (const { key, category, own, inUse } of steps) {
+                try {
+                    const result = library.setCategory(key, category, own ? {} : { inUse });
+                    if (!own && result?.moved) moved++;
+                } catch (error) { refuse(key, error); }
+            }
+        });
+    } catch (error) { // the one write at the end failed: batch() put every file back
+        moved = 0; notMoved.length = 0;
+        for (const { key } of steps) refuse(key, error);
+    }
     return { moved, notMoved };
 }
 
@@ -853,12 +859,12 @@ function registerHandlers() {
         if (action === 'relinkPool') return { done: await bridge.relinkPool(paths, folder) };
         const wanted = [];
         for (const k of keys) {
-            const f = Object.values((items[k] || {}).files || {})[0];
-            if (f) wanted.push({ key: k, name: path.basename(f.file), size: f.bytes });
+            const e = items[k] || {}; // each quality is its own file, so each is searched for
+            for (const f of Object.values(e.files || {})) wanted.push({ key: k, ref: f.file, name: path.basename(f.file), size: f.bytes });
         }
         const found = findMovedMany(folder, wanted);
         const map = {};
-        for (const w of wanted) { const hit = found.get(`${w.name.toLowerCase()}|${w.size}`); if (hit) map[w.key] = hit; }
+        for (const w of wanted) { const hit = found.get(`${w.name.toLowerCase()}|${w.size}`); if (hit) (map[w.key] ||= {})[w.ref] = hit; }
         const done = Object.keys(map).length;
         if (done) library.relinkEntries(map);
         return { done, failed: keys.length - done };

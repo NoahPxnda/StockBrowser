@@ -171,11 +171,11 @@ test('a finished download is linked to its name, not copied', async t => {
     assert.deepStrictEqual(fs.readdirSync(path.dirname(dest)), ['clip.mp4']);
 });
 
-test('a download still saves when the drive refuses hard links', async t => {
+for (const code of ['EPERM', 'EISDIR']) test(`a download still saves when the drive refuses hard links (${code})`, async t => {
     const url = 'https://cdn.example/a.mp4';
     const lib = new Library(tempSettings(), fakeFetch({ [url]: Buffer.from('abc') }));
     const dest = path.join(tempDir(), 'clip.mp4');
-    t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no links'), { code: 'EPERM' }); });
+    t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('no links'), { code }); });
     await lib.download(url, dest, {});
     assert.strictEqual(fs.readFileSync(dest, 'utf8'), 'abc');
     assert.deepStrictEqual(fs.readdirSync(path.dirname(dest)), ['clip.mp4']);

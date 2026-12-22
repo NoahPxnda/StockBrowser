@@ -103,11 +103,25 @@ test('addToPath keeps the old value and adds the folder once', () => {
 test('Chunk 128: a failed PATH query writes nothing; a missing PATH is created', async () => {
     const { setUserPath } = require('../plugin/core/ytdlpinstall');
     const calls = [];
-    await assert.rejects(setUserPath('C:\d', async a => { calls.push(a[0]); throw new Error('Access is denied'); }));
-    assert.deepStrictEqual(calls, ['query']);
+    const run = answer => async (script, env) => { calls.push(env.SB_PATH || 'read'); return answer(); };
+    await assert.rejects(setUserPath('C:/d', { run: run(() => { throw new Error('Access is denied'); }) }));
+    assert.deepStrictEqual(calls, ['read']);
     calls.length = 0;
-    await setUserPath('C:\d', async a => { calls.push(a[0]); if (a[0] === 'query') throw new Error('ERROR: The system was unable to find the specified registry key or value.'); return ''; });
-    assert.deepStrictEqual(calls, ['query', 'add']);
+    await setUserPath('C:/d', { run: run(() => '') });
+    assert.deepStrictEqual(calls, ['read', 'C:/d']);
+});
+
+test('PATH keeps accented letters, emoji and %variables% (a throwaway registry key)', { skip: process.platform !== 'win32' }, async t => {
+    const { setUserPath } = require('../plugin/core/ytdlpinstall');
+    const { execFileSync } = require('node:child_process');
+    const key = `Software\\StockBrowserTest-${process.pid}`, before = '%USERPROFILE%\\bin;C:\\Jürgen\\Übung 東京 🎵';
+    const ps = script => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: { ...process.env, SB_KEY: key } }).toString().trim();
+    t.after(() => ps('[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKey($env:SB_KEY, $false)'));
+    await setUserPath(before, { key });
+    await setUserPath('C:\\new', { key });
+    const saved = ps("$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($env:SB_KEY); $k.GetValueKind('Path').ToString()+' '+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($k.GetValue('Path','','DoNotExpandEnvironmentNames')))").split(' ');
+    assert.equal(saved[0], 'ExpandString');
+    assert.equal(Buffer.from(saved[1], 'base64').toString('utf8'), `${before};C:\\new`);
 });
 
 // Chunk 260: Deno, the JavaScript runtime yt-dlp needs for YouTube.

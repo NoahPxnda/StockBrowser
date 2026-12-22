@@ -31,7 +31,7 @@ function asset(page, kind) {
         thumb: clean(ii.thumburl), preview: kind === 'image' ? clean(ii.thumburl) : url, previewLarge: kind === 'image' ? clean((ii.responsiveUrls || {})['2'] || ii.thumburl) : url,
         duration: ii.duration || 0, width: ii.width || 0, height: ii.height || 0,
         license: short || lic.license, licenseUrl: (meta.LicenseUrl || {}).value || ii.descriptionurl || '',
-        credit: (meta.AttributionRequired || {}).value !== 'false' && !/public domain|cc0/i.test(short), nc: lic.nc,
+        credit: (meta.AttributionRequired || {}).value !== 'false' && !/public domain|cc0/i.test(short), nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         variants: url ? [{ quality: 'original', url, ext: extFromUrl(url, 'bin'), bytes: ii.size || null, width: ii.width, height: ii.height }] : [],
     };
 }

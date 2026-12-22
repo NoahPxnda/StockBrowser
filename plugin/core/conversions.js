@@ -7,7 +7,8 @@
 // beside: the copy sits next to its original instead of in <library>/Converted; the clean-up never deletes those.
 const fs = require('fs');
 const path = require('path');
-const { readJson, replaceFileSync } = require('./jsonfile');
+const { readJson, writeJsonAtomic } = require('./jsonfile');
+const { withLock } = require('./reviewlock');
 const Opts = require('./convertopts');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -21,7 +22,7 @@ class Conversions {
 
     get file() { return path.join(this.dir(), 'conversions.json'); }
 
-    // Parsed once; only write() changes the file, so the Resolve poll doesn't re-read it every 4 s.
+    // Parsed once, so the Resolve poll doesn't re-read it every 4 s; change() reads it again before it writes.
     read() {
         if (this.cached && this.cached.file === this.file) return this.cached.data;
         const d = readJson(this.file, null);
@@ -30,36 +31,38 @@ class Conversions {
         return data;
     }
 
-    write(data) {
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(data));
-        replaceFileSync(tmp, this.file);
-        this.cached = { file: this.file, data };
-        this.absent = null;
+    // Every change: locked and on the file as it is now, so two open panels keep each other's records.
+    // fn(data) returns false when there is nothing to save.
+    change(fn) {
+        return withLock(`${this.file}.lock`, () => {
+            this.cached = null; this.absent = null;
+            const data = this.read();
+            try { if (fn(data) !== false) writeJsonAtomic(this.file, data); }
+            catch (error) { this.cached = null; throw error; }
+        });
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).
     record(out, { source, key = '', profile, options, beside }, project, now = Date.now()) {
-        const d = this.read();
-        const e = d.files[out] || { projects: {} };
-        Object.assign(e, { source, key, profile });
-        if (options) e.options = options; else delete e.options;
-        if (beside) e.beside = true;
-        delete e.removed;
-        if (project && project.id) e.projects[project.id] = { name: project.name || '', lastSeen: now };
-        else e.keep = true;
-        d.files[out] = e;
-        this.write(d);
+        this.change(d => {
+            const e = d.files[out] || { projects: {} };
+            Object.assign(e, { source, key, profile });
+            if (options) e.options = options; else delete e.options;
+            if (beside) e.beside = true;
+            delete e.removed;
+            if (project && project.id) e.projects[project.id] = { name: project.name || '', lastSeen: now };
+            else e.keep = true;
+            d.files[out] = e;
+        });
     }
 
     // The converter made `out` from `source` (no project yet): remembers what it is, so the same conversion is found
     // again and a different one never takes its name. A record that exists is left as it is.
     claim(out, { source, profile, options, beside }) {
-        const d = this.read();
-        if (d.files[out] && d.files[out].source === source && d.files[out].profile === profile) return;
-        d.files[out] = { source, key: '', profile, ...(options ? { options } : {}), ...(beside ? { beside: true } : {}), projects: {} };
-        this.write(d);
+        this.change(d => {
+            if (d.files[out] && d.files[out].source === source && d.files[out].profile === profile) return false;
+            d.files[out] = { source, key: '', profile, ...(options ? { options } : {}), ...(beside ? { beside: true } : {}), projects: {} };
+        });
     }
 
     // The copy made from this source with this profile and these options (in `dir` when given), or null.
@@ -78,34 +81,32 @@ class Conversions {
     // This project is open now. Cheap to call often.
     seen(project, now = Date.now()) {
         if (!project || !project.id) return;
-        const d = this.read();
-        let changed = false;
-        for (const e of Object.values(d.files)) {
-            const p = e.projects[project.id];
-            if (p && (now - p.lastSeen > SEEN_EVERY || (project.name && p.name !== project.name))) {
-                p.lastSeen = now;
-                if (project.name) p.name = project.name;
-                changed = true;
-            }
-        }
-        if (changed) this.write(d);
+        const due = d => Object.values(d.files).map(e => e.projects[project.id])
+            .filter(p => p && (now - p.lastSeen > SEEN_EVERY || (project.name && p.name !== project.name)));
+        if (!due(this.read()).length) return;
+        this.change(d => {
+            const list = due(d);
+            for (const p of list) { p.lastSeen = now; if (project.name) p.name = project.name; }
+            return list.length > 0;
+        });
     }
 
     // Deletes converted copies no project has had open for `days` days, but only when the file they were made
     // from is still there to make them again. Returns the paths removed.
     sweep(days = 30, now = Date.now()) {
-        const d = this.read();
         const gone = [];
-        for (const [out, e] of Object.entries(d.files)) {
-            const used = Object.values(e.projects);
-            if (e.keep || e.beside || e.removed || !used.length) continue;
-            if (used.some(p => now - p.lastSeen < days * DAY)) continue;
-            if (!e.source || !fs.existsSync(e.source)) continue;
-            try { fs.rmSync(out, { force: true }); } catch { continue; }
-            e.removed = true;
-            gone.push(out);
-        }
-        if (gone.length) this.write(d);
+        this.change(d => {
+            for (const [out, e] of Object.entries(d.files)) {
+                const used = Object.values(e.projects);
+                if (e.keep || e.beside || e.removed || !used.length) continue;
+                if (used.some(p => now - p.lastSeen < days * DAY)) continue;
+                if (!e.source || !fs.existsSync(e.source)) continue;
+                try { fs.rmSync(out, { force: true }); } catch { continue; }
+                e.removed = true;
+                gone.push(out);
+            }
+            return gone.length > 0;
+        });
         return gone;
     }
 
@@ -127,8 +128,10 @@ class Conversions {
     }
 
     restored(out) {
-        const d = this.read();
-        if (d.files[out]) { delete d.files[out].removed; this.write(d); }
+        this.change(d => {
+            if (!d.files[out]) return false;
+            delete d.files[out].removed;
+        });
     }
 }
 

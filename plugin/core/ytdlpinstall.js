@@ -21,15 +21,18 @@ function addToPath(current, dir) {
     return [...parts, dir].join(';');
 }
 
-const defaultReg = args => new Promise((res, rej) => execFile('reg', args, { windowsHide: true }, (e, out) => e ? rej(e) : res(String(out))));
+// Values travel as environment variables and Base64: reg.exe answers in the console code page, which breaks letters like ü.
+const powershell = (script, env) => new Promise((res, rej) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${script}`],
+    { windowsHide: true, env: { ...process.env, ...env } }, (e, out) => e ? rej(e) : res(String(out).trim())));
+const READ_PATH = `$k=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($env:SB_KEY); if($k){[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$k.GetValue('Path','','DoNotExpandEnvironmentNames')))}`;
+const WRITE_PATH = `$k=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($env:SB_KEY); $k.SetValue('Path',$env:SB_PATH,'ExpandString'); $k.Close()`;
 
 // shortcut: writes HKCU\Environment directly without broadcasting WM_SETTINGCHANGE, so an already-open Explorer
 // hands the new PATH only to terminals opened after the next sign-in; upgrade to a broadcast if that bites.
-async function setUserPath(dir, reg = defaultReg) {
-    let current = '';
-    try { current = (/Path\s+REG_(?:EXPAND_)?SZ\s+(.*)/i.exec(await reg(['query', 'HKCU\\Environment', '/v', 'Path'])) || [])[1] || ''; } catch (e) { if (!/unable to find/i.test(String(e.message) + String(e.stderr))) throw e; /* no user PATH yet */ }
+async function setUserPath(dir, { run = powershell, key = 'Environment' } = {}) {
+    const current = Buffer.from(await run(READ_PATH, { SB_KEY: key }), 'base64').toString('utf8'); // '' = no user PATH yet
     const next = addToPath(current.trim(), dir);
-    if (next) await reg(['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', next, '/f']);
+    if (next) await run(WRITE_PATH, { SB_KEY: key, SB_PATH: next });
 }
 
 const folderBin = dir => path.join(dir, 'yt-dlp', 'yt-dlp.exe');

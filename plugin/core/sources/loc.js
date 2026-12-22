@@ -13,10 +13,11 @@ const itemId = url => (/\/item\/([^/?#]+)/.exec(url || '') || [])[1] || '';
 
 function rightsOf(statement) {
     const s = text(statement);
-    if (/no known copyright|public domain|not in copyright/i.test(s)) return { license: 'Public domain', credit: false, nc: false };
+    const notPublic = /(?:\bnot\b|n[’']t\b)[^.;]*public domain/i.test(s); // "is not in the public domain"
+    if (/no known copyright|not in copyright/i.test(s) || (/public domain/i.test(s) && !notPublic)) return { license: 'Public domain', credit: false, nc: false, rightsUnknown: false };
     const cc = /creativecommons\.org\S*/i.exec(s);
-    if (cc) return licenseInfo(cc[0]);
-    return { license: 'Rights vary: see the Library of Congress page', credit: true, nc: false };
+    if (cc) return { rightsUnknown: false, ...licenseInfo(cc[0]) };
+    return { license: 'Rights vary: see the Library of Congress page', credit: true, nc: false, rightsUnknown: true };
 }
 
 function asset(r) {
@@ -28,7 +29,7 @@ function asset(r) {
         title: text(r.title) || `Library of Congress film ${id}`, tags: text(r.subject || r.description).slice(0, 200),
         author: text(r.contributor || r.contributors).slice(0, 80), authorUrl: '', pageUrl: `https://www.loc.gov/item/${id}/`,
         thumb: img || '', preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
-        license: lic.license, licenseUrl: `https://www.loc.gov/item/${id}/`, credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: `https://www.loc.gov/item/${id}/`, credit: lic.credit, nc: lic.nc, rightsUnknown: lic.rightsUnknown,
         lazy: true, variants: [],
     };
 }

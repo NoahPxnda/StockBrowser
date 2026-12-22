@@ -124,3 +124,31 @@ test('same-time index replacements by a second panel preserve both writes', () =
     first.mutate(add('a:video:3'));
     assert.deepEqual(Object.keys(new Library(settings).readIndex().items).sort(), ['a:video:2', 'a:video:3']);
 });
+
+for (const why of ['the index cannot be saved', 'another panel saved meanwhile']) test(`a batch of category moves puts every file back when ${why}`, () => {
+    const path = require('path');
+    const settings = tempSettings(), lib = new Library(settings);
+    const keys = ['a:audio:1', 'a:audio:2'];
+    for (const [i, key] of keys.entries()) {
+        const asset = { key, id: String(i), source: 'a', kind: 'audio', category: 'music', title: key }, file = path.join(lib.saveDir(asset), `${i}.mp3`);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, 'x'); fs.writeFileSync(file.replace('.mp3', '.txt'), 'note');
+        lib.mutate(idx => { idx.items[key] = { asset, files: { original: { file: lib.ref(file), bytes: 1 } } }; });
+    }
+    const files = () => fs.readdirSync(lib.root, { recursive: true }).filter(f => /\.(mp3|txt)$/.test(f)).sort();
+    const before = files(), real = fs.renameSync;
+    let movedFirst = false;
+    if (why.startsWith('the index')) fs.renameSync = (from, to) => { if (String(to).endsWith('library.json')) throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); return real(from, to); };
+    try {
+        assert.throws(() => lib.batch(() => {
+            for (const key of keys) lib.setCategory(key, 'sfx');
+            movedFirst = files().join() !== before.join();
+            if (why.startsWith('another')) new Library(settings).mutate(add('b:video:9'));
+        }), why.startsWith('the index') ? /disk full/ : /another open panel/);
+    } finally { fs.renameSync = real; }
+    assert.ok(movedFirst, 'the files had moved');
+    assert.deepEqual(files(), before);
+    const idx = lib.readIndex();
+    for (const key of keys) { assert.equal(idx.items[key].asset.category, 'music'); assert.equal(lib.presentFiles(idx.items[key]).length, 1); }
+    assert.equal(!!idx.items['b:video:9'], why.startsWith('another'));
+});

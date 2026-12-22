@@ -77,11 +77,11 @@ function occupiedStem(candidate, names) {
     return names.some(name => name.toLowerCase().startsWith(base) && !name.endsWith('.part'));
 }
 
-// Same folder, so a hard link gives the finished name with no second write. Drives without hard links (FAT, exFAT) copy.
+// Same folder, so a hard link gives the finished name with no second write. Drives without hard links (FAT, exFAT: EISDIR on Windows) copy.
 function linkOrCopy(from, to) {
     try { fs.linkSync(from, to); }
     catch (e) {
-        if (!['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'].includes(e.code)) throw e;
+        if (!['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK', 'EISDIR'].includes(e.code)) throw e;
         fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
     }
 }
@@ -191,14 +191,37 @@ class Library {
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
     // keepFiles: the change cannot add or remove files on disk (touch, usage marks), so the file-presence caches stay.
     // batch(fn): the mutates inside edit the cached index and write it once at the end (synchronous code only).
+    // When that write fails nothing is kept: files setCategory moved go back to where the saved index has them.
     batch(fn) {
         if (this.batching) return fn();
         if (!this.indexCache) this.mutate(() => {}); // a missing file would otherwise lose the in-memory edits
-        this.batching = true; this.batchDirty = false;
+        const edited = this.readIndex();
+        this.batching = true; this.batchDirty = false; this.batchMoves = [];
         try { return fn(); }
         finally {
             this.batching = false;
-            if (this.batchDirty) { this.batchDirty = false; this.mutate(() => {}, { keepFiles: true }); }
+            if (this.batchDirty) {
+                this.batchDirty = false;
+                try {
+                    this.mutate(idx => { if (idx !== edited) throw new Error('The Library was changed by another open panel. Try again.'); }, { keepFiles: true });
+                } catch (error) {
+                    this.indexCache = null;
+                    for (const moved of this.batchMoves.reverse()) this.putBack(moved);
+                    this.presence.clear(); this.dirStamp.clear();
+                    throw error;
+                }
+            }
+        }
+    }
+
+    // moved: old ref -> new ref. Returns moved files (and their usage .txt) to the paths the saved index still has.
+    putBack(moved) {
+        for (const [oldRef, newRef] of moved) {
+            try {
+                const from = this.abs(newRef), to = this.abs(oldRef);
+                moveFile(from, to);
+                if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
+            } catch { /* left where it is */ }
         }
     }
 
@@ -775,12 +798,13 @@ class Library {
         });
     }
 
-    // Points an entry's files at a found file (relink after a move).
-    // fileByKey: { key: absolute path of the found file }
-    relinkEntries(fileByKey) {
+    // Points an entry's files at the found ones (relink after a move); a file that was not found keeps its old path.
+    // foundByKey: { key: { stored file ref: absolute path of the found file } }
+    relinkEntries(foundByKey) {
         this.mutate(idx => {
-            for (const [key, file] of Object.entries(fileByKey)) {
-                for (const f of Object.values((idx.items[key] || {}).files || {})) f.file = this.ref(file);
+            for (const [key, found] of Object.entries(foundByKey)) {
+                const e = idx.items[key] || {};
+                for (const f of Object.values(e.files || {})) if (Object.hasOwn(found, f.file)) f.file = this.ref(found[f.file]);
             }
         });
     }
@@ -843,20 +867,15 @@ class Library {
         } catch (error) {
             // Files that did move must still be found in the index.
             if (moved.size) this.mutate(idx => applyMoved(idx, idx.items[key]), { keepFiles: true });
+            if (this.batching) this.batchMoves.push(moved);
             throw error;
         }
         try { saveCategory(); }
         catch (error) {
-            // The index still points at the old paths: put the moved files (and their usage .txt) back there.
-            for (const [oldRef, newRef] of moved) {
-                try {
-                    const from = this.abs(newRef), to = this.abs(oldRef);
-                    moveFile(from, to);
-                    if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
-                } catch { /* left where it is */ }
-            }
+            this.putBack(moved);
             throw error;
         }
+        if (this.batching) this.batchMoves.push(moved);
         return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
     }
 

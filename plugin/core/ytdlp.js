@@ -342,7 +342,7 @@ class YtDlp {
         this.guardYouTube(linkFor(videoId));
         const bin = await this.find();
         const args = [...this.baseArgs({ auth: true }), '--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
-            '--print', 'after_move:filepath',
+            '--encoding', 'utf-8', '--print', 'after_move:filepath', // else Windows' code page drops accents and emoji from the printed path
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
             ...formatArgs(opts), '-o', `${stem.replace(/%/g, '%%')}.%(ext)s`];
         const ff = await this.ffmpegPath();
@@ -358,6 +358,7 @@ class YtDlp {
             try { p = spawn(bin, args, { windowsHide: true }); }
             catch (error) { finish?.(error, exitDetail(error)); reject(error); return; }
             this.children.add(p);
+            p.stdout.setEncoding?.('utf8'); // a letter can be split over two chunks
             let cancelled = false;
             const onAbort = () => { cancelled = true; killTree(p); };
             if (signal) signal.addEventListener('abort', onAbort, { once: true });
@@ -396,6 +397,11 @@ class YtDlp {
                     return reject(error);
                 }
                 if (out.trim() && fs.existsSync(out.trim())) finalPath = out.trim();
+                // Finished, but the printed path was unreadable: the one whole new file is the download, never a leftover.
+                if (code === 0 && !finalPath) {
+                    const whole = stemFiles(stem).filter(f => !before.has(f) && !/\.(?:part|ytdl|temp)\b|\.f\d+(?:-\d+)?\.\w+$/i.test(f.slice(stem.length)));
+                    if (whole.length === 1) finalPath = whole[0];
+                }
                 if (code === 0 && finalPath) { finish?.(null, { exitCode: 0, timeout: false, cancelled: false }); return resolve(finalPath); }
                 if (stalled) {
                     removeLeftovers(stem, before);

@@ -20,7 +20,7 @@ function asset(u) {
         pageUrl: u.file_page_url || `https://ccmixter.org/files/${u.user_name}/${u.upload_id}`,
         thumb: '', thumbLarge: '', preview: audio[0] ? audio[0].download_url : '', previewLarge: audio[0] ? audio[0].download_url : '',
         duration: audio[0] ? seconds(audio[0].file_format_info.ps) : 0, width: 0, height: 0,
-        license: lic.license, licenseUrl: u.license_url || '', credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: u.license_url || '', credit: lic.credit, nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         variants: audio.map(f => ({ quality: f.file_format_info['default-ext'] === 'mp3' ? 'hq-mp3' : 'original', url: f.download_url, ext: f.file_format_info['default-ext'] || 'mp3' })),
     };
 }

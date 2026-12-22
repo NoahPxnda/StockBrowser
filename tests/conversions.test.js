@@ -95,3 +95,14 @@ test('find: matches only the same source, profile and options (defaults count as
     assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 23 }, path.dirname(out)), out);
     assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 23 }, path.dirname(src)), null, 'other folder');
 });
+
+test('two open panels keep each other\'s records', () => {
+    const { c: a, src, out } = setup(), other = path.join(path.dirname(out), 'second.mov');
+    const b = new Conversions(() => path.dirname(src));
+    a.read(); b.read();
+    a.record(out, { source: src, key: 'k', profile: 'dnxhr' }, { id: 'P1', name: 'Film' });
+    b.record(other, { source: src, key: 'k', profile: 'prores' }, { id: 'P2', name: 'Other' });
+    a.restored(out);
+    assert.deepEqual(Object.keys(new Conversions(() => path.dirname(src)).read().files).sort(), [out, other].sort());
+    assert.deepEqual(fs.readdirSync(path.dirname(a.file)).filter(f => /\.(tmp|lock)/.test(f)), []);
+});

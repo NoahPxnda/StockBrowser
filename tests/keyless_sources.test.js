@@ -31,6 +31,7 @@ test('license codes and URLs', () => {
     assert.equal(licenseInfo('https://creativecommons.org/licenses/by-nc-sa/3.0/').nc, true);
     assert.equal(licenseInfo('https://creativecommons.org/licenses/by/4.0/').license, 'CC BY');
     assert.equal(licenseInfo('by-nc-nd').license, 'CC BY-NC-ND (no commercial use)');
+    assert.equal(licenseInfo('').rightsUnknown, true);
 });
 
 test('canonical keys for links into sites we search directly', () => {
@@ -270,4 +271,9 @@ test('a refusal from a site without a key does not mention a key', async () => {
         await assert.rejects(getJson(f, 'NASA', 'https://x'), e => !e.needsKey && !/key/i.test(e.message) && /NASA refused the request/.test(e.message));
         await assert.rejects(getJson(f, 'Pexels', 'https://x'), e => e.needsKey && /rejected the API key/.test(e.message));
     }
+});
+
+test('unknown rights are marked and hidden by "commercial use only"', () => {
+    const odd = openverse.audioAsset({ ...OV_JAMENDO, license: 'odd', license_url: '' }), known = openverse.audioAsset({ ...OV_JAMENDO, license: 'by', license_url: '' });
+    assert.deepEqual(applyFilters([odd, known], { commercialOnly: true }), [known]);
 });

@@ -28,7 +28,7 @@ function asset(doc, kind) {
         thumb: `https://archive.org/services/img/${encodeURIComponent(id)}`, thumbIsArt: kind === 'audio',
         preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0,
-        license: lic.license, licenseUrl: doc.licenseurl || '', credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: doc.licenseurl || '', credit: lic.credit, nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         lazy: true, variants: [],
     };
 }

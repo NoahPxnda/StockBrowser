@@ -246,3 +246,14 @@ test('257: the earlier drop can still be undone after a stopped one', async t =>
     dropImport.undoDrop(r.lastDrop, { settings: e.settings, organization: e.org, folderSource: folders });
     assert.deepEqual(e.settings.get('linkedPaths'), []);
 });
+
+test('nested and separate dropped folders keep their tree: each file once, under the outermost folder', async t => {
+    const e = await env(t, { Vid: 'video' });
+    const box = path.join(e.inbox, 'Box'), solo = path.join(e.inbox, 'Boxer');
+    make(box, ['top.mp4', 'Inner/Deep/a.mp4', 'Inner/b.mp4']); make(solo, ['c.mp4']); make(path.join(e.inbox, 'None'), ['readme.xyz']);
+    const { treeOf } = dropImport, file = f => ({ path: f, name: path.basename(f) });
+    const tops = [path.join(box, 'Inner'), solo, box, path.join(e.inbox, 'None')].map(p => ({ path: p, dir: true })).concat([{ path: path.join(box, 'top.mp4'), dir: false }]);
+    const files = new Map([path.join(box, 'top.mp4'), path.join(box, 'Inner/Deep/a.mp4'), path.join(box, 'Inner/b.mp4'), path.join(solo, 'c.mp4')].map(f => [path.resolve(f).toLowerCase(), file(f)]));
+    const shape = n => n.dir ? { [n.name]: n.children.map(shape) } : path.basename(n.path);
+    assert.deepEqual(treeOf(tops, files).map(shape), [{ Boxer: ['c.mp4'] }, { Box: [{ Inner: ['b.mp4', { Deep: ['a.mp4'] }] }, 'top.mp4'] }]);
+});

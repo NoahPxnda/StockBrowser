@@ -115,9 +115,21 @@ function wavDuration(file) {
 // The dropped tree dropplan reads: file nodes under their folders, drop order for tops, names within.
 function treeOf(tops, files) {
     const tree = [];
-    const folders = tops.filter(t => t.dir); // a drop of thousands of loose files stays linear
+    const dropped = new Set(tops.filter(t => t.dir).map(t => norm(t.path)));
+    // The outermost dropped folder at or above a normalised folder ('' = none), remembered per folder: one pass over
+    // the files however many folders were dropped.
+    const owners = new Map();
+    const ownerOf = dir => {
+        if (!owners.has(dir)) { const up = path.dirname(dir); owners.set(dir, (up !== dir && ownerOf(up)) || (dropped.has(dir) ? dir : '')); }
+        return owners.get(dir);
+    };
+    const filesOf = new Map();
+    for (const f of files.values()) {
+        const owner = ownerOf(path.dirname(norm(f.path)));
+        if (owner) (filesOf.get(owner) || filesOf.set(owner, []).get(owner)).push(f);
+    }
     for (const top of tops) {
-        if (folders.some(o => o !== top && inside(top.path, o.path))) continue;
+        if (ownerOf(path.dirname(norm(top.path)))) continue; // inside another dropped folder
         if (!top.dir) { const f = files.get(norm(top.path)); if (f) tree.push(f); continue; }
         const root = { name: path.basename(top.path), path: top.path, dir: true, children: [] };
         const dirs = new Map([[norm(top.path), root]]);
@@ -126,7 +138,7 @@ function treeOf(tops, files) {
             if (!node) { node = { name: path.basename(dir), path: dir, dir: true, children: [] }; dirs.set(norm(dir), node); folder(path.dirname(dir)).children.push(node); }
             return node;
         };
-        for (const f of files.values()) if (inside(f.path, top.path)) folder(path.dirname(f.path)).children.push(f);
+        for (const f of filesOf.get(norm(top.path)) || []) folder(path.dirname(f.path)).children.push(f);
         for (const node of dirs.values()) node.children.sort((a, b) => NATURAL.compare(a.name, b.name));
         if (root.children.length) tree.push(root);
     }
@@ -370,4 +382,4 @@ function undoDrop(revision, { settings, organization, folderSource }) {
     return doc;
 }
 
-module.exports = { walkDrop, wavDuration, snapshotOf, importDrop, replanDrop, undoDrop, kindOf };
+module.exports = { walkDrop, wavDuration, snapshotOf, importDrop, replanDrop, undoDrop, kindOf, treeOf };

@@ -27,7 +27,7 @@ function soundAsset(s) {
         thumb: s.images?.waveform_m || s.images?.waveform_l || '', thumbLarge: s.images?.waveform_l || s.images?.waveform_m || '',
         preview: pv['preview-hq-mp3'] || pv['preview-lq-mp3'] || '', previewLarge: pv['preview-hq-mp3'] || '',
         duration: s.duration || 0, width: 0, height: 0,
-        license: lic.license, licenseUrl: s.license || '', credit: lic.credit, nc: lic.nc,
+        license: lic.license, licenseUrl: s.license || '', credit: lic.credit, nc: lic.nc, rightsUnknown: !!lic.rightsUnknown,
         variants,
     };
 }

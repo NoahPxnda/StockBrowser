@@ -56,7 +56,7 @@ const tone = name => TONES[name] || null;
 function appearance(s) {
     const vars = {};
     const d = derive(s.accent);
-    if (d) Object.assign(vars, { '--accent': d.accent, '--accent-ink': d.accentInk, '--accent-soft': d.soft, '--accent-line': d.line, '--accent-ring': d.ring });
+    if (d && !s.pageColors) Object.assign(vars, { '--accent': d.accent, '--accent-ink': d.accentInk, '--accent-soft': d.soft, '--accent-line': d.line, '--accent-ring': d.ring });
     const ph = derive(s.playheadColor);
     if (ph) vars['--ph-color'] = ph.accent;
     const w = Math.round(Number(s.playheadWidth));

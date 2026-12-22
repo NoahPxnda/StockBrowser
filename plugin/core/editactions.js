@@ -24,7 +24,7 @@
     const quote = s => `“${s.length > 44 ? s.slice(0, 18).trimEnd() + '…' + s.slice(-24).trimStart() : s}”`;
 
     // Index = the stored colour tag.
-    const COLOURS = [['None', 'var(--line-2)'], ['Red', 'var(--danger)'], ['Orange', 'var(--accent)'], ['Yellow', '#e9c25a'], ['Green', 'var(--ok)'], ['Indigo', '#7c78e8'], ['Purple', '#c9a4f5']]
+    const COLOURS = [['None', 'var(--line-2)'], ['Red', 'var(--danger)'], ['Orange', 'var(--tag-2)'], ['Yellow', '#e9c25a'], ['Green', 'var(--ok)'], ['Indigo', '#7c78e8'], ['Purple', '#c9a4f5']]
         .map(([name, css], value) => ({ value, name, css }));
 
     const row = (id, label, extra = {}) => ({ id, label, ...extra });

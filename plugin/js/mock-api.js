@@ -52,7 +52,7 @@
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeMusic: 'off', normalizeSounds: 'off', normalizeVideo: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
         // Chunk 219 defaults.
-        textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, randomizerColorsOnly: true, showUngroupedBelow: true, autoLoadMore: true, showAppearancePage: false,
+        textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, randomizerColorsOnly: true, showUngroupedBelow: true, autoLoadMore: true, showAppearancePage: false, pageColors: false,
     };
     if (mockSetup === 'fresh') settings.localFolders = [];
     // The welcome page only shows with ?fresh: a brand-new install with no keys and no ffmpeg.

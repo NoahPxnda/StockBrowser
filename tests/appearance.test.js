@@ -76,6 +76,13 @@ test('Chunk 216: Graphite accent tokens come from the primary colour', () => {
     assert.deepStrictEqual(appearance({ ...DEFAULTS, panelTone: 'warm', cardRound: 16 }).vars, {});
 });
 
+test('page colors leave the accent to the stylesheet', () => {
+    const { vars } = appearance({ accent: '#123456', playheadColor: '#654321', pageColors: true });
+    assert.deepStrictEqual(Object.keys(vars).filter(k => k.startsWith('--accent')), []);
+    assert.strictEqual(vars['--ph-color'], '#654321');
+    assert.deepStrictEqual(appearance({ accent: '#123456', pageColors: false }), appearance({ accent: '#123456' }));
+});
+
 test('theme defaults to dark, saves light, rejects unknown values', () => {
     const { Settings } = require('../plugin/core/settings');
     const s = new Settings(path.join(tempDir(), 'settings.json'));

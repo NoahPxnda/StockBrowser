@@ -1880,7 +1880,7 @@ body.editing .edit-panel.drop-on { box-shadow: inset 0 0 0 2px var(--accent), 0 
 body.editing .pv { position: relative; }
 body.editing .pv::after { content: ""; display: block !important; position: absolute; inset: -3px; width: auto; height: auto; margin: 0; transform: none; background: none; border: 2px dashed var(--accent); border-radius: calc(var(--r-art) + 6px); pointer-events: none; animation: pvpulse 1.2s ease-in-out infinite; z-index: 4; }
 body.editing .sec.pv::after, body.editing .fr.band.pv::after { border-radius: var(--r-lg); inset: -6px; }
-@keyframes pvpulse { 50% { border-color: rgba(232,116,63,.35); } }
+@keyframes pvpulse { 50% { border-color: var(--accent-pulse, rgba(232,116,63,.35)); } }
 .pv-chip { position: fixed; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: rgba(30,19,13,.95); border: 1px solid var(--accent-line); color: #f1c9b6; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: none; white-space: nowrap; }
 .pv-chip b { color: var(--accent); font-weight: 600; }
 #cardMenu.dropmenu { min-width: 280px; max-width: 360px; }
@@ -2247,3 +2247,42 @@ dialog.dlg.rc-dlg.src-open { --p: 264px; }
 .rc-src label { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r); cursor: pointer; } .rc-src label:hover { background: var(--hover); }
 .rc-src label.sec { font-weight: 600; margin-top: 6px; } .rc-src label.all { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 0; } .rc-src label.g { padding-left: 26px; }
 .rc-src .n { margin-left: auto; font: 11px var(--mono); color: var(--text-3); flex: none; } .rc-src input { accent-color: var(--accent); flex: none; }
+
+/* ---------- page colors (Settings, Developer; off = none of this applies) ---------- */
+/* Fixed tones of each Scope's hue at equal lightness. js/app.js sets data-page-scope, js/settings.js the class. */
+html.page-colors { --accent: #eea47a; --pc-head: #40261e; --pc-sub: #2c1c17; --pc-fade: #1b1412; --pc-quiet: #b7a7a2; }
+html.page-colors[data-page-scope="folders"] { --accent: #81b8ec; --pc-head: #1c3042; --pc-sub: #16222d; --pc-fade: #12171b; --pc-quiet: #a1acb7; }
+html.page-colors[data-page-scope="disk"] { --accent: #72c7b5; --pc-head: #12352e; --pc-sub: #102521; --pc-fade: #101816; --pc-quiet: #9eafab; }
+html.page-colors[data-page-scope="collections"] { --accent: #dcc07a; --pc-head: #362d13; --pc-sub: #262010; --pc-fade: #181610; --pc-quiet: #b0aa9d; }
+html.page-colors[data-theme="light"] { --accent: #c57544; --pc-head: #f7d6cb; --pc-sub: #fbe6df; --pc-fade: #f8f0ed; --pc-quiet: #674f47; }
+html.page-colors[data-theme="light"][data-page-scope="folders"] { --accent: #4a91d1; --pc-head: #cae1f8; --pc-sub: #dfedfc; --pc-fade: #edf3f8; --pc-quiet: #465768; }
+html.page-colors[data-theme="light"][data-page-scope="disk"] { --accent: #00a38d; --pc-head: #c3e7de; --pc-sub: #daf1eb; --pc-fade: #ebf4f2; --pc-quiet: #405c55; }
+html.page-colors[data-theme="light"][data-page-scope="collections"] { --accent: #aa8722; --pc-head: #e9ddc1; --pc-sub: #f2ebd9; --pc-fade: #f4f2ea; --pc-quiet: #5d543f; }
+/* Settings sets its own --accent, so the shades of it are worked out again there. */
+html.page-colors, html.page-colors #settings {
+    --accent-ink: #0d0d10; --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent); --accent-line: color-mix(in srgb, var(--accent) 45%, transparent);
+    --accent-ring: color-mix(in srgb, var(--accent) 24%, transparent); --accent-pulse: color-mix(in srgb, var(--accent) 35%, transparent);
+    --accent-text: var(--accent-ink); --accent-tint: var(--accent-soft); --accent-edge: var(--accent-line);
+    --tag-2: #e8743f; /* the orange color tag stays orange on every page */
+}
+html.page-colors .titlebar, html.page-colors .top { background: var(--pc-head); }
+html.page-colors .top { border-bottom-color: var(--pc-head); }
+html.page-colors .subbar { background: linear-gradient(180deg, var(--pc-sub), var(--pc-fade) 70%, var(--bg)) padding-box; border-bottom-color: var(--bg); }
+html.page-colors #scopeTabs, html.page-colors .search { border-color: transparent; }
+html.page-colors #scopeTabs button[data-scope].on { background: var(--accent); color: var(--accent-ink); font-weight: 600; box-shadow: none; }
+html.page-colors #scopeTabs button.on svg { color: inherit; }
+html.page-colors .top .kinds button:not(.on, [aria-checked="true"], :hover), html.page-colors .top .resolve-stat, html.page-colors .titlebar span { color: var(--pc-quiet); }
+html.page-colors .tree .ti.on { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+html.page-colors .fpanel .pill.y { color: var(--accent); }
+/* Spots that write the orange directly. */
+html.page-colors .strk .st .mark-band { background: color-mix(in srgb, var(--accent) 13%, transparent); border-color: color-mix(in srgb, var(--accent) 85%, transparent); }
+html.page-colors .card.strk:not(:hover) .st .mark-band { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+html.page-colors .edit-tree mark { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+html.page-colors #ungroupedSide .titem.picked:not(.aud)::after { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+/* Edit library keeps its dark bars in both themes (Library blue; it only opens there). */
+html.page-colors .editbar { background: linear-gradient(180deg, #1c3042, #16222d); }
+html.page-colors .editbar .seg { border-color: color-mix(in srgb, var(--accent) 22%, transparent); }
+html.page-colors .editbar .ib { color: #b9cbdd; }
+html.page-colors body.editing #statusBar { background: #16222d; }
+html.page-colors .pv-chip { background: rgba(18,23,27,.95); color: #b9cbdd; }
+html.page-colors body.editing #grid .sec.drop-on > .sec-row, html.page-colors body.editing #grid .fr.band.drop-on, html.page-colors body.editing #grid .loose-albums.drop-on > .loose, html.page-colors body.editing #grid .edit-sec.drop-on { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }

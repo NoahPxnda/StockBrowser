@@ -486,6 +486,7 @@
             syncedSite = state.site;
         }
         const selected = scopeButton(state.site);
+        document.documentElement.dataset.pageScope = selected;
         for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
         $('#siteTabs').hidden = scope !== 'online';
         paintCrumb();

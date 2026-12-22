@@ -6,12 +6,13 @@
 })(typeof self !== 'undefined' ? self : this, () => {
     const SHARED_CHIPS = ['online', 'folders']; // Scope button values of Online and Library
     // row: 'scope' | 'site' | 'kind'; order: that row's visible values; scope: the Scope button now lit ('disk' = Folders).
+    // The footer is in no part list: it stays still and only its words change.
     function pageMove({ on, row, from, to, order, scope, editMode, playerOpen }) {
         if (!on || from === to || editMode || playerOpen) return null;
         const dir = order.indexOf(to) > order.indexOf(from) ? 1 : -1;
-        if (row !== 'scope') return scope === 'disk' ? null : { mode: 'nudge', dir, parts: ['#mainRow', '#statusBar'] };
+        if (row !== 'scope') return scope === 'disk' ? null : { mode: 'nudge', dir, parts: ['#mainRow'] };
         const chips = SHARED_CHIPS.includes(from) && SHARED_CHIPS.includes(to) ? [] : ['#kindChips'];
-        return { mode: 'push', dir, parts: [...chips, '#resultsBar', '#mainRow', '#statusBar'] };
+        return { mode: 'push', dir, parts: [...chips, '#resultsBar', '#mainRow'] };
     }
     // The Media type row sits right of the Scope buttons, so it comes out from them whichever way the page slides.
     const partDir = (part, dir) => (part === '#kindChips' ? -1 : dir);

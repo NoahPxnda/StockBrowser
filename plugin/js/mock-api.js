@@ -505,8 +505,9 @@
         deleteCollection: async id => { collections = collections.filter(c => c.id !== id); return collList(); },
         collect: async (id, key, on) => {
             const c = collections.find(x => x.id === id);
-            c.items = c.items.filter(i => i.key !== key);
-            if (on) c.items.push(all.get(key));
+            const keys = [].concat(key);
+            c.items = c.items.filter(i => !keys.includes(i.key));
+            if (on) c.items.push(...keys.map(k => all.get(k)));
             return collList();
         },
         refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),

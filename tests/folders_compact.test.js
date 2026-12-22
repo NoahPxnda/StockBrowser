@@ -18,7 +18,7 @@ function renderer({ searched = false, view = 'list', count = 1 } = {}) {
             querySelectorAll() { return this.innerHTML.includes('pending') ? [{ dataset: { key: 'file:0' } }] : []; } });
         return elements.get(selector);
     };
-    const context = { $, state, disk: { view: listing }, diskUi: () => ui, esc: String,
+    const context = { $, state, disk: { view: listing }, diskUi: () => ui, forgetGoneFolders() {}, esc: String,
         fileUrl: p => `file://${p}`, fmtDuration: () => '', fmtDiskSize: () => '', fmtDay: () => '',
         sortedFiles: f => f, sortedSubs: s => s, isPinned: () => false, PIN_SVG: () => '',
         plural: (n, noun) => `${n} ${noun}s`, thumbObserver: { observe: row => observed.push(row), unobserve() {} },

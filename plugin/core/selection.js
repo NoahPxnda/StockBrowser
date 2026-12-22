@@ -49,6 +49,13 @@
         return { keys: sel.keys.filter(k => k !== key), anchor: sel.anchor === key ? null : sel.anchor };
     }
 
+    // Adds every key not picked yet, in one pass; the last one added is the anchor (as picking them one by one).
+    function addAll(sel, keys) {
+        const have = new Set(sel.keys), fresh = [];
+        for (const k of keys) if (!have.has(k)) { have.add(k); fresh.push(k); }
+        return fresh.length ? { keys: [...sel.keys, ...fresh], anchor: fresh[fresh.length - 1] } : sel;
+    }
+
     // Runs task(item) for every item, at most `limit` at once; resolves when all are done.
     async function pool(items, limit, task) {
         let next = 0;
@@ -56,5 +63,5 @@
         await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     }
 
-    return { empty, click, intent, move, remove, pool };
+    return { empty, addAll, click, intent, move, remove, pool };
 });

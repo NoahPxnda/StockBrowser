@@ -2402,7 +2402,8 @@
             let saved;
             const finish = $('#editFinish'), finishText = finish.textContent;
             await editQueue;
-            const empty = confirmed ? [] : (await api.draftState()).empty || [];
+            let empty;
+            try { empty = confirmed ? [] : (await api.draftState()).empty || []; } catch (err) { toast(`Couldn't save your changes: ${err.message} They're still here.`, 'err'); return false; }
             if (empty.length) { editDialogs.openEmptyDialog({ names: empty, onOk: () => doneEdit(true) }); return false; }
             if (draftInfo.changes) { finish.textContent = `Saving ${plural(draftInfo.changes, 'change')}…`; finish.disabled = true; }
             try { await editQueue; saved = await api.draftSave(); } catch (err) {
@@ -2901,7 +2902,7 @@
             await api.draftPreviewEnd();
             await refreshManualView();
             toast(err.message, 'err');
-        });
+        }).catch(err => toast(err.message, 'err')); // closing the preview failed too: later previews still run
         return previewQueue;
     }
     function openDropMenu(result, at) {
@@ -3105,14 +3106,19 @@
         if (revision == null) return;
         lastDrop = null;
         justAdded?.close();
+        let undone = false;
         try {
             const r = await api.undoDrop({ revision });
+            undone = true;
             if (r.settings) state.settings = r.settings;
             for (const b of document.querySelectorAll('#kindChips button.has-new')) b.classList.remove('has-new');
             toast('Undone. Nothing on disk was changed.', 'ok');
             manualChoices = await api.groupEditChoices().catch(() => manualChoices);
             await refreshManualView();
-        } catch (err) { toast(err.message, 'err'); }
+        } catch (err) {
+            if (!undone) lastDrop ??= revision; // Ctrl+Z tries again
+            toast(err.message, 'err');
+        }
     }
     // Ctrl+Z outside Edit library undoes the last drop; Edit library's own undo already covers it.
     function dropUndoKey(e) {
@@ -3654,6 +3660,23 @@
         await refreshManualView();
         if (!editMode) return toast('Saved. Ctrl+Z undoes it.', 'ok');
         editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Saved');
+    }
+    // One Save of Group details. In Edit library it is one Undo step, with the cover saved just before (from: the revision
+    // before it). Outside, only the last change can be undone anyway.
+    async function applyDetails(edits, from) {
+        if (!editMode) { for (const edit of edits) await applyGroupEdit(edit); return; }
+        await serial(async () => {
+            guardDrop();
+            const { revision } = await api.groupEditChoices();
+            try {
+                await api.editSteps(edits.map(edit => ({ edit })), { revision, fold: from !== undefined && revision !== from });
+            } catch (err) {
+                if (err.code === 'STALE') await refreshManualView().catch(() => {});
+                throw err;
+            }
+            await refreshManualView();
+            editDone('Saved the details');
+        });
     }
     function redoGroupEdit() { return stepLocal(false) ? Promise.resolve() : serial(redoNow); }
     async function redoNow() {
@@ -4471,10 +4494,10 @@
         card.classList?.add('edit-open');
         placeEditPanel(panel, card);
         if (scroll) panel.scrollIntoView?.({ block: 'nearest' });
-        const req = state.reqId;
         try {
             const r = await api.openPlaylist(key, { category: item.category });
-            if (editOpen?.panel !== panel || req !== state.reqId) return;
+            if (editOpen?.panel !== panel) return;
+            if (!state.items.some(i => i.key === key)) return closeEditPanel(); // a new search without this group
             state.items = LV.insertMembers(state.items, key, r.items);
             editOpen.r = r;
             renderEditPanel();
@@ -5619,11 +5642,10 @@
         const keys = basket.sel.keys.slice();
         const into = async id => {
             try {
-                for (const k of keys) state.collections = await api.collect(id, k, true);
+                state.collections = await api.collect(id, keys, true);
                 const c = state.collections.find(x => x.id === id);
                 toast(`Starred ${plural(keys.length, 'clip')} into “${c.name}”.`, 'ok');
-                for (const k of keys) afterCollect(k, id, true);
-                if (state.site === 'collections') paintCollBar();
+                afterCollect(keys, id, true);
             } catch (err) { toast(err.message, 'err'); }
         };
         const ticks = state.collections.map(c => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); into(c.id); } }, c.name));
@@ -6823,18 +6845,11 @@
     function pickAllShown() {
         if (basket.run) return;
         if (editMode) {
-            let sel = basket.sel;
             const shown = state.items.filter(editEligible);
-            for (const item of shown) {
-                if (item.group) groupSel.add(item.key);
-                else if (!sel.keys.includes(item.key)) sel = Sel.click(sel, item.key, { ctrl: true }, shown.map(i => i.key));
-            }
-            setBasket(sel); paintEditBar(); return;
+            for (const item of shown) if (item.group) groupSel.add(item.key);
+            setBasket(Sel.addAll(basket.sel, shown.filter(i => !i.group).map(i => i.key))); paintEditBar(); return;
         }
-        const shown = state.items.map(i => i.key);
-        let sel = basket.sel;
-        for (const k of shown) if (!sel.keys.includes(k)) sel = Sel.click(sel, k, { ctrl: true }, shown);
-        setBasket(sel);
+        setBasket(Sel.addAll(basket.sel, state.items.map(i => i.key)));
     }
 
     document.addEventListener('keydown', e => {
@@ -6963,9 +6978,28 @@
     const diskUi = () => disk.ui || (disk.ui = { open: null, pins: [], sort: 'name', dir: 1, view: 'grid', rail: false, width: 252, pinsHidden: false, ...(state.settings.folderUi || {}) });
     let diskUiTimer;
     const saveDiskUi = () => { clearTimeout(diskUiTimer); diskUiTimer = setTimeout(() => api.saveSettings({ folderUi: diskUi() }).catch(() => {}), 400); };
-    const isPinned = p => diskUi().pins.some(x => dkey(x) === dkey(p));
-    const rowOf = p => disk.view && disk.view.tree.find(r => dkey(r.path) === dkey(p));
-    const isOpenDir = p => (diskUi().open || []).some(x => dkey(x) === dkey(p));
+    // The tree asks these for every row: one lookup table per list, built again when the list is replaced.
+    const lookups = new WeakMap(), NONE = [];
+    const lookup = (list, of = x => x) => lookups.get(list) || lookups.set(list, new Map(list.map(x => [dkey(of(x)), x]))).get(list);
+    const isPinned = p => lookup(diskUi().pins).has(dkey(p));
+    const rowOf = p => disk.view && lookup(disk.view.tree, r => r.path).get(dkey(p));
+    const isOpenDir = p => lookup(diskUi().open || NONE).has(dkey(p));
+    // Open folders that are gone leave the saved list. Only under a folder that still lists subfolders: an unplugged drive lists none.
+    function forgetGoneFolders() {
+        const u = diskUi();
+        if (!u.open || disk.filter.trim()) return;
+        const gone = p => {
+            if (rowOf(p)) return false;
+            for (let k = dkey(p), i; (i = Math.max(k.lastIndexOf('\\'), k.lastIndexOf('/'))) > 0;) {
+                k = k.slice(0, i);
+                const r = rowOf(k);
+                if (r && !r.group && r.kids) return true;
+            }
+            return false;
+        };
+        const open = u.open.filter(p => !gone(p));
+        if (open.length < u.open.length) { u.open = open; saveDiskUi(); }
+    }
     function setOpen(paths, on) {
         const u = diskUi(), keys = new Set(paths.map(dkey));
         u.open = [...(u.open || []).filter(x => !keys.has(dkey(x))), ...(on ? paths : [])];
@@ -7120,6 +7154,7 @@
         disk.view = v; disk.path = v.path; disk.kb = null;
         // Kept under the folder that was opened: that is what the next visit asks for.
         if (!hit && gen === readyGen) keepPage('folders', [answerOf({ name: 'disk', args: { ...calls[0].args, path: v.path } }, structuredClone(v))]);
+        forgetGoneFolders();
         const u = diskUi();
         if (!u.open) u.open = v.tree.filter(r => !r.depth).map(r => r.path);
         // Opening a folder opens the folders above it.
@@ -7252,11 +7287,11 @@
         diskUi().view = b.dataset.mode; saveDiskUi(); repaintDisk();
     });
     $('#diskSort').addEventListener('click', e => {
-        const u = diskUi(), pick = s => () => { if (u.sort === s) u.dir *= -1; else { u.sort = s; u.dir = 1; } saveDiskUi(); paintDiskChrome(); };
+        const u = diskUi(), pick = s => () => { if (u.sort === s) u.dir *= -1; else { u.sort = s; u.dir = 1; } saveDiskUi(); repaintDisk(); };
         const r = e.currentTarget.getBoundingClientRect();
         showMenu({ clientX: r.left, clientY: r.bottom + 4 },
             ...Object.entries(SORT_LABELS).map(([s, label]) => mi(label, pick(s), { checked: u.sort === s })), h('div', { class: 'msep' }),
-            mi(u.dir > 0 ? 'Descending' : 'Ascending', () => { u.dir *= -1; saveDiskUi(); paintDiskChrome(); }));
+            mi(u.dir > 0 ? 'Descending' : 'Ascending', () => { u.dir *= -1; saveDiskUi(); repaintDisk(); }));
     });
     function diskMenu(e, item) {
         const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
@@ -7872,7 +7907,7 @@
     justAdded = window.StockJustAdded({ api, $, h, icon, state, coverEl: item => coverEl(item), findAlbum: id => state.items.find(i => i.group?.id === id),
         applied: dropReapplied, undo: undoLastDrop, show: showDropped, editAlbum: row => showKind(row.division) });
     const { frameEditor } = window.StockCoverEdit({ h });
-    const editDialogs = window.StockEditDialogs({ guard: guardDrop, api, h, icon, toast, fileUrl, state, wave: item => stillWave(item), frameEditor, apply: applyGroupEdit, refresh: refreshManualView, done: label => editDone(label),
+    const editDialogs = window.StockEditDialogs({ guard: guardDrop, api, h, icon, toast, fileUrl, state, wave: item => stillWave(item), frameEditor, apply: applyGroupEdit, applyDetails, refresh: refreshManualView, done: label => editDone(label),
         placeOf: item => { const owner = !ungroupedByKey.has(item.key) && (itemByKey(item.inlineOf) || listView?.item); return owner ? cardTitle(owner) : 'Ungrouped'; } });
 
     // ---------- collections ----------
@@ -7952,9 +7987,10 @@
         afterCollect(item.key, id, on);
     }
 
+    // key: one, or a list when starring several (only one can be taken out at a time).
     function afterCollect(key, id, on) {
-        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
-        if (card) card.querySelector('.star-btn')?.replaceWith(starButton({ key }));
+        for (const k of [].concat(key)) document.querySelector(`.card[data-key="${CSS.escape(k)}"]`)?.querySelector('.star-btn')?.replaceWith(starButton({ key: k }));
+        const card = on ? null : document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         if (state.site !== 'collections') return;
         paintCollBar();
         if (id !== state.collection) return;

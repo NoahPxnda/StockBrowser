@@ -1049,7 +1049,7 @@ function registerHandlers() {
     ipcMain.handle('stock:renameCollection', wrap((id, name) => { library.renameCollection(id, name); return library.collections(); }));
     ipcMain.handle('stock:deleteCollection', wrap(id => { library.deleteCollection(id); return library.collections(); }));
     ipcMain.handle('stock:collect', wrap((id, key, on) => {
-        if (on) library.addToCollection(id, assetFor(key));
+        if (on) library.addToCollection(id, [].concat(key).map(assetFor)); // one save for many
         else library.removeFromCollection(id, key);
         return library.collections();
     }));

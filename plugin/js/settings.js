@@ -652,9 +652,12 @@ window.StockSettings = function createSettings(ctx) {
         input.addEventListener('change', () => { if (input.value.trim() !== credentialValue(entry) || entry.dirty) edit(); return flushCredentials(); });
         return entry;
     }
-    function refreshAvailability() {
-        if (!['all', 'folders', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
-        buildTabs(); syncControls(); paintSites(); paintKeyReminder(); paintChanged(); runSearch(true);
+    // The sites a search can use, with their keys: results reload only when this changes.
+    const availability = () => JSON.stringify(state.sources.filter(s => siteUsable(s.name)).map(s => [s.name, state.settings[s.keySetting] || '']));
+    function refreshAvailability(reload) {
+        if (!['all', 'folders', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) { state.site = 'all'; reload = true; }
+        buildTabs(); syncControls(); paintSites(); paintKeyReminder(); paintChanged();
+        if (reload) runSearch(true);
         document.dispatchEvent(new Event('sb-availability'));
     }
     function flushCredentials() {
@@ -662,6 +665,7 @@ window.StockSettings = function createSettings(ctx) {
         credentialWriting = credentialWriting.then(async () => {
             while ([...credentialFields.values()].some(entry => entry.dirty)) {
                 const pending = [...credentialFields.values()].filter(entry => entry.dirty).map(entry => ({ entry, value: entry.input.value.trim(), revision: entry.revision }));
+                const before = availability();
                 try {
                     state.settings = await saveSettings(() => {
                         const patch = {};
@@ -682,11 +686,11 @@ window.StockSettings = function createSettings(ctx) {
                     fieldBaseline.set(entry.input, value);
                     entry.invalidate();
                 }
-                if (pending.some(({ entry }) => !entry.map)) refreshAvailability();
+                if (pending.some(({ entry }) => !entry.map)) refreshAvailability(availability() !== before);
                 flashSaved();
             }
             return true;
-        });
+        }).catch(err => { toast(err.message, 'err'); return false; }); // shown, and the next save still runs
         return credentialWriting;
     }
     function credentialState(result, value, checking, error) {
@@ -864,7 +868,7 @@ window.StockSettings = function createSettings(ctx) {
         if (!current()) return;
         c.checking = false;
         if (res?.ok) c.enableEligible = false;
-        sourceConnection(c); refreshAvailability();
+        sourceConnection(c); refreshAvailability(false); // a check changes no key; a site it switches on reloads itself
     }
     // A reminder above the results while sites wait for a key, until "Don't remind me again".
     // One notice at a time: errors and the YouTube bot check first, then the first-run checklist, the update,
@@ -1426,15 +1430,16 @@ window.StockSettings = function createSettings(ctx) {
         if (!PREVIEWED.includes(name)) return;
         endPreview();
         if (JSON.stringify(state.settings[name]) === JSON.stringify(value)) return;
-        saved = { name, settings: state.settings };
+        const was = state.settings[name];
         state.settings = { ...state.settings, [name]: value };
+        saved = { name, was, preview: state.settings };
         repaintFor(name);
     }
     function endPreview() {
         if (!saved) return;
-        const { name, settings } = saved;
+        const { name, was, preview } = saved;
         saved = null;
-        state.settings = settings;
+        if (state.settings === preview) state.settings = { ...preview, [name]: was }; // else a save answered meanwhile: keep it
         repaintFor(name);
     }
     const tryTarget = e => {
@@ -1512,7 +1517,7 @@ window.StockSettings = function createSettings(ctx) {
             flashSaved();
             applyEffects(before, patch);
             return true;
-        });
+        }).catch(err => { toast(err.message, 'err'); return false; });
         return applying;
     }
 

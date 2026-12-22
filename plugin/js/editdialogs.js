@@ -1,7 +1,8 @@
 // Edit library dialogs (chunks 210, 266): combine, details, crop, online covers, franchise drop, leave.
 // One frame for all of them. app.js creates this once with the panel's helpers; nothing changes before the
 // dialog's own button is pressed. A click outside closes only the dialogs that hold no edits (`light`).
-window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h, icon, toast, fileUrl, state, frameEditor, wave, apply, refresh, done, placeOf }) {
+window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h, icon, toast, fileUrl, state, frameEditor, wave, apply, refresh, done, placeOf,
+    applyDetails = async edits => { for (const edit of edits) await apply(edit); } }) {
     const A = window.StockEditActions;
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     const capWord = s => s[0].toUpperCase() + s.slice(1);
@@ -319,18 +320,21 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
             onOk: async () => {
                 guard();
                 if (!name.value.trim()) throw new Error('Type a name first.');
-                let changedCover = false, applied = false;
+                let changedCover = false, from;
                 if (pending) {
+                    from = (await api.groupEditChoices()).revision;
                     const path = await api.setCover(item.key, ...(pending === 'clear' ? ['clear'] : ['data', pending]));
                     if (pending === 'clear' || path) { item.localThumb = path || null; changedCover = true; }
                 }
                 const label = name.value.trim(), edit = { action: 'details', keys: [g.id] };
                 if (label !== plain) edit.label = label;
-                if (artist && artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [g.id], label, artist: artist.value.trim() }); delete edit.label; applied = true; }
+                const edits = [];
+                if (artist && artist.value.trim() !== startArtist.trim()) { edits.push({ action: 'rename', keys: [g.id], label, artist: artist.value.trim() }); delete edit.label; }
                 if (hidden !== !!g.hidden) edit.hidden = hidden;
                 if (!sameList(order, members.map(m => m.key))) edit.members = order;
-                if (Object.keys(edit).length > 2) { await apply(edit); applied = true; }
-                if (changedCover && !applied) { await refresh(); done('Changed the cover'); } // apply() repaints; a cover alone must too
+                if (Object.keys(edit).length > 2) edits.push(edit);
+                if (edits.length) await applyDetails(edits, from);
+                else if (changedCover) { await refresh(); done('Changed the cover'); } // applyDetails() repaints; a cover alone must too
             },
             body: h('div', { class: 'dlg-b' }, h('div', { class: 'det' }, left,
                 h('div', { class: 'fields' }, field('Name', name), artist ? field('Artist', artist) : null,

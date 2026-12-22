@@ -464,12 +464,8 @@ function groupsOf(files, settings) {
     const started = Date.now();
     const typeOf = typeFor(settings);
     clearAlbums();
-    grouped = organization.refresh(files, settings, f => {
-        const type = typeOf(f);
-        const media = asset(f, type);
-        media.division = media.division || media.category || CATEGORY[type] || (f.kind === 'audio' ? 'sfx' : f.kind);
-        return media;
-    });
+    const divisionOf = f => f.asset?.division || f.asset?.category || CATEGORY[typeOf(f)] || (f.kind === 'audio' ? 'sfx' : f.kind);
+    grouped = organization.refresh(files, settings, f => ({ ...asset(f, typeOf(f)), division: divisionOf(f) }), divisionOf);
     grouped.sourceFiles = files;
     grouped.sig = signature(); // read after the refresh: a refresh may rewrite the store
     trace('groups.refresh', { files: files.length, groups: grouped.groups.length, ms: Date.now() - started });

@@ -220,7 +220,21 @@ class LibraryOrganization {
         return true;
     }
 
-    refresh(files, settings, makeAsset) {
+    // The plain "files were added" case: only the new files get a card. Null when the full merge is needed.
+    addNew(files, downloads, folderTypes, overrides, makeAsset, divisionOf) {
+        const { fileKey } = require('./sources/folders');
+        const byKey = new Map(files.map(f => [fileKey(f), f]));
+        if (byKey.size !== files.length) return null;
+        const division = new Map(files.map(f => [fileKey(f), divisionOf(f)]));
+        const own = new Map();
+        for (const a of downloads) if (!byKey.has(a.key) && !own.has(a.key)) { own.set(a.key, a); division.set(a.key, a.division || a.category || kindDivision(a)); }
+        const soundKeys = new Set(files.filter(f => f.kind === 'audio' && folderTypes[f.top] === 'sound').map(fileKey));
+        const make = key => own.get(key) || { ...makeAsset(byKey.get(key)), path: byKey.get(key).path };
+        return this.store.addFiles({ division, make, soundKeys, ...overrides });
+    }
+
+    // divisionOf(file): the division makeAsset would give it, without building the card.
+    refresh(files, settings, makeAsset, divisionOf = null) {
         const started = Date.now();
         const downloads = this.downloads();
         this.listed = new Set(files.map(require('./sources/folders').fileKey));
@@ -230,15 +244,18 @@ class LibraryOrganization {
         // and the legacy overrides are unchanged. Project it directly; no per-file tags, no migration.
         // load() stats the file, so an edit from another panel is picked up without a full migration.
         const doc = this.store.load();
-        if (this.coversInventory(doc, files, downloads, overrides, settings.get('folderTypes') || {})) {
-            this.doc = doc;
+        const types = settings.get('folderTypes') || {};
+        const covered = this.coversInventory(doc, files, downloads, overrides, types);
+        const ready = covered ? doc : divisionOf && this.addNew(files, downloads, types, overrides, makeAsset, divisionOf);
+        if (ready) {
+            this.doc = ready;
             this.inventory = new Map(downloads.map(a => [a.key, a]));
             this.inventoryComplete = false;
             this.hydrate = { files, makeAsset };
             this.colourFranchises();
             const projectAt = Date.now();
             const result = this.project(files);
-            if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: downloads.length, groups: result.groups.length, fast: true, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
+            if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: downloads.length, groups: result.groups.length, fast: covered, ...(covered ? {} : { count: ready.state.assets.length - doc.state.assets.length }), projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
             return result;
         }
         const prepAt = Date.now();

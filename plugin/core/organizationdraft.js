@@ -230,8 +230,8 @@ function openDraft(organization, from = null) {
     const org = Object.assign(Object.create(organization), { store, doc: store.doc, showEmpty: true });
     const changed = () => new Set(store.past.flatMap(s => s.touched.divisions));
     // Scans still write the real library; the draft only shows its own state.
-    org.refresh = (files, settings, makeAsset) => {
-        organization.refresh(files, settings, makeAsset);
+    org.refresh = (files, settings, makeAsset, divisionOf) => {
+        organization.refresh(files, settings, makeAsset, divisionOf);
         for (const k of ['inventory', 'inventoryComplete', 'hydrate']) delete org[k];
         org.current();
         return org.project(files);

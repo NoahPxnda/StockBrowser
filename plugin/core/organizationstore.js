@@ -2,9 +2,36 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { replaceFileSync } = require('./jsonfile');
-const { staleError, validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
+const { staleError, checkState, validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./groupnames');
+
+// Files whose folder type now sorts them elsewhere. division: Map of asset key to the division the scan gives it.
+function resorted(state, division, groups, soundKeys) {
+    const placedBy = new Map(state.placements.map(x => [x.assetKey, x]));
+    const out = [];
+    for (const a of state.assets) {
+        if (!division.has(a.key)) continue;
+        const to = division.get(a.key);
+        const p = placedBy.get(a.key);
+        const g = p?.groupId.value && groups.get(p.groupId.value);
+        if (a.kind === 'audio') {
+            // An explicit audio type supersedes an earlier automatic classification.
+            if (a.chosen || to === a.division || !(to === 'music' || to === 'sfx' && soundKeys?.has(a.key))) continue;
+            const moved = g && g.division !== to;
+            if (moved && (p.groupId.origin === 'manual' || (to === 'sfx' && p.groupId.origin === 'legacy'))) continue;
+            out.push({ a, p, to, moved });
+        } else {
+            // A GIF, Texture or Illustration folder type (set or removed) re-sorts its files, unless a manual group holds them.
+            const next = to ?? null;
+            if (next === (a.division ?? null) || !(TYPED_DIVISIONS.has(next) || TYPED_DIVISIONS.has(a.division))) continue;
+            const moved = g && g.division !== (next || a.kind);
+            if (moved && p.groupId.origin === 'manual') continue;
+            out.push({ a, p, to: next, moved });
+        }
+    }
+    return out;
+}
 
 // Scans only add discoveries. Accepted decisions, including removed mapped groups, remain authoritative.
 function reconcileState(previous, fresh, ids, newIds, soundKeys) {
@@ -44,32 +71,8 @@ function reconcileState(previous, fresh, ids, newIds, soundKeys) {
         const added = groups.get(ids.get(g.id));
         if (added && newIds.has(added.id) && added.parent?.value && sections.has(g.section?.value)) added.section = { ...g.section, value: sections.get(g.section.value) };
     }
-    // An explicit audio type supersedes an earlier automatic classification.
-    const freshBy = new Map(fresh.assets.map(a => [a.key, a]));
-    const placedBy = new Map(state.placements.map(x => [x.assetKey, x]));
-    for (const a of state.assets) {
-        if (a.kind !== 'audio' || a.chosen) continue;
-        const division = freshBy.get(a.key)?.division;
-        if (division === a.division || !(division === 'music' || division === 'sfx' && soundKeys?.has(a.key))) continue;
-        const p = placedBy.get(a.key);
-        const g = p?.groupId.value && groups.get(p.groupId.value);
-        if (g && g.division !== division && (p.groupId.origin === 'manual' || (division === 'sfx' && p.groupId.origin === 'legacy'))) continue;
-        a.division = division;
-        if (g && g.division !== division) {
-            p.groupId = { ...p.groupId, value: null };
-            delete p.section;
-        }
-    }
-    // A GIF, Texture or Illustration folder type (set or removed) re-sorts its files, unless a manual group holds them.
-    for (const a of state.assets) {
-        if (a.kind === 'audio' || !freshBy.has(a.key)) continue;
-        const division = freshBy.get(a.key).division ?? null;
-        if (division === (a.division ?? null) || !(TYPED_DIVISIONS.has(division) || TYPED_DIVISIONS.has(a.division))) continue;
-        const p = placedBy.get(a.key);
-        const g = p?.groupId.value && groups.get(p.groupId.value);
-        const moved = g && g.division !== (division || a.kind);
-        if (moved && p.groupId.origin === 'manual') continue;
-        a.division = division;
+    for (const { a, p, to, moved } of resorted(state, new Map(fresh.assets.map(a => [a.key, a.division])), groups, soundKeys)) {
+        a.division = to;
         if (moved) {
             p.groupId = { ...p.groupId, value: null };
             delete p.section;
@@ -226,6 +229,34 @@ class OrganizationStore {
             const { state, migration } = migrateLegacy(input);
             const doc = validateDocument({ schemaVersion: 1, revision: 0, state, undo: null, migration });
             return JSON.parse(this.write(doc)); // the text just written: no second stringify
+        });
+    }
+
+    // The common scan: files were added and nothing else changed. Writes the same document as reconcile() without
+    // copying the stored rows. Returns null when anything else is going on; the caller then runs reconcile().
+    // division: Map of every listed key, in inventory order. make(key): the card of one of them.
+    addFiles({ division, make, soundKeys, groupOverrides }) {
+        if (Object.values(groupOverrides || {}).some(map => Object.keys(map || {}).length)) return null;
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current || current.migration.evidenceVersion !== 2) return null;
+            const states = [current.state, current.undo, current.redo].filter(Boolean);
+            const known = new Map(states.map(s => [s, new Set(s.assets.map(a => a.key))]));
+            const added = [...division.keys()].filter(key => states.some(s => !known.get(s).has(key)));
+            if (!added.length || states.some(s => resorted(s, division, new Map(s.groups.map(g => [g.id, g])), soundKeys).length)) return null;
+            const fresh = migrateLegacy({ inventory: added.map(make), groups: [] }).state;
+            if (fresh.assets.some((a, i) => a.key !== added[i] || a.division !== (division.get(a.key) ?? null))) return null;
+            const add = s => {
+                const assets = fresh.assets.filter(a => !known.get(s).has(a.key)), keys = new Set(assets.map(a => a.key));
+                const paths = new Set(assets.map(a => a.path?.toLowerCase()).filter(Boolean));
+                const next = { ...s, assets: [...s.assets, ...assets], placements: [...s.placements, ...fresh.placements.filter(p => keys.has(p.assetKey))],
+                    pending: s.pending.filter(p => !paths.has(p.key.toLowerCase())) };
+                checkState(next);
+                return next;
+            };
+            const next = { ...current, revision: current.revision + 1, state: add(current.state), undo: current.undo && add(current.undo), ...(current.redo ? { redo: add(current.redo) } : {}) };
+            this.write(next);
+            return next;
         });
     }
 

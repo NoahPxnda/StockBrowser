@@ -27,7 +27,7 @@ function setup() {
         window: { StockActions: require('../plugin/core/actions') }, listView: null, listStack: [],
         SITE_LABEL: { folders: 'Library' }, KIND_LABEL: { music: 'Music' }, cap: x => x, looseLabel: () => 'Albums',
         panelTracks: new Map(), itemByKey: key => context.state.items.find(item => item.key === key),
-        mi: (label, run) => ({ label, run }), keyOf() {},
+        mi: (label, run) => ({ label, run }), keyOf() {}, canRandomize: () => false,
     };
     vm.runInNewContext(`${source.slice(from, to)}\n${source.slice(menuFrom, menuTo)}\n${source.slice(paletteFrom, paletteTo)}\n${source.slice(coverFrom, coverTo)}\nthis.out = { actions, bandMenu, coverMenu, openRandomSongs, closeAlbumPanel };`, context);
     return { context, franchise, rows, opened, lists, menu, panel };
@@ -86,5 +86,5 @@ test('Random songs on an album picks up to 20 tracks only from that album and us
     context.out.closeAlbumPanel();
     assert.deepEqual(context.state.items.map(i => i.key), ['fr', album.key]);
     context.out.bandMenu({}, franchise);
-    assert.ok(!menu.some(entry => entry.children[0]?.attrs.text === 'Random album'));
+    assert.ok(!menu.some(entry => entry?.children[0]?.attrs.text === 'Random album'));
 });

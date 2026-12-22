@@ -868,6 +868,8 @@
             for (const it of items) all.set(it.key, it);
             return { title: pl.title, items };
         },
+        prepareAlbum: async () => null,
+        cancelAlbumDetails: async () => {},
         openPlaylistFolder: async () => {},
         chooseSaveDir: async (g, reset) => { if (!['video', 'sfx', 'music', 'image', 'texture', 'gif'].includes(g)) throw new Error('Unknown download destination.'); settings.saveDirs = { ...settings.saveDirs, [g]: reset ? '' : 'E:\\Stock' }; return { ...settings }; },
         freesoundLogin: async () => ({ ...settings }),

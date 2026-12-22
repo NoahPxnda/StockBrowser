@@ -281,7 +281,7 @@ function tagsForOwn(a) {
     return [...count.values()].sort((x, y) => y.n - x.n).slice(0, 6).map(({ name, ai: isAi }) => ({ name, ai: isAi }));
 }
 
-async function decorate(items) {
+async function decorate(items, { sidebar = false } = {}) {
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     if (items.some(a => a.source === 'freesound')) {
         fsEarlier = freesound.existingFiles(settings, poolFresh);
@@ -302,7 +302,7 @@ async function decorate(items) {
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
             // The first cards only: a folder can hold thousands, and each picture is a disk check.
             ...(i < 60 ? await savedPicture(a) : null),
-            ...(await trackCover(a, albumCovers) || {}),
+            ...(!sidebar && await trackCover(a, albumCovers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             // A downloaded part never stands in for the clip in the player: marks count from the clip's start.
             ...(s && s.usePath && !a.localFile && !/@\d/.test(s.quality) ? { localFile: s.usePath } : {}),
@@ -535,20 +535,21 @@ const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key,
 const setDivider = (key, label) => organizationEdit(() => org().divider(key, label));
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
-async function openFolderGroup(key) {
-    const r = await folderSource.openGroup(key, { settings, readTags: f => localMedia.tags(f) });
-    if (r.group.group.type === 'album') {
+async function openFolderGroup(key, sidebar = false) {
+    const r = await folderSource.openGroup(key, { settings, readTags: f => localMedia.tags(f), sidebar });
+    if (!r) return { items: [], cancelled: true };
+    if (r.group.group.type === 'album' && !sidebar) {
         const cover = await folderCover(r.group.group).catch(() => null);
         if (cover) for (const a of r.items) Object.assign(a, { localThumb: cover, thumbIsArt: true });
     }
     const items = await folderCards(r.items);
     remember(items);
-    return { title: r.title, items: await decorate(items), sections: r.sections || [] };
+    return { title: r.title, items: await decorate(items, { sidebar }), sections: r.sections || [], needsTags: r.needsTags };
 }
 
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.
-async function openPlaylist(key, { category } = {}) {
-    if (key.startsWith('folders:')) return openFolderGroup(key);
+async function openPlaylist(key, { category, sidebar } = {}) {
+    if (key.startsWith('folders:')) return openFolderGroup(key, sidebar);
     const pl = withCategory(assetFor(key));
     if (!pl.playlist) throw new Error('That isn’t a playlist.');
     let known = playlistTracks.get(key);
@@ -953,6 +954,11 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
     ipcMain.handle('stock:openPlaylist', wrap(openPlaylist));
+    ipcMain.handle('stock:prepareAlbum', wrap(key => {
+        if (key === null) return folderSource.clearAlbums();
+        return folderSource.prepareAlbum(key, settings);
+    }));
+    ipcMain.handle('stock:cancelAlbumDetails', wrap(() => folderSource.cancelAlbumDetails()));
     ipcMain.handle('stock:openPlaylistFolder', wrap(key => {
         const f = playlistFolders.get(key);
         if (!f) throw new Error('Download the playlist first.');
@@ -1735,7 +1741,12 @@ function createWindow() {
     mainWindow.webContents.on('did-finish-load', sendMaximized);
     mainWindow.on('moved', () => { fitWindow(true); rescale(); });
     mainWindow.webContents.on('render-process-gone', (e, d) => { devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
-    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController(); } });
+    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => {
+        if (mainFrame && !inPlace) {
+            folderSource.clearAlbums();
+            searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController();
+        }
+    });
     mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
     mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {

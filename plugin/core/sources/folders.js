@@ -10,6 +10,7 @@ const { discOfFolder, dividersOf } = require('../groupnames');
 const { videoIdFromName } = require('../ytdlp');
 const { tagKey } = require('../tagnames');
 const { countsOf } = require('../libraryview');
+const { pool } = require('../selection');
 
 const NAME = 'folders';
 const KINDS = ['video', 'image', 'audio', 'music', 'texture', 'illustration', 'gif']; // your sounds show under Sound and Music
@@ -441,7 +442,7 @@ function groupAsset(g) {
 let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
 let organization = null;
-function setOrganization(value) { organization = value; grouped.sourceFiles = null; grouped.files = null; }
+function setOrganization(value) { clearAlbums(); organization = value; grouped.sourceFiles = null; grouped.files = null; }
 const indexStamp = settings => { try { return fileStamp(path.join(require('../appdirs').libraryDataDir(settings), 'library.json')); } catch { return ''; } };
 const fileStamp = file => {
     try { const stat = fs.statSync(file, { bigint: true }); return `${stat.mtimeNs}:${stat.size}`; }
@@ -460,6 +461,7 @@ function groupsOf(files, settings) {
     if (grouped.sourceFiles === files && grouped.sig === before) { trace('groups.cached', { files: files.length }); return grouped; }
     const started = Date.now();
     const typeOf = typeFor(settings);
+    clearAlbums();
     grouped = organization.refresh(files, settings, f => {
         const type = typeOf(f);
         const media = asset(f, type);
@@ -608,10 +610,72 @@ const listed = g => !!organization?.showEmpty || !g.memberKeys || g.memberKeys.l
 // The same group without the empty groups under it.
 const withoutEmpty = g => ({ ...g, ...Object.fromEntries(['albums', 'seasons', 'children'].filter(k => Array.isArray(g[k])).map(k => [k, g[k].filter(listed)])) });
 
-async function openGroup(key, { settings, readTags = null }) {
+// One Music visit. Keep plain source metadata only, never covers, playback or project status.
+// The grouped index is replaced on a rescan or organization edit. Drop late replies with it.
+const MAX_ALBUMS = 160, MAX_TRACKS = 4096;
+let albumLists = new Map(), albumTracks = 0, albumOverrides, detailRequest = 0;
+function cancelAlbumDetails() { ++detailRequest; }
+function clearAlbums() {
+    cancelAlbumDetails();
+    albumLists = new Map();
+    albumTracks = 0;
+    albumOverrides = null;
+}
+async function prepareAlbum(key, settings) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    if (!grouped.sourceFiles || g?.type !== 'album' || groupAsset(g).key !== key) return false;
+    if (albumLists.has(key)) return true;
+    if (albumLists.size >= MAX_ALBUMS || g.files.length > 256 || albumTracks + g.files.length > MAX_TRACKS) return false;
+    await albumList(key, g, settings);
+    return true;
+}
+
+async function albumList(key, g, settings, readTags = null) {
+    const cache = albumLists;
+    if (!readTags && cache.has(key)) return cache.get(key);
+    // Only the open album can probe missing tags. Stop dispatching probes when it closes.
+    const request = detailRequest;
+    const extra = new Map();
+    if (readTags) {
+        await pool(g.files, 2, async f => {
+            if (request !== detailRequest || tagsReader?.(f.path)) return;
+            extra.set(f.path, await readTags(f.path).catch(() => null));
+        });
+        if (request !== detailRequest) return null;
+    }
+    let needsTags = false;
+    const read = async file => {
+        const tags = extra.get(file) || tagsReader?.(file);
+        if (!tags) needsTags = true;
+        return tags;
+    };
+    // Legacy disc and divider overrides are a projection of the entire organization.
+    if (organization) albumOverrides ??= organization.legacyMetadata();
+    const list = await groupContents(g, settings, read, albumOverrides);
+    list.needsTags = needsTags;
+    if (cache === albumLists && list.items.length <= MAX_TRACKS) {
+        const drop = k => { albumTracks -= cache.get(k).items.length; cache.delete(k); };
+        if (cache.has(key)) drop(key);
+        while (cache.size >= MAX_ALBUMS || albumTracks + list.items.length > MAX_TRACKS) drop(cache.keys().next().value);
+        cache.set(key, list);
+        albumTracks += list.items.length;
+    }
+    return list;
+}
+
+async function openGroup(key, { settings, readTags = null, sidebar = false }) {
+    const request = detailRequest;
     const files = await libraryFiles(settings);
+    if (sidebar && request !== detailRequest) return null;
     const found = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!found) throw new Error('That folder has changed. Search again.');
+    if (sidebar && found.type === 'album') {
+        return albumList(key, found, settings, sidebar === 'details' ? readTags : null);
+    }
+    return groupContents(found, settings, readTags);
+}
+
+async function groupContents(found, settings, readTags, overrides) {
     const g = withoutEmpty(found);
     if (g.type === 'collection') return { title: g.title, group: groupAsset(g), items: g.children.map(groupAsset), sections: g.sections || [] };
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), sections: g.sections || [], showName: g.title };
@@ -627,7 +691,7 @@ async function openGroup(key, { settings, readTags = null }) {
     const items = g.files.map(f => organization ? organization.asset(asset(f, g.type === 'album' ? 'music' : typeOf(f))) : asset(f, g.type === 'album' ? 'music' : typeOf(f)));
     let title = g.title;
     // Manual dividers work in every group; only albums also derive them from discs.
-    const over = organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {};
+    const over = overrides || (organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {});
     if (g.type === 'album') {
         // Disc per track when the tags have none: the Organize answer, else a "CD 2" folder.
         const fallback = g.files.map(f => {
@@ -685,6 +749,7 @@ function withTags(item, t) {
 
 // which = 'links': only the linked paths changed.
 function rescan(which) {
+    clearAlbums();
     if (which !== 'links') index.dirty = true;
     linkIndex.dirty = true;
     links.at = 0;
@@ -809,3 +874,6 @@ function memberKeys(key) {
 }
 
 module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, groupList, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, libraryFiles, entfilter, flush: () => { index.flush(); linkIndex.flush(); }, label: 'Your folders', keyUrl: '' };
+module.exports.prepareAlbum = prepareAlbum;
+module.exports.clearAlbums = clearAlbums;
+module.exports.cancelAlbumDetails = cancelAlbumDetails;

@@ -377,6 +377,86 @@ test('join, section edits and divider adapters preserve explicit decisions', () 
     assert.equal(f.org.doc.state.exclusions.some(e => e.kind === 'noUmbrella'), false);
 });
 
+test('Music sidebar prepares indexed track order without reading media, drops it on edits and releases it on exit', async t => {
+    const f = fixture();
+    f.refresh(f.files, [{ ...f.groups[0], files: f.songs }]);
+    folders.setOrganization(f.org);
+    let reads = 0;
+    const tags = file => ({ title: path.basename(path.dirname(path.dirname(file))), track: file === f.songs[0].path ? 2 : 1, disc: file === f.songs[0].path ? 2 : 1 });
+    folders.setTagsReader(file => { reads++; return tags(file); });
+    t.after(() => { folders.setTagsReader(null); folders.setOrganization(null); });
+    const settings = f.settings;
+    const music = await folders.search({ query: '', kind: 'audio', division: 'music', page: 1, perPage: 100, groups: true }, { settings });
+    const album = music.items.find(a => a.group?.type === 'album');
+    const normal = await folders.openGroup(album.key, { settings, readTags: async file => tags(file) });
+    assert.equal(normal.items.length, 2);
+    assert.equal(await folders.prepareAlbum('folders:video:missing', settings), false);
+    assert.equal(await folders.prepareAlbum(album.key, settings), true);
+    reads = 0;
+    const open = () => folders.openGroup(album.key, { settings, sidebar: true, readTags: () => { throw Error('unexpected media probe'); } });
+    const fast = await open();
+    assert.deepEqual(fast.items, normal.items);
+    assert.equal(fast.needsTags, false);
+    assert.equal(reads, 0);
+    folders.clearAlbums();
+    await open();
+    assert.ok(reads > 0);
+    f.org.rename(album.group.id, 'Changed', undefined, f.org.doc.revision);
+    assert.equal((await open()).title, 'Changed');
+    folders.setTagsReader(() => null);
+    assert.equal((await open()).needsTags, true);
+    const enriched = await folders.openGroup(album.key, { settings, sidebar: 'details', readTags: async file => tags(file) });
+    assert.deepEqual(enriched.items.map(a => a.key), normal.items.map(a => a.key));
+    assert.equal((await open()).needsTags, false);
+});
+
+test('idle Music work stops at the track budget, skips unusually large albums and resets on exit', async t => {
+    const f = fixture();
+    f.refresh();
+    folders.setOrganization(f.org);
+    t.after(() => folders.setOrganization(null));
+    const index = folders.groupsOf(f.files, f.settings);
+    const album = [...index.byId.values()].find(g => g.type === 'album');
+    const add = (id, count) => {
+        const group = { ...album, id, files: Array(count).fill(f.songs[0]) };
+        index.byId.set(id, group);
+        return folders.groupAsset(group).key;
+    };
+    const prepare = key => folders.prepareAlbum(key, f.settings);
+    assert.equal(await prepare(add('oversize', 257)), false);
+    for (let i = 0; i < 16; i++) assert.equal(await prepare(add('album' + i, 256)), true);
+    const more = add('next', 1);
+    assert.equal(await prepare(more), false);
+    folders.clearAlbums();
+    assert.equal(await prepare(more), true);
+});
+
+test('closing a cold album cancels queued file probes and does not cache a partial tag order', async t => {
+    const f = fixture();
+    const songs = Array.from({ length: 8 }, (_, i) => {
+        const name = `extra-${i}.mp3`, file = path.join(path.dirname(f.songs[0].path), name);
+        fs.writeFileSync(file, '');
+        return { ...f.songs[0], name, path: file, rel: 'JoJo/' + name };
+    });
+    f.refresh([...f.files, ...songs], [{ ...f.groups[0], files: songs }]);
+    folders.setOrganization(f.org);
+    t.after(() => folders.setOrganization(null));
+    const { settings } = f;
+    const music = await folders.search({ query: '', kind: 'audio', division: 'music', page: 1, perPage: 100, groups: true }, { settings });
+    const album = music.items.find(a => a.group?.type === 'album');
+    let started = 0;
+    const readTags = async () => {
+        if (++started === 2) folders.cancelAlbumDetails();
+        return { track: 9 - started };
+    };
+    const cancelled = await folders.openGroup(album.key, { settings, sidebar: 'details', readTags });
+    assert.equal(started, 2);
+    assert.equal(cancelled, null);
+    const fresh = await folders.openGroup(album.key, { settings, sidebar: true });
+    assert.equal(fresh.items.length, songs.length);
+    assert.equal(fresh.needsTags, true);
+});
+
 test('live folders search and open keep media divisions and manual album title', async () => {
     const f = fixture();
     f.refresh();

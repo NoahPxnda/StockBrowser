@@ -20,7 +20,7 @@ async function search({ from = 0, whileLoading = () => {} }) {
     let answer;
     const nothing = () => {};
     const ctx = {
-        layoutMasonry, queueMicrotask,
+        layoutMasonry, queueMicrotask, albumPrep: { clear: nothing },
         state: { site: 'pixabay', kind: 'video', query: '', filters: {}, reqId: 0, items: [], keys: new Set(), exhausted: [], mixCarry: new Map() },
         $: s => s === '#grid' ? grid : s === '#scroller' ? box : (other[s] ||= { replaceChildren() {} }),
         callsFor: () => ({ calls: [{ name: 'pixabay', run: () => new Promise(r => { answer = r; }) }], missingKeys: [] }),

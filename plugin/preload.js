@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     libraryRemove: opts => call('stock:libraryRemove', opts),
     downloadPlaylist: (key, opts) => call('stock:downloadPlaylist', key, opts),
     openPlaylist: (key, opts) => call('stock:openPlaylist', key, opts),
+    prepareAlbum: key => call('stock:prepareAlbum', key),
+    cancelAlbumDetails: () => call('stock:cancelAlbumDetails'),
     cancelDownload: key => call('stock:cancel', key),
     openPlaylistFolder: key => call('stock:openPlaylistFolder', key),
     library: params => call('stock:library', params),

@@ -1218,7 +1218,7 @@
         readyFill = false;
         delete $('#grid').dataset.ready;
         if (reset) {
-            closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
+            closeAlbumPanel(); albumPrep.clear(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
             // Kept franchises show their old albums until the new ones arrive.
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
             else {
@@ -6387,9 +6387,11 @@
         if (focusSel && !document.activeElement?.closest?.('#grid')) grid.querySelector(focusSel)?.focus({ preventScroll: true });
         paintCrumb(); refocus();
         if (editMode) paintEditBar();
+        else if (state.site === 'folders' && state.kind === 'music') albumPrep.schedule();
     }
     function leaveBands() {
         if (!bandsApplied) return;
+        albumPrep.clear();
         bandsApplied = false; bandShown = null; bandCache.clear(); $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
         state.items = state.items.filter(i => !i.inlineOf);
         $('#grid').replaceChildren(...state.items.map(cardFor));
@@ -6437,8 +6439,63 @@
         $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
     }
 
+    // Keep only keys here. One indexed list per idle turn, after the grid has settled.
+    function albumPreparation(prepare, busy, keys) {
+        const seen = new Set();
+        let timer, generation = 0, queue = null, running = false;
+        function schedule(delay) {
+            clearTimeout(timer);
+            const visit = ++generation;
+            timer = setTimeout(() => requestIdleCallback(async () => {
+                if (visit !== generation) return;
+                if (running || busy()) return schedule(350);
+                queue ??= [...new Set(keys())].filter(k => !seen.has(k)).slice(0, 160);
+                while (queue.length && seen.has(queue[0])) queue.shift();
+                const key = queue.shift();
+                if (!key || seen.size >= 160) return;
+                seen.add(key);
+                running = true;
+                try { await prepare(key); } catch { /* a click can still open the album */ }
+                finally { running = false; }
+                if (visit === generation && (!queue || queue.length)) schedule(30);
+            }), delay);
+        }
+        return {
+            schedule() { queue = null; schedule(600); },
+            moved() { queue = null; },
+            opened(key) { seen.add(key); },
+            clear() {
+                ++generation;
+                clearTimeout(timer);
+                queue = null;
+                if (seen.size) prepare(null).catch(() => {});
+                seen.clear();
+            },
+        };
+    }
+    let albumActivity = 0;
+    const albumPrep = albumPreparation(key => api.prepareAlbum(key),
+        () => state.loading || editMode || listView || albumPanel.key || state.playerIndex >= 0 || hover.audio || hover.video
+            || performance.now() - albumActivity < 400 || document.querySelector('dialog[open]'),
+        () => {
+            const near = [], bounds = $('#scroller').getBoundingClientRect();
+            for (const card of $('#grid').querySelectorAll('.card.alb')) {
+                const rect = card.getBoundingClientRect();
+                if (rect.height && rect.bottom > bounds.top && rect.top < bounds.bottom) near.push(card.dataset.key);
+            }
+            const albums = state.items.filter(i => i.source === 'folders' && i.group?.type === 'album');
+            return [...near, ...albums.map(i => i.key)];
+        });
+    for (const event of ['scroll', 'pointerdown', 'keydown', 'pointermove']) {
+        document.addEventListener(event, () => {
+            if (state.site !== 'folders' || state.kind !== 'music') return;
+            albumActivity = performance.now();
+            if (event === 'scroll') albumPrep.moved();
+        }, { capture: true, passive: true });
+    }
+
     // The album side panel: audio groups open beside the grid, never full screen.
-    const albumPanel = { key: null, req: 0, palette: null, detached: false, again: null };
+    const albumPanel = { key: null, req: 0, palette: null, detached: false, sidebar: false, again: null };
     function paintOpenCover() {
         for (const c of $('#grid').querySelectorAll('.card.alb')) c.classList.toggle('open', c.dataset.key === albumPanel.key);
     }
@@ -6452,6 +6509,10 @@
     }
     // The open panel's tracks leave state.items, and so does the stand-in group a "Random songs" list hangs them on.
     function dropPanelItems() {
+        if (albumPanel.sidebar) {
+            albumPanel.sidebar = false;
+            api.cancelAlbumDetails().catch(() => {});
+        }
         if (albumPanel.detached) {
             if (state.playerItems) closePlayer();
             panelTracks.clear();
@@ -6490,6 +6551,10 @@
         const panel = $('#albumPanel'), fr = franchiseOf(item);
         paintOpenCover();
         const isRandom = !!(item.random || palette);
+        const sidebar = !load && !isRandom && !editMode && state.site === 'folders' && state.kind === 'music'
+            && item.source === 'folders' && item.group?.type === 'album';
+        albumPanel.sidebar = sidebar;
+        if (sidebar) albumPrep.opened(item.key);
         const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': isRandom ? 'Close random songs' : 'Close album', onclick: closeAlbumPanel }, icon('close'));
         // On a random list the cover is the shuffle button: a click picks a new set in place.
         const cover = () => {
@@ -6507,6 +6572,12 @@
             h('div', { class: 'sp-crumb', text: palette?.where || [album ? cardTitle(album) : fr ? cardTitle(fr) : looseLabel(), item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
             item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: palette ? 'Picking…' : 'Opening…' }));
+        // Avoid flashing a loading message for a list that arrives in the next frame.
+        if (sidebar) {
+            const note = body.firstChild;
+            note.hidden = true;
+            setTimeout(() => { note.hidden = false; }, 150);
+        }
         panel.classList.toggle('rnd', isRandom);
         panel.hidden = false; panel.replaceChildren(head(isRandom ? '' : trackWord(item.playlist?.count || 0)), body);
         let busy = false;
@@ -6527,9 +6598,10 @@
         await fill();
         async function fill() {
         try {
-            const r = load ? await load() : f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
+            const r = load ? await load() : f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category, sidebar });
             if (req !== albumPanel.req) return;
             const visible = browseVisible(r.items);
+            if (sidebar && item.localThumb) for (const m of visible) Object.assign(m, { localThumb: item.localThumb, thumbIsArt: true });
             if (load) {
                 for (const track of visible) panelTracks.set(track.key, itemByKey(track.key) || track);
             } else {
@@ -6542,12 +6614,59 @@
             panel.firstChild.replaceWith(head(palette ? r.info : [discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
             fetchAllAhead(members);
             fillLengths(members, () => req === albumPanel.req);
+            // Clicked before the card fetched its cover: the player still wants it for these tracks.
+            if (sidebar && !item.localThumb) api.localThumb(item.key).then(cover => {
+                if (cover) for (const m of members) Object.assign(m, { localThumb: cover, thumbIsArt: true });
+            }).catch(() => {});
+            if (sidebar && r.needsTags) {
+                api.openPlaylist(item.key, { sidebar: 'details' }).then(fresh => {
+                    if (!fresh.cancelled) settleAlbumRows(req, body, members, fresh.items);
+                }).catch(() => { /* file names remain usable */ });
+            }
         } catch (e) {
             if (req !== albumPanel.req) return;
             if (palette) panel.firstChild.replaceWith(head(''));
             body.replaceChildren(h('div', { class: 'sp-note', text: palette ? `Couldn't pick random songs: ${e.message}` : `Couldn't open the ${groupWord(item)}: ${e.message}` }));
         }
         }
+    }
+    // Late tags must not move rows under the pointer or renumber the list the player is walking.
+    function settleAlbumRows(req, body, members, fresh) {
+        if (req !== albumPanel.req) return;
+        if (state.playerIndex >= 0 || body.matches(':hover')) {
+            setTimeout(() => settleAlbumRows(req, body, members, fresh), 250);
+            return;
+        }
+        updateAlbumRows(body, members, fresh);
+    }
+    // Keep the actual rows, waveform canvases and playing track while embedded tags arrive.
+    function updateAlbumRows(body, members, fresh) {
+        const byKey = new Map(members.map(m => [m.key, m]));
+        if (members.length !== fresh.length || fresh.some(m => !byKey.has(m.key))) return;
+        const rows = new Map([...body.querySelectorAll('.strk')].map(row => [row.dataset.key, row]));
+        const first = state.items.indexOf(members[0]);
+        if (first < 0 || members.some((m, i) => m !== state.items[first + i] || !rows.has(m.key))) return;
+        const discs = fresh.filter(m => m.divider).length;
+        const ordered = [], nodes = [];
+        let start = 0;
+        fresh.forEach((track, i) => {
+            const m = byKey.get(track.key), row = rows.get(track.key);
+            Object.assign(m, { title: track.title, author: track.author, disc: track.disc, divider: track.divider });
+            ordered.push(m);
+            if (discs > 1 && m.divider) {
+                start = i;
+                nodes.push(h('div', { class: 'disc', text: m.divider }));
+            }
+            const no = i + 1 - start, name = row.querySelector('.nm');
+            row.querySelector('.no').textContent = String(no);
+            name.title = m.title;
+            name.textContent = LV.trackName(cardTitle(m), no);
+            nodes.push(row);
+        });
+        state.items.splice(first, ordered.length, ...ordered);
+        for (const d of body.querySelectorAll('.disc')) d.remove();
+        nodes.forEach((node, i) => { if (node !== body.children[i]) body.insertBefore(node, body.children[i] || null); });
+        $('#albumPanel .sp-facts').textContent = [discs > 1 ? `${discs} discs` : '', trackWord(ordered.length)].filter(Boolean).join(' · ');
     }
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape' || !albumPanel.key || e.defaultPrevented) return;
@@ -8082,6 +8201,7 @@
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
     // The main process saw the app past its RAM limit: forget the per-item caches and rebuild the grid (not while playing or editing).
     if (api.onTrimMemory) api.onTrimMemory(() => {
+        albumPrep.clear();
         for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured, inlineCache]) c.clear();
         window.PreviewLevel.clear();
         readyPages.clear();

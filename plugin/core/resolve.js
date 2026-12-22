@@ -245,10 +245,16 @@ class ResolveBridge {
         return filePaths.filter(p => map.has(path.normalize(p).toLowerCase()));
     }
 
-    // A remembered clip may since have been deleted from the Media Pool: read the pool again.
-    async rewalk(project) {
-        if (this.walking) await this.walking;
-        this.pathCache = { projectId: await project.GetUniqueId(), at: Date.now(), map: await this.walkPool(project) };
+    // The map for using these files' clips. One deleted from the Media Pool since the last walk: the pool is read again.
+    async livePool(project, keys) {
+        const map = await this.poolMap({ project, wait: true });
+        for (const key of keys) {
+            if (!map?.has(key) || await clipExists(map.get(key))) continue;
+            if (this.walking) await this.walking;
+            this.pathCache = { projectId: await project.GetUniqueId(), at: Date.now(), map: await this.walkPool(project) };
+            return this.pathCache.map;
+        }
+        return map;
     }
 
     // The bin a path names ("Stock Library/Videos"), made where missing. '' = the bin open right now.
@@ -270,9 +276,9 @@ class ResolveBridge {
         const project = known || (await this.project());
         if (!project) throw new Error('No project is open in Resolve.');
         const key = path.normalize(filePath).toLowerCase();
-        const map = await this.poolMap({ project, wait: true });
+        const map = await this.livePool(project, [key]);
         const existing = map && map.get(key);
-        if (existing) return { item: existing, imported: false, remembered: true };
+        if (existing) return { item: existing, imported: false };
 
         const pool = await project.GetMediaPool();
         const bin = await this.binAt(pool, binPath, check);
@@ -490,7 +496,7 @@ class ResolveBridge {
                 if (visual) verify((await fusionTarget(this.resolve, current.tl)).key);
             };
             const selected = fusion.comp && await checkFusionComp(fusion.comp);
-            let { item, imported, remembered } = await this.mediaPoolItem(filePath, kind, bin, project, check);
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
             if (poolOnly) {
                 const result = part && kind !== 'image' ? await this.setPoolMarks(item, target, part, confirm) : {};
                 return { imported, poolOnly: true, destination: await describeTarget(target), markFailed: result.marked === false, ...result };
@@ -540,15 +546,7 @@ class ResolveBridge {
             if (!both) info.mediaType = soundOnly ? 2 : 1;
             const destination = await describeTarget(target, fusion.key);
             await check();
-            let placed = await pool.AppendToTimeline([info]);
-            // Nothing placed, so a second append cannot add the clip twice.
-            if (remembered && !placed?.some(Boolean)) {
-                await this.rewalk(project);
-                ({ item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check));
-                Object.assign(info, { mediaPoolItem: item }, usePart ? await sourceFrames(item, part, fps) : {});
-                await check();
-                placed = await pool.AppendToTimeline([info]);
-            }
+            const placed = await pool.AppendToTimeline([info]);
             const newItem = (placed && placed[0]) || null;
             if (!newItem) {
                 throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
@@ -576,11 +574,10 @@ class ResolveBridge {
     // Media Pool clips for many files. Files the project lacks go in with one import per bin (= one undo step).
     async mediaPoolItems(files, project, check) {
         const norm = p => path.normalize(p).toLowerCase();
-        const map = (await this.poolMap({ project, wait: true })) || new Map(), out = new Map(), missing = new Map();
-        let remembered = false;
+        const map = (await this.livePool(project, files.map(f => norm(f.path)))) || new Map(), out = new Map(), missing = new Map();
         for (const { path: file, bin } of files) {
             const key = norm(file);
-            if (map.has(key)) { out.set(file, map.get(key)); remembered = true; }
+            if (map.has(key)) out.set(file, map.get(key));
             else if (![...missing.values()].some(list => list.includes(file))) missing.set(bin, [...(missing.get(bin) || []), file]);
         }
         const pool = await project.GetMediaPool();
@@ -606,7 +603,6 @@ class ResolveBridge {
                 out.set(file, clip);
             }
         }
-        out.remembered = remembered;
         return out;
     }
 
@@ -653,22 +649,12 @@ class ResolveBridge {
                 });
                 return { infos, at };
             };
-            let { infos, at } = await build(items);
+            const { infos, at } = await build(items);
             const track = audio ? await pairTrack(tl, first, at, null, check) : await clipTrack(tl, 'video', first, at, null, check);
             const destination = await describeTarget(target);
             await check();
-            const append = async () => {
-                for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
-                return ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
-            };
-            let placed = await append();
-            // Nothing placed, so a second append cannot add a clip twice.
-            if (!placed.length && items.remembered) {
-                await this.rewalk(project);
-                ({ infos, at } = await build(await this.mediaPoolItems(clips, project, check)));
-                await check();
-                placed = await append();
-            }
+            for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
+            const placed = ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
             if (!placed.length) throw new Error('Resolve refused to place the clips on the timeline.');
             if (audio && normalize) {
                 const sounds = [];
@@ -683,6 +669,14 @@ class ResolveBridge {
             } catch { /* the clips are placed */ }
             return { placed: placed.length, wanted: clips.length, made, track, timeline: destination.timeline, destination };
         }).catch(reportDestinationChange);
+    }
+}
+
+// Every read of a clip deleted from the Media Pool throws "Item does not exist".
+async function clipExists(item) {
+    try { await item.GetClipProperty('File Path'); return true; } catch (e) {
+        if (/does not exist/i.test(String(e?.message || e))) return false;
+        throw e;
     }
 }
 

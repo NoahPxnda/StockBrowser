@@ -950,9 +950,10 @@ function deletable(f) {
         const all = [...there.clips, ...there.subs.flatMap(s => [...s.clips, ...s.subs.flatMap(t => t.clips)])];
         if (infos.every(i => all.includes(i.mediaPoolItem))) return append(infos);
         f.log.push(['Refused']);
-        return infos.map(() => null);
+        throw new Error('AppendToTimeline: Error response (errorStr:Invalid items to append for timeline) (errorCode:2)');
     };
-    const wipe = async folder => { folder.clips.length = 0; for (const s of folder.subs) await wipe(s); };
+    const gone = async () => { throw new Error('Execute: GetClipProperty: Error response (errorStr:Item does not exist) (errorCode:6)'); };
+    const wipe = async folder => { for (const c of folder.clips) c.GetClipProperty = gone; folder.clips.length = 0; for (const s of folder.subs) await wipe(s); };
     return () => wipe(f.root);
 }
 
@@ -963,20 +964,30 @@ test('a clip deleted from the Media Pool is imported again and placed once', asy
     f.log.length = 0;
     const r = await b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10);
     assert.equal(r.imported, true);
-    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['Refused', 'ImportMedia', 'Append']);
+    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['ImportMedia', 'Append']);
     await empty();
     f.log.length = 0;
     const many = await b.addClips([{ path: 'C:\\Lib\\a.mp4', bin: 'Videos', start: 0, length: 2 }]);
     assert.equal(many.placed, 1);
-    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['Refused', 'ImportMedia', 'Append']);
+    assert.deepEqual(f.log.map(l => l[0]).filter(n => /Append|Refused|Import/.test(n)), ['ImportMedia', 'Append']);
 });
 
-test('a refused placement is retried only once, and only for a remembered clip', async () => {
+test('a clip deleted from the Media Pool: a marked part and Media Pool only import it again too', async () => {
+    const f = fakeResolve(), empty = deletable(f), b = new ResolveBridge(f.wi, 'id');
+    await b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10);
+    await empty();
+    assert.equal((await b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10, { part: { start: 1, end: 3 } })).imported, true);
+    await empty();
+    assert.equal((await b.importOnly('C:\\Lib\\a.mp4', 'video')).imported, true);
+    assert.equal((await b.importOnly('C:\\Lib\\a.mp4', 'video')).imported, false, 'still there: reused');
+});
+
+test('a refused placement is reported and never retried', async () => {
     const f = fakeResolve(), b = new ResolveBridge(f.wi, 'id');
     let appends = 0;
     f.pool.AppendToTimeline = async () => { appends++; return [null]; };
     await assert.rejects(b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10), /refused/);
-    assert.equal(appends, 1, 'just imported: nothing to look up again');
+    assert.equal(appends, 1);
     await assert.rejects(b.addToTimeline('C:\\Lib\\a.mp4', 'video', 10), /refused/);
-    assert.equal(appends, 3);
+    assert.equal(appends, 2);
 });

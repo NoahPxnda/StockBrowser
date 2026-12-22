@@ -98,3 +98,10 @@ test('a root named by its path has a crumb that opens every folder above it', ()
     assert.equal(v.crumb[v.crumb.length - 2].path, path.resolve('/disk', 'a'));
     assert.equal(v.up, path.resolve('/disk', 'a'));
 });
+
+test('files the type filter hides are counted, so the folder is not called empty', () => {
+    const at = P('lib', 'Videos');
+    assert.equal(view(dirs, roots, at, { kind: 'audio' }).hidden, 2);
+    assert.equal(view(dirs, roots, at, { kind: 'image' }).hidden, 1);
+    assert.equal(view(dirs, roots, at).hidden, 0);
+});

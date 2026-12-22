@@ -126,14 +126,16 @@ function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
         // Folder names count from the open folder down: the ones above it would match every file.
         files = files.filter(f => words.every(w => `${f.name} ${path.relative(open, path.dirname(f.path))}`.toLowerCase().includes(w)));
     } else files = ix.entry.get(base)?.files || [];
+    const every = files.length;
     files = files.filter(f => !kind || f.kind === kind).sort(byFileName);
+    const hidden = every - files.length; // files of another type: the panel says so instead of "empty"
     const matches = files.length;
     if (words.length) files = files.slice(0, SEARCH_CAP);
     const subOf = d => (ix.kids.get(norm(d)) || []).sort((a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' }));
     // files: null for a subfolder seen but not scanned (outside the roots): its count is unknown, not 0.
     const subs = words.length ? [] : subOf(open).map(s => ({ path: s, name: path.basename(s), files: ix.entry.get(norm(s))?.unknown ? null : ix.below.get(norm(s)) || 0, folders: (ix.kids.get(norm(s)) || []).length }));
     const parts = crumb(roots, open);
-    return { path: open, up: open ? parentOf(roots, open) : null, crumb: parts.length || !open ? parts : outsideCrumb(open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
+    return { path: open, up: open ? parentOf(roots, open) : null, crumb: parts.length || !open ? parts : outsideCrumb(open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches, hidden };
 }
 
 module.exports = { within, outsideCrumb, view, treeRows, mergeRoots, subfolders, crumb, parentOf };

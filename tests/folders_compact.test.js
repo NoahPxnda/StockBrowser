@@ -19,7 +19,7 @@ function renderer({ searched = false, view = 'list', count = 1 } = {}) {
         return elements.get(selector);
     };
     const context = { $, state, disk: { view: listing }, diskUi: () => ui, forgetGoneFolders() {}, esc: String,
-        fileUrl: p => `file://${p}`, fmtDuration: () => '', fmtDiskSize: () => '', fmtDay: () => '',
+        basket: { items: new Map([['file:picked', {}]]) }, fileUrl: p => `file://${p}`, fmtDuration: () => '', fmtDiskSize: () => '', fmtDay: () => '',
         sortedFiles: f => f, sortedSubs: s => s, isPinned: () => false, PIN_SVG: () => '',
         plural: (n, noun) => `${n} ${noun}s`, thumbObserver: { observe: row => observed.push(row), unobserve() {} },
         StockLoadMore: require('../plugin/core/loadmore'), readyGen: 1,
@@ -38,6 +38,7 @@ test('Folders rows use cached local thumbnails and queue missing image thumbnail
     assert.match(context.fileRowHtml({ ...files[0], localThumb: '/cache/frame.png' }), /src="file:\/\/\/cache\/frame.png"/);
     assert.match(context.fileRowHtml(files[0]), /<img[^>]*class="pending"/);
     assert.doesNotMatch(context.fileRowHtml({ ...files[0], kind: 'audio' }), /<img/);
+    assert.match(context.fileRowHtml({ ...files[0], key: 'file:picked' }), /class="fr file picked"/);
     context.paintDiskTop();
     assert.match($('#diskTop').innerHTML, /class="fr file"/);
     assert.equal(observed.length, 1);

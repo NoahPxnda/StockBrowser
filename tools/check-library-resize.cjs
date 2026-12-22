@@ -117,6 +117,21 @@ app.whenReady().then(async () => {
         }
         await until(`document.querySelectorAll('#grid .card.gal').length === 2`);
         await settle(1500);
+        // Every site switched on: the tabs scroll in their own row instead of running under the buttons beside them.
+        await click('#scopeTabs [data-scope="online"]');
+        await settle(700);
+        const tabs = await run(`(() => {
+            const el = document.querySelector('#siteTabs'), was = [...el.querySelectorAll('button')].map(b => b.hidden);
+            for (const b of el.querySelectorAll('button')) b.hidden = false;
+            const end = el.getBoundingClientRect().right;
+            const next = Math.min(...[...el.parentElement.children].slice(1).filter(c => c.getClientRects().length && !c.classList.contains('grow')).map(c => c.getBoundingClientRect().left));
+            const out = { scrolls: el.scrollWidth > el.clientWidth, clear: end <= next, overflow: document.documentElement.scrollWidth - innerWidth };
+            [...el.querySelectorAll('button')].forEach((b, i) => { b.hidden = was[i]; });
+            return out;
+        })()`);
+        assert.deepEqual(tabs, { scrolls: true, clear: true, overflow: 0 }, 'site tabs scroll beside the buttons');
+        await click('#scopeTabs [data-scope="folders"]');
+        await settle(1500);
         const before = await run('structuredClone(__resizeCheck)');
         await settle(600);
         const after = await run('structuredClone(__resizeCheck)');

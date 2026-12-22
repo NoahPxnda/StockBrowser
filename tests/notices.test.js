@@ -15,12 +15,12 @@ test('notices: only the highest priority one shows; dismissing it shows the next
     assert.strictEqual(q.current().id, 'bot');
 });
 
-test('notices: order is bot, resolve, update, error, key; clearing the last one leaves nothing', () => {
+test('notices: order is bot, error, resolve, update, key; clearing the last one leaves nothing', () => {
     const q = createNoticeQueue();
     for (const id of ['key', 'error', 'update', 'resolve']) q.set(id, { title: id });
     const seen = [];
     while (q.current()) { seen.push(q.current().id); q.dismiss(q.current().id); }
-    assert.deepStrictEqual(seen, ['resolve', 'update', 'error', 'key']);
+    assert.deepStrictEqual(seen, ['error', 'resolve', 'update', 'key']);
     q.set('key', null);
     assert.strictEqual(q.current(), null);
 });

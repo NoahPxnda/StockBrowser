@@ -476,7 +476,7 @@
             const files = open === 'D:\\Projects\\Footage\\B-roll' ? [['C0042.MP4', '4K', 3, 24], ['C0043.MP4', '4K', 1, 21], ['bridge_wide.mov', '4K', 8, 40], ['market_pan.mp4', '1080p', 2, 16], ['sunset_tl.mp4', '4K', 4, 12], ['still_01.jpg', '6000', 5, 0, 'image']].map(F) : [];
             const crumb = trail.flatMap((d, i) => i ? [{ path: d.path, name: d.name }] : d.path.startsWith('D:') ? [{ path: d.path, name: 'D:' }, { path: d.path, name: 'Projects' }] : [{ path: d.path, name: d.name }]);
             const words = query.toLowerCase().split(/\s+/).filter(Boolean), hit = f => words.every(w => f.title.toLowerCase().includes(w));
-            return { path: open, up: by[open].up, crumb, tree, subs: words.length ? [] : subs, total: by[open].count, searched: words.length > 0, files: files.filter(f => (!kind || f.kind === kind) && hit(f)) };
+            return { path: open, up: by[open].up, crumb, tree, subs: words.length ? [] : subs, total: by[open].count, searched: words.length > 0, hidden: files.filter(f => kind && f.kind !== kind && hit(f)).length, files: files.filter(f => (!kind || f.kind === kind) && hit(f)) };
         },
         library: async ({ kind, query }) => ({
             items: [...all.values()].filter(i => library.has(i.key) && (kind === 'music' ? i.kind === 'audio' && i.category === 'music' : kind === 'audio' ? i.kind === 'audio' && i.category !== 'music' : kind === 'gif' ? i.gif : i.kind === kind && !i.gif) && (!query || i.title.includes(query)))

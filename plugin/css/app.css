@@ -193,6 +193,14 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .subbar { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); position: relative; z-index: 3; }
 .subbar > .kinds:first-child { margin-left: -10px; }
 .subbar .menu-panel { top: calc(100% + 4px); }
+/* More sites than fit scroll sideways under a fade, never under the buttons beside them (app.js, markSiteTabs). */
+#siteTabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; margin-bottom: -1px; }
+#siteTabs::-webkit-scrollbar { display: none; }
+#siteTabs button::after { bottom: 0; }
+#siteTabs.more-left { --fl: 28px; }
+#siteTabs.more-right { --fr: 28px; }
+#siteTabs:is(.more-left, .more-right) { mask-image: linear-gradient(90deg, transparent, #000 var(--fl, 0px), #000 calc(100% - var(--fr, 0px)), transparent); }
+.subbar > :is(.filters, .menu-wrap, .btn) { flex: none; }
 .btn .mono { font-size: 11px; }
 
 /* popover menus (sound, more) */
@@ -1427,6 +1435,11 @@ body.editing #statusBar > #dropJob:not([hidden]) { display: flex; }
 body.editing main#scroller { background-color: #0f0f11; background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px); background-size: 16px 16px; box-shadow: none; padding: 14px 16px 60px 18px; }
 body.editing #grid.bands .fr.band { background: rgba(24,24,27,.92); }
 body.editing #grid.bands .card.alb:hover { background: none; }
+/* Light mode: the middle follows the theme; the bars stay dark in both themes, so what is in them keeps the dark tones. */
+:root[data-theme="light"] body.editing main#scroller { background-color: var(--bg); background-image: radial-gradient(rgba(0,0,0,.1) 1px, transparent 1px); }
+:root[data-theme="light"] body.editing #grid.bands .fr.band { background: var(--surface); }
+:root[data-theme="light"] body.editing .inline-group:not([data-role="umbrella"]) { background: var(--surface); border-color: var(--line-2); }
+:root[data-theme="light"] :is(.editbar, body.editing #statusBar) { --raised: #202024; --hover: #27272c; --line: #26262c; --line-2: #34343c; --text: #ececef; --text-2: #b0b0b9; --text-3: #8e8e98; --muted: #8e8e98; --ok: #4cbf7a; --warn: #e8b84a; --danger: #ef6a60; color: var(--text-3); }
 body.editing .fr-chev { flex: none; }
 /* Flex order puts the count between the name and the rule line. */
 body.editing .sec-label[data-count]::before { content: attr(data-count); order: 1; font: 500 10.5px var(--mono); letter-spacing: 0; opacity: .8; }
@@ -1661,9 +1674,14 @@ main#scroller[data-disk] { padding: 18px 20px; }
 .flist .fr .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flist .fr .num { font: 11.5px var(--mono); color: var(--text-3); text-align: right; }
 .flist .fr .num.l { text-align: left; }
-.flist .fr .th { width: 24px; height: 24px; overflow: hidden; border-radius: 4px; background: var(--raised); }
+.flist .fr .th { position: relative; width: 24px; height: 24px; overflow: hidden; border-radius: 4px; background: var(--raised); }
 .flist .fr .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .flist .fr .th img.pending { visibility: hidden; }
+.flist .fr .tick { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: rgba(0,0,0,.6); color: #fff; opacity: 0; cursor: pointer; }
+.flist .fr .tick .ico { width: 14px; height: 14px; color: inherit; }
+.flist .fr:hover .tick { opacity: 1; }
+.flist .fr.picked .tick { opacity: 1; background: var(--accent); color: var(--accent-ink); }
+.flist .fr.file.picked, .flist .fr.file.picked:hover { background: var(--accent-soft); }
 @container folder-list (max-width: 640px) {
     .flist .fr { grid-template-columns: 28px minmax(0, 1fr) 80px 80px 28px; }
     .flist .fr > :nth-child(5) { display: none; }

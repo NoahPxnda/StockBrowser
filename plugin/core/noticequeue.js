@@ -5,7 +5,7 @@
     if (typeof module === 'object' && module.exports) module.exports = factory();
     else root.StockNoticeQueue = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
-    const ORDER = ['bot', 'resolve', 'update', 'error', 'key'];
+    const ORDER = ['bot', 'error', 'resolve', 'update', 'key'];
     function createNoticeQueue(onChange = () => {}) {
         const live = new Map(), hidden = new Map(); // id -> notice / title it was dismissed with
         const current = () => {

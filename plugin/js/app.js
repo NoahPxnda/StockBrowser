@@ -493,7 +493,8 @@
         $('#siteTabs').hidden = scope !== 'online';
         paintCrumb();
         justAdded?.sync();
-        for (const b of document.querySelectorAll('#siteTabs button')) {
+        const tabs = $('#siteTabs'), hadTab = tabs.querySelector('.on');
+        for (const b of tabs.querySelectorAll('button')) {
             const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
             b.setAttribute('aria-checked', String(on));
             b.classList.toggle('on', on);
@@ -503,7 +504,7 @@
             if (needsKey) b.title = 'Needs a key'; else if (b.title === 'Needs a key') b.removeAttribute('title');
         }
         // The divider only shows when a visible site sits on both sides of it.
-        const kids = [...$('#siteTabs').children];
+        const kids = [...tabs.children];
         const div = kids.find(c => c.hasAttribute('data-site-divider'));
         if (div) { const at = kids.indexOf(div); div.hidden = !kids.slice(0, at).some(c => !c.hidden) || !kids.slice(at + 1).some(c => !c.hidden); }
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
@@ -544,7 +545,31 @@
         paintSoundControls();
         paintFilters();
         fitTopBar();
+        if (tabs.querySelector('.on') !== hadTab) showSiteTab();
+        markSiteTabs();
     }
+    // The site tabs scroll sideways when they do not all fit; a fade marks the side that has more.
+    function markSiteTabs() {
+        const el = $('#siteTabs'), left = el.scrollLeft, room = el.scrollWidth - el.clientWidth;
+        el.classList.toggle('more-left', left > 1);
+        el.classList.toggle('more-right', left < room - 1);
+    }
+    function showSiteTab() {
+        const el = $('#siteTabs'), on = el.querySelector('.on');
+        if (!on) return;
+        const box = el.getBoundingClientRect(), tab = on.getBoundingClientRect(), fade = 32;
+        if (tab.left < box.left + fade) el.scrollLeft -= box.left + fade - tab.left;
+        else if (tab.right > box.right - fade) el.scrollLeft += tab.right - box.right + fade;
+    }
+    $('#siteTabs').addEventListener('scroll', markSiteTabs, { passive: true });
+    $('#siteTabs').addEventListener('wheel', e => {
+        const el = e.currentTarget;
+        if (e.ctrlKey || el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+    }, { passive: false });
+    let siteTabsRaf = 0;
+    new ResizeObserver(() => { if (!siteTabsRaf) siteTabsRaf = requestAnimationFrame(() => { siteTabsRaf = 0; showSiteTab(); markSiteTabs(); }); }).observe($('#siteTabs'));
     // Media types get their own row when the bar cannot hold everything in one. Measures only widths the wrap does not change
     // (the wrapped type row stretches to full width, so its buttons' span is used, not its own width), so it cannot flip back and forth.
     function fitTopBar() {
@@ -1375,7 +1400,7 @@
             } else if (!agg.errors.length) {
                 showEmpty('No results', state.query ? `Nothing for “${state.query}”. Try a simpler word.` : '');
             } else {
-                showEmpty('No results', 'See the message above.');
+                showEmpty('No results', agg.errors[0].message);
             }
         } else {
             $('#empty').hidden = true;
@@ -5424,7 +5449,7 @@
         let ripple = 0; // a range ripples: 15ms per card, 150ms at most (see .card --dl)
         const changed = [...new Set([...before, ...now])].filter(k => before.has(k) !== now.has(k));
         const cards = new Map();
-        if (changed.length) for (const c of document.querySelectorAll('.card[data-key]')) cards.set(c.dataset.key, c);
+        if (changed.length) for (const c of document.querySelectorAll('.card[data-key], .fr.file[data-key]')) cards.set(c.dataset.key, c);
         for (const k of changed) {
             const card = cards.get(k);
             if (!card) continue;
@@ -7048,7 +7073,7 @@
     function fileRowHtml(f) {
         const thumb = f.localThumb ? fileUrl(f.localThumb) : f.thumb;
         const picture = thumb ? `<img src="${esc(thumb)}" alt="" loading="lazy">` : f.kind !== 'audio' ? '<img class="pending" alt="">' : '';
-        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}</span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${fmtDiskSize(f.bytes)}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+        return `<div class="fr file${basket.items.has(f.key) ? ' picked' : ''}" data-key="${esc(f.key)}" tabindex="0"><span class="th">${picture}<button type="button" class="tick" data-tick tabindex="-1" aria-label="Pick ${esc(f.title || f.name || '')}" title="Pick (or Ctrl-click the row; Shift-click: a range)"><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg></button></span><span class="trunc" title="${esc(f.title || f.name || '')}">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${fmtDiskSize(f.bytes)}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
     }
     // The loaded files of the open folder: the first page(s) in the chosen order. The listing is whole; the panel shows 120 more per page.
     const diskShown = () => sortedFiles(disk.view.files).slice(0, StockLoadMore.diskPage(disk.view.files.length, state.page).to);
@@ -7171,6 +7196,8 @@
         $('#empty').hidden = true;
         if (!v.tree.length) showEmpty('No folders added yet', 'Add one in Settings › Library.');
         else if (v.searched && !v.files.length) showEmpty(`Nothing in ${here} matches “${state.query}”`, 'Clear the search to see the folder again.');
+        else if (!v.files.length && v.hidden) showEmpty(`No ${state.collKind === 'audio' ? 'sounds' : KIND_LABEL[state.collKind]} directly in this folder`, `${plural(v.hidden, 'file')} of another type ${v.hidden === 1 ? 'is' : 'are'} hidden.`,
+            h('button', { class: 'btn', text: 'Show all', onclick: () => $('#kindChips [data-kind="all"]').click() }));
         else if (!v.subs.length && !v.files.length) showEmpty('This folder is empty', '');
         paintDiskChrome();
         paintLegend();
@@ -7260,12 +7287,17 @@
         const up = () => { z.classList.remove('drag'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveDiskUi(); };
         addEventListener('mousemove', move); addEventListener('mouseup', up);
     });
+    // A file row works like a card: a click opens it, Ctrl / Shift-click or the tick picks (Sel.intent).
+    function fileRowAct(e, key) {
+        const mods = !basket.run && Sel.intent(basket.sel, { ctrl: e.ctrlKey || e.metaKey || !!e.target.closest('[data-tick]'), shift: e.shiftKey });
+        if (mods) pick(key, mods); else openPlayer(key);
+    }
     // The open folder's header, tiles and list rows.
     $('#diskTop').addEventListener('click', e => {
         const t = e.target;
         if (t.closest('[data-pin]')) { const row = t.closest('[data-path]'); return togglePin(row ? row.dataset.path : disk.path); }
         const file = t.closest('.fr.file[data-key]');
-        if (file) return void openPlayer(file.dataset.key);
+        if (file) return fileRowAct(e, file.dataset.key);
         const p = dirOf(t);
         if (p) openFolder(p);
     });
@@ -7274,7 +7306,7 @@
         if (e.target.closest('button')) return; // the pin and the path buttons do their own click
         e.preventDefault();
         const file = e.target.closest('.fr.file[data-key]');
-        if (file) openPlayer(file.dataset.key); else if (e.target.closest('.ft, .fr')) openFolder(dirOf(e.target));
+        if (file) { if (e.ctrlKey || e.metaKey) pick(file.dataset.key, { ctrl: true }); else openPlayer(file.dataset.key); } else if (e.target.closest('.ft, .fr')) openFolder(dirOf(e.target));
     });
     $('#diskTop').addEventListener('contextmenu', e => {
         const file = e.target.closest('.fr.file[data-key]');

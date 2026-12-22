@@ -101,7 +101,7 @@ app.whenReady().then(async () => {
                     await until(`${TOP}.querySelector('.kv dd.path')`);
                     assert.deepEqual(await run(`[...${TOP}.querySelectorAll('.kv dt')].map(n => n.textContent)`), ['Type', 'Length', 'Added', 'In', 'File']);
                 }
-                if (name === 'cover-search') assert.deepEqual(await run(`[...${TOP}.querySelectorAll('select[aria-label=Source] option')].map(o => o.value).slice(0, 2)`), ['albums', 'youtube']);
+                if (name === 'cover-search') assert.deepEqual(await run(`[...${TOP}.querySelectorAll('select[aria-label=Site] option')].map(o => o.value).slice(0, 2)`), ['albums', 'youtube']);
                 await shoot(`${name}-${width}`);
                 if (name === 'group-details') {
                     const x = `${TOP}.querySelector('.cv-x')`;

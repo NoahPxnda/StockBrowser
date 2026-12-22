@@ -792,7 +792,7 @@
                 await applySteps(steps);
             } catch (error) { Object.assign(orgState, before, { undo: prior, redo }); saveOrgFixture(); throw error; }
             orgState.undo = fold && prior ? prior : before; saveOrgFixture();
-            return { created: orgState.groups.filter(g => !ids.has(g.id)).map(g => g.id) };
+            return { created: orgState.groups.filter(g => !ids.has(g.id)).map(g => g.id), ...await window.stockAPI.draftState(), canUndo: !!orgState.undo, canRedo: !!orgState.redo };
         },
         undoDrop: async () => { throw new Error('There is no drop to undo.'); },
         reapplyDrop: async () => { throw new Error('That drop can no longer be changed.'); },

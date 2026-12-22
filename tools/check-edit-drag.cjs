@@ -227,7 +227,7 @@ app.whenReady().then(async () => {
         await drag('drop menu', card('a1'), card('l3'), /^Drop on .Chiptune Pack/);
         await until(`document.querySelector('${DROPMENU}')`);
         assert.equal(await state(), before, 'nothing changes until a row is picked');
-        await run(`[...document.querySelectorAll('${DROPMENU}')].at(-1).dispatchEvent(new MouseEvent('mouseenter')); 0`);
+        await run(`[...document.querySelectorAll('${DROPMENU}')].at(-1).dispatchEvent(new MouseEvent('mousemove', { bubbles: true })); 0`);
         await until(`document.querySelector('.pv-chip') && document.querySelector('#grid .pv')`);
         await settle();
         assert.equal(await run(`!!document.querySelector('${MENU}')`), true, 'the preview keeps the menu');

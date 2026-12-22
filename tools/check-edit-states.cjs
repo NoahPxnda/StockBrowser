@@ -14,7 +14,7 @@ app.whenReady().then(async () => {
     const page = win.webContents, errors = [];
     page.setAudioMuted(true);
     page.on('console-message', e => { if (e.level === 'error') errors.push(e.message + ' @' + e.lineNumber); });
-    let step = 'start';
+    let step = 'start', failed = false;
     const q = JSON.stringify;
     const run = code => page.executeJavaScript(code).catch(e => { console.error('STEP', step, code.slice(0, 300)); throw e; });
     // Waits until the expression is truthy and returns it.
@@ -151,7 +151,7 @@ app.whenReady().then(async () => {
     } catch (e) {
         console.error('FAIL at', step, '\n', e.message);
         if (shotDir) try { fs.writeFileSync(path.join(shotDir, 'fail.png'), (await page.capturePage()).toPNG()); } catch {}
-        process.exitCode = 1;
+        failed = true;
     }
-    app.quit();
+    app.exit(failed ? 1 : 0);
 });

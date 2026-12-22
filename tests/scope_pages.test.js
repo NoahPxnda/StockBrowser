@@ -59,6 +59,14 @@ test('a call that may change a kept page reports it; saving a look-only setting 
     assert.deepEqual(seen, ['download', 'editGroups', 'saveSettings']);
 });
 
+test('a function replaced after start is still the one the panel calls', async () => {
+    const raw = { search: async () => 'old', download: async () => 'old' };
+    const api = ScopePages.watch(raw, () => {});
+    raw.search = async () => 'new';
+    raw.download = async () => 'new';
+    assert.deepEqual([await api.search(), await api.download()], ['new', 'new']);
+});
+
 test('a miss names the first argument that differs', () => {
     const pages = ScopePages.create();
     const key = pages.keyOf('folders', { kind: 'video', query: '' });

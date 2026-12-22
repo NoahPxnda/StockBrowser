@@ -40,6 +40,8 @@
     // The panel's api, which calls `changed(name)` after a change (also a failed one: it may have changed part).
     function watch(api, changed) {
         const out = { ...api };
+        // Looked up at each call: the UI checks (tools/check-*.cjs) replace functions after the panel has started.
+        for (const name of Object.keys(api)) if (typeof api[name] === 'function') out[name] = (...args) => api[name](...args);
         for (const name of CHANGES) {
             if (api[name]) out[name] = async (...args) => { try { return await api[name](...args); } finally { changed(name); } };
         }

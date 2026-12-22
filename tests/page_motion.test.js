@@ -9,6 +9,8 @@ test('Scope slide follows the button order; Online and Library keep the Media ty
     assert.deepStrictEqual(sw('online', 'folders'), { mode: 'push', dir: 1, parts: ['#resultsBar', '#mainRow'] });
     for (const [a, b] of [['folders', 'disk'], ['disk', 'collections']]) assert.ok(sw(a, b).parts.includes('#kindChips'), `${a} to ${b}`);
     assert.strictEqual(sw('collections', 'online').dir, -1);
+    // The bar of collection names comes and goes with the page.
+    for (const [a, b] of [['online', 'collections'], ['collections', 'folders']]) assert.ok(sw(a, b).parts.includes('#collBar'), `${a} to ${b}`);
 });
 
 test('Site tab and Media type nudge only the grid; not in Folders', () => {

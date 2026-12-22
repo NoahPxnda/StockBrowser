@@ -12,7 +12,8 @@
         const dir = order.indexOf(to) > order.indexOf(from) ? 1 : -1;
         if (row !== 'scope') return scope === 'disk' ? null : { mode: 'nudge', dir, parts: ['#mainRow'] };
         const chips = SHARED_CHIPS.includes(from) && SHARED_CHIPS.includes(to) ? [] : ['#kindChips'];
-        return { mode: 'push', dir, parts: [...chips, '#resultsBar', '#mainRow'] };
+        const names = [from, to].includes('collections') ? ['#collBar'] : []; // left still, the old page would slide over it
+        return { mode: 'push', dir, parts: [...chips, '#resultsBar', ...names, '#mainRow'] };
     }
     // Views: what a Library number was counted for ('' = not an exact count yet); Online numbers have none.
     function shouldRoll({ before, after, viewBefore, viewAfter, sliding, sinceMs }) {

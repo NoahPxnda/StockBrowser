@@ -417,7 +417,7 @@
 #settings.sheet .settings-heading { display: flex; align-items: flex-end; gap: 12px; flex: 1; }
 #settings.sheet h1 { font-size: 19px; }
 #settings.sheet .set-changed { font-size: 12px; color: var(--text-3); }
-#settings.sheet .set-changed .acc { color: var(--accent); }
+#settings.sheet .set-changed .acc { color: var(--accent-fg); }
 #settings.sheet header { position: relative; z-index: 2; pointer-events: none; } /* sits over the page column; only its buttons take clicks */
 #settings.sheet header > * { pointer-events: auto; }
 #settings.sheet header button[value=done] { width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: 18px; }
@@ -434,7 +434,7 @@
 #settings.sheet nav #setTabs button[aria-current=page] { background: var(--raised); color: var(--text); font-weight: 600; }
 #settings.sheet nav #setTabs button[data-tab=developer], #settings.sheet nav #setTabs button:last-child { margin-top: 0; border-top: 0; }
 #settings.sheet nav #setTabs button[hidden] { display: none; }
-#settings.sheet nav .cnt { margin-left: auto; font: 11px var(--mono, monospace); color: var(--accent); }
+#settings.sheet nav .cnt { margin-left: auto; font: 11px var(--mono, monospace); color: var(--accent-fg); }
 #settings.sheet .searchbar input { background: var(--field, var(--bg)); border: 1px solid var(--line-2); color: var(--text); height: 26px; font-size: 12px; }
 #settings.sheet .searchbar input::placeholder { color: var(--text-3); }
 #settings.sheet .content { padding-top: 58px; }
@@ -444,14 +444,14 @@
 #settings.sheet h2, #settings.sheet .sec-label { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin: 14px 0 6px; }
 #settings.sheet .row { min-height: 0; padding: 9px 0; border-bottom: 1px solid var(--line); gap: 14px; }
 #settings.sheet .row .label, #settings.sheet .row > label { font-weight: 500; max-width: none; flex: 1; }
-#settings.sheet .row.changed > label, #settings.sheet .row.changed .label { color: var(--accent); }
+#settings.sheet .row.changed > label, #settings.sheet .row.changed .label { color: var(--accent-fg); }
 #settings.sheet .row small, #settings.sheet .row .default-hint { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
 #settings.sheet .row .seg { flex: none; }
 #settings.sheet .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--field, var(--bg)); border-radius: var(--r, 6px); }
 #settings.sheet .seg button { height: 26px; padding: 0 11px; border: 0; background: none; color: var(--text-3); font-size: 12px; border-radius: 4px; }
 #settings.sheet .seg button:hover { color: var(--text); background: var(--hover); }
 #settings.sheet .seg button.on { background: var(--raised); color: var(--text); }
-#settings.sheet .row.changed .seg button.on { color: var(--accent); }
+#settings.sheet .row.changed .seg button.on { color: var(--accent-fg); }
 #settings.sheet .switch { background: var(--raised); }
 #settings.sheet .switch:checked { background: var(--accent); }
 #settings.sheet .switch:before { background: var(--surface); }
@@ -485,16 +485,16 @@
 #settings.sheet .sd-pick .kinds { display: flex; gap: 2px; flex-wrap: wrap; }
 #settings.sheet .sd-pick .kinds button { height: 30px; border: 0; background: none; padding: 0 10px; color: var(--text-3); position: relative; }
 #settings.sheet .sd-pick .kinds button.on { color: var(--text); }
-#settings.sheet .sd-pick .kinds button .dot { color: var(--accent); margin-left: 5px; }
+#settings.sheet .sd-pick .kinds button .dot { color: var(--accent-fg); margin-left: 5px; }
 .sr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .sr .grow { flex: 1 1 160px; min-width: 0; }
 .sr .seg { flex-wrap: wrap; max-width: 100%; }
 .sr .sr-words { width: 240px; max-width: 100%; }
 .sr .sr-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
-.sr.own .sr-name > span { color: var(--accent); }
+.sr.own .sr-name > span { color: var(--accent-fg); }
 #settings.sheet .sr .sr-use { font-size: 11px; color: var(--text-3); text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; }
 .sr .sr-desc { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
-.sr.own .seg button.on { color: var(--accent); }
+.sr.own .seg button.on { color: var(--accent-fg); }
 .sr.cant { opacity: .45; }
 
 /* Sites table on the existing .provider markup */
@@ -651,7 +651,7 @@
 #settings.sheet .sr .sr-use { height: auto; min-height: 0; }
 #settings.sheet .sr .sr-desc { font-size: 11.5px; margin: 1px 0 0; }
 #settings.sheet .sd-pick .lab { font-weight: 600; color: var(--text); font-size: 12.5px; }
-#settings.sheet .sd-pick .kinds button .dot { display: inline; width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; margin-left: 5px; color: var(--accent); }
+#settings.sheet .sd-pick .kinds button .dot { display: inline; width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; margin-left: 5px; color: var(--accent-fg); }
 #settings.sheet .sd-pick .kinds button .dot[hidden] { display: none; }
 
 /* ===== Chunk 247: grouped navigation, card pages, narrow window ===== */
@@ -735,7 +735,7 @@
 }
 
 /* Light mode (Settings → General → Interface colours): the dialog writes many colours directly, so they are re-valued here. */
-:root[data-theme="light"] #settings { --panel: #ffffff; --panel-2: #ececf0; --control: #ffffff; --control-line: #c4c4cd; --secondary: #484852; --text: #1b1b1f; --line: #dcdce2; --field: #ffffff; --link: #2c63d6; --success: #1f8a4c; --warning: #a8710b; --danger: #d23b30; color-scheme: light; background: var(--panel); color: var(--text); border-color: var(--line-2); }
+:root[data-theme="light"] #settings { --panel: #ffffff; --panel-2: #ececf0; --control: #ffffff; --control-line: #c4c4cd; --secondary: #484852; --text: #1b1b1f; --line: #dcdce2; --field: #ffffff; --link: #2c63d6; --success: var(--ok); --warning: var(--warn); --danger: #bf3027; color-scheme: light; background: var(--panel); color: var(--text); border-color: var(--line-2); }
 :root[data-theme="light"] #settings header { border-bottom-color: var(--line); }
 :root[data-theme="light"] #settings footer { border-top-color: var(--line); color: var(--text-3); }
 :root[data-theme="light"] #settings button:hover { background: var(--hover); border-color: var(--field-line-hover); }

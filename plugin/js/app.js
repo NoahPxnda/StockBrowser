@@ -1931,9 +1931,28 @@
         const dot = item.source === 'folders' ? [] : [h('span', { class: 'lic', style: `background: var(--${warn ? 'warn' : 'ok'})` })];
         return [...dot, bits.join(' · ')];
     }
-    const hoverActions = item => h('div', { class: 'hovacts' },
+    const hoverActions = () => h('div', { class: 'hovacts' },
         h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
         h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')));
+    const markBand = () => h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' });
+    const cancelButton = () => h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close'));
+    // Plain cards build these the first time they need them: built up front on every card they took ~100 MB in a big folder.
+    // Each goes in after the part named here, where it always sat, so it paints over and under the same things.
+    const CARD_PARTS = { hovacts: ['.flags', hoverActions], 'mark-band': ['.playline', markBand], 'cancel-dl': ['.progress', cancelButton] };
+    function cardPart(card, name) {
+        if (!card.classList.contains('vcard')) return null; // other cards hold all their parts from the start
+        const have = card.querySelector(`.${name}`);
+        if (have) return have;
+        const [before, build] = CARD_PARTS[name], part = build();
+        card.querySelector(before).after(part);
+        if (name === 'hovacts') paintAdd(card);
+        return part;
+    }
+    function markPicked(card, on) {
+        card.classList.toggle('picked', on);
+        const box = on && card.classList.contains('vcard') && card.querySelector('.pick');
+        if (box && !box.firstChild) box.append(icon('check'));
+    }
     // An image's size and file type, shown on hover (images have no duration badge).
     // Texture sites often give no pixel size: then the largest download quality ("8K").
     const imageFacts = item => {
@@ -1983,13 +2002,13 @@
         else if (!(['library', 'folders'].includes(state.site) && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
         if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         media.append(h('div', { class: 'flags' }));
-        if (plain) media.append(hoverActions(item), ...imageFacts(item));
-        if (!item.playlist) media.append(starButton(item));
-        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
+        if (plain) media.append(...imageFacts(item));
+        else if (!item.playlist) media.append(starButton(item)); // plain cards never show it
+        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, plain ? null : icon('check'))); // plain: see markPicked
         media.append(h('div', { class: 'playline' }));
-        if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
+        if (!plain && canMark(item)) media.append(markBand());
         media.append(h('div', { class: 'progress' }, h('span')));
-        media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
+        if (!plain) media.append(cancelButton());
 
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
         const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
@@ -2008,7 +2027,7 @@
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         if (plain) { sub.replaceChildren(...vcardSub(item)); sub.title = item.license || ''; }
-        const actions = h('div', { class: 'actions' },
+        const actions = plain ? null : h('div', { class: 'actions' },
             isFolderGroup(item) && state.site === 'folders' && editMode ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)', 'aria-label': (inlineOpen.has(item.key) ? 'Collapse ' : 'Expand ') + cardTitle(item) }, toggleText(inlineOpen.has(item.key))) : null,
             isFolderGroup(item) ? null : item.playlist // a folder group opens on a card click
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${groupWord(item)}` }))
@@ -2036,8 +2055,8 @@
             card.prepend(h('label', { class: 'edit-pick', 'data-act': 'edit-pick', hidden: !editMode }, checkbox, 'Select'));
         }
         paintFlags(card, item);
-        if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
-        card.addEventListener('mouseenter', () => { startHover(card, item); enteredQuiet = performance.now() < ui.hoverQuietUntil ? card : null; hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
+        if (basket.items.has(item.key)) { basket.items.set(item.key, item); markPicked(card, true); }
+        card.addEventListener('mouseenter', () => { startHover(card, item); cardPart(card, 'hovacts'); enteredQuiet = performance.now() < ui.hoverQuietUntil ? card : null; hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
         // GPUOpen MatLib knows its download sizes only after a lookup.
         if (plain && item.texture && item.lazy && !item.width) card.addEventListener('mouseenter', async () => {
             if (await lookUpFiles(item, { quiet: true }) && !media.querySelector('.facts-tip')) media.append(...imageFacts(item));
@@ -2104,18 +2123,22 @@
             if (card.classList.contains('vcard')) media.append(h('span', { class: 'ear', title: `Already downloaded (${qualityText(item.downloaded)})` }));
             else flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
         }
-        const add = card.querySelector('[data-act=add]');
-        if (add) {
-            add.disabled = !state.resolve.connected;
-            add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
-        }
+        paintAdd(card);
         const busy = state.busy.has(item.key);
         card.classList.toggle('busy', busy);
+        if (busy && card.classList.contains('vcard')) cardPart(card, 'cancel-dl');
         const prog = card.querySelector('.progress');
         if (!prog) return;
         const f = state.busy.get(item.key);
         prog.classList.toggle('indeterminate', busy && f == null);
         prog.firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '';
+    }
+
+    function paintAdd(card) {
+        const add = card.querySelector('[data-act=add]');
+        if (!add) return;
+        add.disabled = !state.resolve.connected;
+        add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
     }
 
     function repaint(key) {
@@ -2126,6 +2149,9 @@
         if (!$('#basketList').hidden && basket.items.has(key)) paintBasketList();
         if (currentPlayerItem()?.key === key) paintPlayer();
     }
+
+    // CSS shows the hover buttons on :hover and :focus-within; this is the focus half (cardFor has the pointer half).
+    document.addEventListener('focusin', e => { const card = e.target.closest?.('.vcard'); if (card) cardPart(card, 'hovacts'); });
 
     const openCardPlayer = (card, key) => openPlayer(key, panelTracks.size && card.closest('#albumPanel') ? [...panelTracks.values()] : null);
     const gridClick = e => {
@@ -2435,7 +2461,7 @@
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
         for (const card of document.querySelectorAll('#grid .card')) {
             const on = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key);
-            card.classList.toggle('picked', editMode && on);
+            markPicked(card, editMode && on);
             if (editMode && on) card.setAttribute('aria-description', 'Selected'); else card.removeAttribute('aria-description');
             const label = card.querySelector('.edit-pick');
             if (label) { label.hidden = !editMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
@@ -5377,7 +5403,7 @@
             const card = cards.get(k);
             if (!card) continue;
             card.style.setProperty('--dl', `${Math.min(ripple++ * 15, 150)}ms`);
-            card.classList.toggle('picked', now.has(k));
+            markPicked(card, now.has(k));
         }
         paintBasket();
         if (editMode) paintEditBar();
@@ -7836,7 +7862,7 @@
     });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
+    const player = window.StockPlayer({ cardPart, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
     $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), currentPlayerItem); });

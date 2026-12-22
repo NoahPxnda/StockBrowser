@@ -1,7 +1,7 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
+    const { cardPart, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
@@ -568,7 +568,7 @@ window.StockPlayer = function createPlayer(ctx) {
 
     // The marked part on a card: across its waveform (beside the cover, if any) or along the video's bottom.
     function paintCardMark(card, item) {
-        const band = card.querySelector('.mark-band');
+        const band = card.querySelector('.mark-band') || (Marks.isSet(marks.get(item.key)) && cardPart(card, 'mark-band'));
         if (!band) return;
         // The X that removes the part: it slides in only while the pointer is near the band (see markNear).
         if (!band.firstChild) {

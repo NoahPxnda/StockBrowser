@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { pageMove, shouldRoll } = require('../plugin/core/motionplan.js');
+const { pageMove, partDir, shouldRoll } = require('../plugin/core/motionplan.js');
 
 const scopes = ['online', 'folders', 'disk', 'collections'];
 const sw = (from, to, more) => pageMove({ on: true, row: 'scope', from, to, order: scopes, scope: from, ...more });
@@ -9,6 +9,13 @@ test('Scope slide follows the button order; Online and Library keep the Media ty
     assert.deepStrictEqual(sw('online', 'folders'), { mode: 'push', dir: 1, parts: ['#resultsBar', '#mainRow', '#statusBar'] });
     for (const [a, b] of [['folders', 'disk'], ['disk', 'collections']]) assert.ok(sw(a, b).parts.includes('#kindChips'), `${a} to ${b}`);
     assert.strictEqual(sw('collections', 'online').dir, -1);
+});
+
+test('the Media type row always comes out from the Scope buttons; the rest follows the slide', () => {
+    for (const [from, to] of [['online', 'disk'], ['folders', 'disk'], ['disk', 'collections'], ['disk', 'online']]) {
+        const { dir, parts } = sw(from, to);
+        for (const part of parts) assert.strictEqual(partDir(part, dir), part === '#kindChips' ? -1 : dir, `${from} to ${to}: ${part}`);
+    }
 });
 
 test('Site tab and Media type nudge only the grid and footer; not in Folders', () => {

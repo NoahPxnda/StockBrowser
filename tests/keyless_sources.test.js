@@ -244,3 +244,30 @@ test('nasa sound: per-Site All dispatch makes zero requests, explicit Sound make
     assert.equal(calls[0].hostname, 'images-api.nasa.gov');
     assert.equal(calls[0].searchParams.get('media_type'), 'audio');
 });
+
+test('archive: a length given as "1:02:03" picks the main file and shows', async () => {
+    const meta = { files: [
+        { name: 'short.mp4', size: '9000', length: '300', width: '640', height: '480' },
+        { name: 'long.mp4', size: '1000', length: '1:02:03', width: '640', height: '480' },
+    ] };
+    const f = async () => ({ ok: true, status: 200, json: async () => meta });
+    const full = await archive.resolve(archive.asset({ identifier: 'x' }, 'video'), f);
+    assert.equal(full.duration, 3723);
+    assert.match(full.variants[0].url, /long\.mp4$/);
+});
+
+test('nasa: an address that cannot be decoded does not fail the page', async () => {
+    const item = { href: 'https://images-assets.nasa.gov/image/100%/collection.json', data: [{ nasa_id: 'p', title: 'P', media_type: 'image' }], links: [] };
+    const f = async () => ({ ok: true, status: 200, json: async () => ({ collection: { items: [item] } }) });
+    const r = await nasa.search({ query: 'x', kind: 'image', page: 1, perPage: 30 }, { fetchFn: f });
+    assert.equal(r.items[0].manifest, 'https://images-assets.nasa.gov/image/100%25/collection.json');
+});
+
+test('a refusal from a site without a key does not mention a key', async () => {
+    const { getJson } = require('../plugin/core/sources/common');
+    for (const status of [401, 403]) {
+        const f = async () => ({ ok: false, status, text: async () => '' });
+        await assert.rejects(getJson(f, 'NASA', 'https://x'), e => !e.needsKey && !/key/i.test(e.message) && /NASA refused the request/.test(e.message));
+        await assert.rejects(getJson(f, 'Pexels', 'https://x'), e => e.needsKey && /rejected the API key/.test(e.message));
+    }
+});

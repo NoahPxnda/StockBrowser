@@ -195,3 +195,9 @@ test('Flickr marks API access as paid without treating photos as paid downloads'
     assert.ok(!photo.paid && photo.variants.every(v => !v.paid));
     await assert.rejects(flickr.search({ query: 'sea' }, { key: '' }), /Flickr Pro/);
 });
+
+test('Pixabay photos are not labelled as illustrations', async () => {
+    const f = recorder({ totalHits: 2, hits: [hit(1), hit(2)] });
+    const r = await pixabay.search({ query: 'cat', kind: 'image', page: 1, perPage: 30 }, { key: 'K', fetchFn: f });
+    assert.deepEqual(r.items.map(a => [a.illustration, a.tags]), [[undefined, 'a, b'], [undefined, 'a, b']]);
+});

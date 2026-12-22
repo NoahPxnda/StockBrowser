@@ -18,7 +18,12 @@ const VIDEO_SIZES = { orig: [99999, 99999], large: [1920, 1080], medium: [1280, 
 const VIDEO_LABEL = { orig: 'original', large: '1080p', medium: '720p', small: 'sd' };
 
 function https(u) { return String(u || '').replace(/^http:\/\//i, 'https://'); }
-function safeUrl(u) { return encodeURI(decodeURI(https(u))); }
+// An address with a stray "%" cannot be decoded: encode it as it is.
+function safeUrl(u) {
+    let url = https(u);
+    try { url = decodeURI(url); } catch { /* keep */ }
+    return encodeURI(url);
+}
 
 function asset(item) {
     const d = (item.data || [])[0] || {};

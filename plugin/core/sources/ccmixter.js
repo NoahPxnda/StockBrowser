@@ -2,16 +2,10 @@
 // which is mapped per track (BY needs credit; NC is hidden by the "commercial use" filter).
 // f=js, not f=json: the json format repeats the whole body in an X-JSON header (22 KB), which Node's fetch refuses.
 // Query API: https://ccmixter.org/query-api
-const { assetKey, SourceError, getJson, licenseInfo } = require('./common');
+const { assetKey, SourceError, getJson, licenseInfo, seconds } = require('./common');
 
 const NAME = 'ccmixter';
 const KINDS = ['music'];
-
-// "3:29" -> 209
-function seconds(ps) {
-    const parts = String(ps || '').split(':').map(Number);
-    return parts.length && parts.every(Number.isFinite) ? parts.reduce((t, n) => t * 60 + n, 0) : 0;
-}
 
 function asset(u) {
     const audio = (u.files || []).filter(f => f.file_format_info && f.file_format_info['media-type'] === 'audio' && f.download_url);

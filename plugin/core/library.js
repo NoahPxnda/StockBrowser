@@ -90,6 +90,16 @@ function slug(s) {
     return (s || '').normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40).replace(/-+$/, '') || 'clip';
 }
 
+// Saved Pixabay photos were once labelled as illustrations, with their place in the result list as the
+// last tag. Real illustrations end in "illustration" or "vector". The files stay where they are.
+function fixPixabayPhoto(a) {
+    if (a?.source !== 'pixabay' || a.illustration !== true) return;
+    const number = /(^|, )\d+$/.exec(a.tags);
+    if (!number) return;
+    a.tags = a.tags.slice(0, number.index);
+    delete a.illustration;
+}
+
 class Library {
     constructor(settings, fetchFn = fetch, log = null) {
         this.settings = settings;
@@ -166,6 +176,8 @@ class Library {
             return { version: 1, items: {} };
         }
         this.indexBroken = null;
+        for (const e of Object.values(data.items)) fixPixabayPhoto(e?.asset);
+        for (const c of data.collections || []) for (const i of c.items || []) fixPixabayPhoto(i.asset);
         if (stat) { this.indexCache = { stat, data }; this.keysVersion++; }
         return data;
     }

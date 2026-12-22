@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { Writable } = require('stream');
 const { Library } = require('../plugin/core/library');
-const { tempSettings, fakeFetch, tempDir } = require('./helpers');
+const { tempSettings, fakeFetch, tempDir, indexFileOf } = require('./helpers');
 
 const FILE_720 = 'https://cdn.example/sky_720.mp4';
 const FILE_1080 = 'https://cdn.example/sky_1080.mp4';
@@ -319,4 +319,21 @@ test('index write retries when the replace is briefly denied', () => {
     try { lib.mutate(idx => { idx.items.k = { files: {} }; }); }
     finally { fs.renameSync = real; }
     assert.ok(lib.readIndex().items.k);
+});
+
+test('a saved Pixabay photo loses the wrong illustration label; real illustrations keep it', () => {
+    const settings = tempSettings();
+    const entry = (id, tags) => ({ asset: { key: `pixabay:image:${id}`, source: 'pixabay', id, kind: 'image', title: 't', tags, illustration: true }, files: {} });
+    const photo = entry('1', 'sky, 2024, 3'), drawing = entry('2', 'sky, vector');
+    fs.writeFileSync(indexFileOf(settings), JSON.stringify({
+        version: 1,
+        items: { [photo.asset.key]: photo, [drawing.asset.key]: drawing },
+        collections: [{ id: 'c', name: 'C', items: [{ key: photo.asset.key, asset: { ...photo.asset } }] }],
+    }));
+    const idx = new Library(settings).readIndex();
+    for (const a of [idx.items['pixabay:image:1'].asset, idx.collections[0].items[0].asset]) {
+        assert.equal(a.tags, 'sky, 2024');
+        assert.equal(a.illustration, undefined);
+    }
+    assert.deepEqual(idx.items['pixabay:image:2'].asset, drawing.asset);
 });

@@ -4,7 +4,7 @@
 // Only items with a public-domain or Creative Commons license are searched, because
 // plenty of uploads there are not free to reuse. An item can hold many files, so the
 // main video/track is picked when it's previewed or downloaded (see resolve()).
-const { assetKey, SourceError, getJson, licenseInfo, qualityLabel, extFromUrl } = require('./common');
+const { assetKey, SourceError, getJson, licenseInfo, qualityLabel, extFromUrl, seconds } = require('./common');
 
 const NAME = 'archive';
 const KINDS = ['video', 'audio', 'music'];
@@ -75,9 +75,9 @@ async function resolve(a, fetchFn) {
     const meta = await getJson(fetchFn, 'Internet Archive', `https://archive.org/metadata/${encodeURIComponent(a.id)}`);
     const files = (meta.files || []).filter(f => (a.kind === 'video' ? VIDEO_EXT : AUDIO_EXT).test(f.name || ''));
     if (!files.length) return { ...a, variants: [], lazy: false };
-    const main = [...files].sort((x, y) => (Number(y.length) || 0) - (Number(x.length) || 0) || (Number(y.size) || 0) - (Number(x.size) || 0))[0];
+    const main = [...files].sort((x, y) => seconds(y.length) - seconds(x.length) || (Number(y.size) || 0) - (Number(x.size) || 0))[0];
     const group = files.filter(f => stem(f.name) === stem(main.name));
-    const duration = Number(main.length) || 0;
+    const duration = seconds(main.length);
     if (a.kind === 'video') {
         const variants = group.map(f => {
             const width = Number(f.width) || 0;

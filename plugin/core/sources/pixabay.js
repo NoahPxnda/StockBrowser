@@ -86,7 +86,7 @@ async function search({ query, kind, illustration, orientation, sort, page, perP
     }
     p.set('image_type', 'photo');
     const data = await getJson(fetchFn, NAME, `https://pixabay.com/api/?${p}`);
-    const items = (data.hits || []).map(imageAsset).filter(a => a.variants.length);
+    const items = (data.hits || []).map(h => imageAsset(h)).filter(a => a.variants.length);
     return { items, total: data.totalHits || 0, hasMore: page * perPage < (data.totalHits || 0) };
 }
 

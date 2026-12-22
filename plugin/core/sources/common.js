@@ -49,6 +49,12 @@ function licenseInfo(urlOrCode) {
     return { license: 'See the source page', credit: true, nc: false };
 }
 
+// "3:29" -> 209, "1:02:03" -> 3723, "2442.98" -> 2442.98; anything else 0.
+function seconds(length) {
+    const parts = String(length || '').split(':').map(Number);
+    return parts.every(Number.isFinite) ? parts.reduce((t, n) => t * 60 + n, 0) : 0;
+}
+
 function assetKey(source, kind, id) {
     return `${source}:${kind}:${id}`;
 }
@@ -73,6 +79,10 @@ class SourceError extends Error {
     }
 }
 
+// getJson callers that send no key: a refusal from these is not a key problem.
+const KEYLESS = new Set(['ambientCG', 'Internet Archive', 'ccMixter', 'Cleveland Museum of Art', 'The Met', 'Library of Congress',
+    'MatLib', 'NASA', 'Openverse', 'Poly Haven', 'SFXMint', 'Wikimedia Commons']);
+
 async function getJson(fetchFn, source, url, headers = {}) {
     let res;
     try {
@@ -83,6 +93,9 @@ async function getJson(fetchFn, source, url, headers = {}) {
     }
     // Pixabay answers a bad key with a plain-text 400 instead of a 401.
     const keyProblem = res.status === 400 && res.text && /api key/i.test(await res.text().catch(() => ''));
+    if ((res.status === 401 || res.status === 403) && KEYLESS.has(source)) {
+        throw new SourceError(source, `${source} refused the request (HTTP ${res.status}). Try again later.`);
+    }
     if (res.status === 401 || res.status === 403 || keyProblem) {
         throw new SourceError(source, `${source} rejected the API key. Check it in Settings.`, { needsKey: true });
     }
@@ -130,5 +143,5 @@ function siteHeaders(url) {
 
 module.exports = {
     qualityLabel, pickVideoVariant, assetKey, extFromUrl, titleFromTags, SourceError, getJson, QUALITY_ORDER,
-    licenseInfo, canonicalKey, isMusic, siteHeaders,
+    licenseInfo, canonicalKey, isMusic, siteHeaders, seconds,
 };

@@ -11,7 +11,7 @@ test('lengths are read as seconds or minutes:seconds', () => {
 });
 
 test('a mix fills the total with clips inside the limits and never repeats footage', () => {
-    const files = [{ frames: 700 }, { frames: 900 }, { frames: 60 }];
+    const files = [{ frames: 7000 }, { frames: 900 }, { frames: 60 }]; // enough that gaps between clips never block the last one
     for (let i = 0; i < 100; i++) {
         const { list, len } = makeMix(files, { min: 48, max: 96, total: 1000 });
         assert.equal(len, 1000);

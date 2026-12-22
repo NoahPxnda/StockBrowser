@@ -3,6 +3,7 @@
     "private": true,
     "description": "Dev tools only (not shipped)",
     "scripts": {
-        "test": "node --test \"tests/*.test.js\""
+        "test": "node --test \"tests/*.test.js\"",
+        "test:ui": "npx electron tools/ui-checks.cjs"
     }
 }

@@ -16,7 +16,10 @@ Use `-Uninstall` to remove the plugin while keeping downloads.
 
 ```powershell
 node --test "tests/*.test.js"
+npm run test:ui
 ```
+
+`test:ui` runs every `tools/check-*.cjs` in hidden windows on fake data (about 2 minutes). Add part of a name to run some of them: `npm run test:ui -- drag`. Run both before a release.
 
 **UI work:** open `plugin/index.html` through any local web server to work with fake data (`js/mock-api.js` loads when there's no Electron bridge). Run outside Resolve with `npx electron plugin` (everything except Add to timeline works).
 

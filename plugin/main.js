@@ -24,6 +24,7 @@ process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejecti
 const { Settings } = require('./core/settings');
 const { writeJsonAtomic } = require('./core/jsonfile');
 const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
+const { openedByResolve, restart } = require('./core/restart');
 const { buildSetup, readSetup, previewSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
@@ -669,12 +670,21 @@ function cleanup() {
 }
 
 let restarting = false;
-function restartApp() {
+async function restartApp({ reset = false } = {}) {
     if (restarting || askBeforeLeaving()) return;
     restarting = true;
     devlog.info('app', 'restart requested', { event: 'app.restart' });
-    // app.exit fires no quit events.
-    setImmediate(() => { try { cleanup(); } finally { app.relaunch(); app.exit(0); } });
+    try {
+        restarting = await restart({
+            inResolve: openedByResolve(process.argv), reset,
+            ask: async box => (await dialog.showMessageBox(mainWindow, box)).response,
+            relaunch: () => app.relaunch(),
+            exit: () => setImmediate(() => { try { cleanup(); } finally { app.exit(0); } }), // app.exit fires no quit events
+        });
+    } catch (e) {
+        restarting = false;
+        devlog.warn('app', 'restart failed', { error: e.message });
+    }
 }
 
 function registerHandlers() {
@@ -1066,7 +1076,7 @@ function registerHandlers() {
             `);
         }
         catch (e) { devlog.warn('app', 'could not clear panel storage during reset', { error: e.message }); }
-        restartApp();
+        restartApp({ reset: true });
     });
     ipcMain.handle('stock:resetToDefaults', (event, options) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {

@@ -22,11 +22,13 @@ test('restart runs the quit cleanup exactly once', async () => {
         devlog: { info() {}, close: note('log') }, memoryMonitor: null, ytdlp: { killAll: note('ytdlp') },
         previewCache: { clear: note('previews') }, localMedia: { flushTags: note('tags') }, library: { flushTouches: note('touches') },
         require: () => ({ killAll: note('kill'), flush: note('index') }), WorkflowIntegration: null, bridge: {},
+        ...require('../plugin/core/restart'), process: { argv: [] }, // not opened by Resolve
     };
     vm.runInNewContext(cut(main, 'let cleanedUp', 'function registerHandlers') + '\nrestartApp(); globalThis.quit = cleanup;', context);
     await tick();
+    await tick();
     context.quit(); // before-quit after it: nothing runs twice
-    assert.deepEqual(calls, ['kill', 'kill', 'ytdlp', 'previews', 'tags', 'touches', 'index', 'log', 'relaunch', 'exit']);
+    assert.deepEqual(calls, ['relaunch', 'kill', 'kill', 'ytdlp', 'previews', 'tags', 'touches', 'index', 'log', 'exit']);
     assert.match(main, /app\.on\('before-quit', cleanup\)/);
 });
 

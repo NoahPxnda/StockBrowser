@@ -49,7 +49,7 @@ window.StockSettings = function createSettings(ctx) {
         else { button.textContent = Shortcuts.binding(state.settings, id); delete button.dataset.waiting; }
     }
     async function saveShortcuts(next, focusId) {
-        try { state.settings = await saveSettings({ shortcuts: next }); flashSaved(); } catch (err) { toast(err.message, 'err'); }
+        try { state.settings = await saveSettings({ shortcuts: next }); flashSaved(); syncControls(); } catch (err) { toast(err.message, 'err'); }
         paintShortcuts(focusId);
     }
     $('#shortcutList').addEventListener('click', e => {

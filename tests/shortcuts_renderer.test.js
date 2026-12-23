@@ -8,7 +8,7 @@ function fixture({ fail = false } = {}) {
     const listeners = new Map(), nodes = new Map(), saved = [], errors = [];
     const node = id => { if (!nodes.has(id)) nodes.set(id, { value: '', dataset: {}, addEventListener(type, fn) { listeners.set(id + ':' + type, fn); }, querySelector() { return null; }, contains: () => false, focus() {}, innerHTML: '' }); return nodes.get(id); };
     const state = { settings: { shortcuts: {}, hoverKey: 'p' } };
-    const context = { Shortcuts, state, $: node, document: node('document'), window: node('window'), toast: message => errors.push(message), flashSaved() {},
+    const context = { Shortcuts, state, $: node, document: node('document'), window: node('window'), toast: message => errors.push(message), flashSaved() {}, syncControls() {},
         saveSettings: async patch => { if (fail) throw Error('Save rejected'); saved.push(patch); return { ...state.settings, ...patch }; },
     };
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/settings.js'), 'utf8');

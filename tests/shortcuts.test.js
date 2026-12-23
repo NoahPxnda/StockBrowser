@@ -125,3 +125,14 @@ test('R adds the card under the pointer to the timeline, and can be rebound', ()
     assert.equal(S.actionFor({ key: 'q' }, { shortcuts: { 'card.add': 'Q' } }), 'card.add');
     assert.ok(fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8').includes("['card.add']"));
 });
+
+test('Ctrl+number picks a Scope and Alt+number a Media type, free of clashes and rebindable', () => {
+    const scopes = ['online', 'folders', 'disk', 'collections'].map(s => 'scope.' + s);
+    scopes.forEach((id, i) => assert.equal(S.actionFor({ key: String(i + 1), ctrlKey: true }, {}), id));
+    for (let n = 1; n <= 7; n++) {
+        assert.equal(S.actionFor({ key: String(n), altKey: true }, {}), 'kind.' + n);
+        assert.equal(S.actionFor({ key: String(n) }, {}), null); // plain numbers stay the colour tags of edit mode
+    }
+    for (const id of [...scopes, 'kind.1', 'kind.7']) assert.equal(S.conflict({}, id, S.binding({}, id)), null);
+    assert.equal(S.actionFor({ key: '1', altKey: true }, { shortcuts: { 'kind.1': 'Alt+V' } }), null);
+});

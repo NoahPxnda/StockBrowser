@@ -13,6 +13,9 @@
         { id: 'card.smaller', group: 'Interface', label: 'Smaller results', def: 'Ctrl+-' },
         { id: 'card.reset', group: 'Interface', label: 'Reset result size', def: 'Ctrl+0' },
         { id: 'app.restart', group: 'Interface', label: 'Restart Stock Browser', def: 'Ctrl+Shift+R' },
+        ...[['online', 'Online'], ['folders', 'Library'], ['disk', 'Folders'], ['collections', 'Collections']]
+            .map(([scope, name], i) => ({ id: 'scope.' + scope, group: 'Interface', label: 'Go to ' + name, def: 'Ctrl+' + (i + 1) })),
+        ...[1, 2, 3, 4, 5, 6, 7].map(n => ({ id: 'kind.' + n, group: 'Interface', label: `Media type ${n}, counted from the left`, def: 'Alt+' + n })),
         { id: 'player.play', group: 'Playback', label: 'Play / pause', def: 'Space' },
         { id: 'player.back', group: 'Playback', label: 'Shuttle backward', def: 'J' },
         { id: 'player.pause', group: 'Playback', label: 'Pause (shuttle stop)', def: 'K' },

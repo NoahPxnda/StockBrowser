@@ -530,6 +530,7 @@
         $('#resultsBar .filters').hidden = onDisk;
         paintDiskChrome();
         $('#collBar').hidden = !coll;
+        paintSwitchKeys();
         paintEmptyTabs();
         syncEditScope();
         if (coll) paintCollBar();
@@ -7752,6 +7753,27 @@
         if (e.type === 'mousedown') addFromShortcut(e, e.button === 4 ? { shiftKey: true } : { altKey: true });
     };
     for (const t of ['mousedown', 'mouseup', 'auxclick']) document.addEventListener(t, sideAdd);
+
+    // ---------- keys for the Scopes and Media types ----------
+    // Media types count what is on screen, left to right; "All" has no number.
+    const kindButtons = () => [...$(editMode ? '#editKinds' : '#kindChips').querySelectorAll('[data-kind]')].filter(b => !b.hidden && b.dataset.kind !== 'all');
+    const SWITCH_IDS = Shortcuts.ACTIONS.filter(a => /^(scope|kind)\./.test(a.id)).map(a => a.id);
+    function paintSwitchKeys() {
+        const withKey = (text, id) => [text, `(${Shortcuts.binding(state.settings, id)})`].filter(Boolean).join(' ');
+        for (const b of document.querySelectorAll('#scopeTabs button')) b.title = withKey(b.dataset.about ??= b.title, 'scope.' + b.dataset.scope);
+        if (!editMode) kindButtons().forEach((b, i) => { b.title = withKey(b.title || b.textContent, 'kind.' + (i + 1)); });
+    }
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.repeat || !$('#player').hidden || document.querySelector('dialog[open]')) return;
+        // In the search field only with Ctrl or Alt, and not Alt + number pad, which types special characters. Other fields keep every key.
+        const typing = e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
+        if (typing && (e.target.id !== 'q' || !(e.ctrlKey || e.metaKey || e.altKey) || (e.altKey && /^Numpad/.test(e.code)))) return;
+        const [row, which] = (Shortcuts.actionFor(e, state.settings, SWITCH_IDS) || '').split('.');
+        if (!row) return;
+        e.preventDefault();
+        if (row === 'kind') kindButtons()[which - 1]?.click();
+        else if (!editMode) $(`#scopeTabs [data-scope="${which}"]`).click(); // Edit library shows no Scopes
+    });
 
     // ---------- footer hints ----------
     // The bottom-left text follows the pointer and the keyboard focus (texts: core/footerhints.js).

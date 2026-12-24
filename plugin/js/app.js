@@ -1105,7 +1105,8 @@
             libShow: site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
-            cc0Only: audio && !!f.cc0Only,
+            // Only where the Filters panel shows its button (core/filterpills.js).
+            cc0Only: audio && !['library', 'folders', 'disk', 'collections'].includes(site) && !!f.cc0Only,
         };
         return {
             query, kind: state.kind, page,

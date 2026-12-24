@@ -167,3 +167,14 @@ test('"No credit needed" reaches the result filters for Sound and Music only', (
         assert.equal(f.context.searchParams('', 1, 'ccmixter').filters.cc0Only, expected, kind);
     }
 });
+
+test('"No credit needed" is not applied where its button is not shown', () => {
+    const f = fixture();
+    f.state.filters.cc0Only = true;
+    f.state.kind = 'audio';
+    for (const site of ['library', 'folders', 'disk', 'collections']) {
+        const p = f.context.searchParams('', 1, site, { site });
+        assert.equal(p.filters.cc0Only, false, site);
+        assert.equal(p.cc0Only, false, site);
+    }
+});

@@ -19,8 +19,9 @@ const STREAM_FORMAT = {
 };
 const STREAM_BATCH = 3; // per yt-dlp run (it looks them up one after another)
 const STREAM_RUNS = 3; // yt-dlp runs at a time
-// After YouTube's "confirm you're not a bot" reply, every YouTube yt-dlp run stops for a while (each one
-// more would only make it worse). A new reply soon after a pause ends makes the next pause longer.
+// After YouTube's "confirm you're not a bot" reply, YouTube yt-dlp runs stop for a while (each one
+// more would only make it worse). Downloads still try, until one of them gets that reply too.
+// A new reply soon after a pause ends makes the next pause longer.
 const BOT_PAUSES_MS = [5, 15, 30, 60].map(m => m * 60000);
 const QUIET_MS = 60 * 60000; // this long without a bot reply starts over at the shortest pause
 // Lookups fetched ahead (not hovers or downloads) wait when this many YouTube extractions ran in the window.
@@ -184,6 +185,7 @@ class YtDlp {
         this.cancelledChildren = new WeakSet();
         this.pausedUntil = 0;
         this.pauseLevel = 0;
+        this.downloadsPausedUntil = 0; // set when a download itself got the bot check
         this.recent = []; // times of YouTube extractions, for the budget
         this.misses = new Map(); // "kind|link" -> { until, message }
         this.now = () => Date.now(); // the tests move this
@@ -258,7 +260,7 @@ class YtDlp {
 
     spend(n) { for (let i = 0; i < n; i++) this.recent.push(this.now()); }
 
-    // YouTube answered with its bot check (from any run): pause every YouTube run, tell the panel.
+    // YouTube answered with its bot check (from any run): pause YouTube runs, tell the panel.
     // A reply while already paused changes nothing.
     noteBotCheck(text) {
         if (!BOT_CHECK.test(String(text || ''))) return false;
@@ -274,17 +276,17 @@ class YtDlp {
     }
 
     // Check before discovery and again after waiting, in case another run hit a challenge.
-    guardYouTube(link) {
+    guardYouTube(link, download = false) {
         if (!isYouTubeLink(link)) return;
-        if (this.paused()) throw Object.assign(new Error(pausedMessage(this.pausedUntil)), { botCheck: true });
+        if (download ? this.now() < this.downloadsPausedUntil : this.paused()) throw Object.assign(new Error(pausedMessage(this.pausedUntil)), { botCheck: true });
     }
 
     // Separate yt-dlp processes cannot share its built-in sleep between videos.
-    async paceYouTube(link, signal) {
+    async paceYouTube(link, signal, download = false) {
         if (!isYouTubeLink(link)) return;
         for (;;) {
             throwIfCancelled(signal);
-            this.guardYouTube(link);
+            this.guardYouTube(link, download);
             const remaining = (this.nextYouTubeStart || 0) - this.now();
             if (remaining <= 0) break;
             try { await timers.setTimeout(remaining, undefined, { signal: signal || undefined }); }
@@ -339,14 +341,14 @@ class YtDlp {
     // files this run left behind (.part, .ytdl, the separate video/audio streams).
     async download(videoId, stem, opts, onProgress, signal) {
         throwIfCancelled(signal);
-        this.guardYouTube(linkFor(videoId));
+        this.guardYouTube(linkFor(videoId), true);
         const bin = await this.find();
         const args = [...this.baseArgs({ auth: true }), '--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
             '--encoding', 'utf-8', '--print', 'after_move:filepath', // else Windows' code page drops accents and emoji from the printed path
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
             ...formatArgs(opts), '-o', `${stem.replace(/%/g, '%%')}.%(ext)s`];
         const ff = await this.ffmpegPath();
-        await this.paceYouTube(linkFor(videoId), signal);
+        await this.paceYouTube(linkFor(videoId), signal, true);
         throwIfCancelled(signal); // a cancel during the awaits above has no listener yet
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
         args.push('--', linkFor(videoId));
@@ -410,7 +412,7 @@ class YtDlp {
                     return reject(error);
                 }
                 removeLeftovers(stem, before); // a failed run leaves .part/.ytdl files behind
-                this.noteBotCheck(err);
+                if (this.noteBotCheck(err)) this.downloadsPausedUntil = this.pausedUntil;
                 const why = explain(err || out, { cookies: !!this.settings.get('ytdlpCookies') });
                 const error = Object.assign(new Error(why.message), { updateYtdlp: why.update });
                 finish?.(error, { ...exitDetail({ code, signal: signalName }, err || out, this.cancelledChildren.has(p)), timeout: false });

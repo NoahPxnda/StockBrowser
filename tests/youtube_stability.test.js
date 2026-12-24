@@ -67,7 +67,7 @@ function pausedYtdlp() {
 const MIN = 60000;
 const YT = 'aaaaaaaaaaa';
 
-test('bot check: pauses every YouTube path, tells the panel once, cached links still play', async () => {
+test('bot check: pauses every YouTube lookup, tells the panel once, cached links still play', async () => {
     const y = fakeYtdlp({ botAfter: 1 });
     const told = [];
     y.onBotCheck = until => told.push(until);
@@ -78,13 +78,30 @@ test('bot check: pauses every YouTube path, tells the panel once, cached links s
     const runs = y.calls.lookup;
     await assert.rejects(y.streamUrl('ccccccccccc', 'audio'), e => e.botCheck === true);
     await assert.rejects(y.streamUrl('ddddddddddd', 'audio', { urgent: true }), e => e.botCheck === true);
-    await assert.rejects(y.download('eeeeeeeeeee', 'x', {}), e => e.botCheck === true);
     await assert.rejects(y.info('https://www.youtube.com/watch?v=eeeeeeeeeee'), e => e.botCheck === true);
     assert.equal(y.calls.lookup, runs, 'no yt-dlp run while paused');
     assert.equal((await y.streamUrl(YT, 'audio')).url, first.url, 'a cached link still resolves');
     await assert.rejects(y.info('https://vimeo.com/1'), /yt-dlp must not start/, 'other sites are not paused');
     assert.equal(told.length, 1);
     assert.ok(told[0] > Date.now() + 4 * MIN);
+});
+
+test('bot check: a download still tries during a preview pause, until YouTube refuses a download', async () => {
+    const { y, clock } = pausedYtdlp();
+    y.find = async () => process.execPath; // node stands in for yt-dlp
+    y.baseArgs = () => ['-e', "console.error('ERROR: [youtube] abc: Sign in to confirm you are not a bot'); process.exit(1)", '--'];
+    const stem = require('path').join(require('os').tmpdir(), `sb-no-such-download-${process.pid}`);
+    y.noteBotCheck('Sign in to confirm you are not a bot'); // a preview's reply
+    const until = y.pausedUntil;
+    await assert.rejects(y.download(YT, stem, {}), /requested a bot check/);
+    assert.equal(y.calls.download, 1, 'the download was tried');
+    assert.equal(y.pausedUntil, until, 'the pause is not made longer');
+    clock.t += 6000;
+    await assert.rejects(y.download('bbbbbbbbbbb', stem, {}), e => e.botCheck === true);
+    assert.equal(y.calls.download, 1, 'no second try in this pause');
+    clock.t = until;
+    await assert.rejects(y.download('bbbbbbbbbbb', stem, {}), /requested a bot check/);
+    assert.equal(y.calls.download, 2, 'tried again after the pause');
 });
 
 test('bot check: a reply while paused does not extend the pause', async () => {

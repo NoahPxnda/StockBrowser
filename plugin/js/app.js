@@ -1499,8 +1499,8 @@
     function paintBotNotice() {
         const until = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         notices.set('bot', Date.now() >= botUntil ? null : {
-            title: `YouTube paused until ${until}`,
-            text: 'YouTube requested verification. Try again after the pause or review your sign-in settings.',
+            title: `YouTube previews paused until ${until}`,
+            text: 'YouTube requested verification. Previews wait until then. Downloads still try until YouTube refuses one.',
             tone: 'danger', closable: true,
             action: { label: 'Site cookies', run: () => {
                 openSettings('downloads');
@@ -1514,7 +1514,7 @@
         const fresh = Date.now() >= botUntil;
         botUntil = botCheckUntil;
         paintBotNotice();
-        if (fresh && !resumed) toast('YouTube requested verification. Previews and downloads are paused.', 'err');
+        if (fresh && !resumed) toast('YouTube requested verification. Previews are paused.', 'err');
         clearTimeout(paintBotNotice.timer);
         paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });

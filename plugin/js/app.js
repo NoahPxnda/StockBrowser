@@ -3109,12 +3109,14 @@
         dropProgress = p;
         paintDropJob();
     });
+    api.onDropChoose?.(counts => editDialogs.openDropTypes(counts, parts => api.dropChosen(parts)));
     async function addDrop({ paths, kind, request }) {
         try {
             const r = await api.importDropped(request).finally(() => { dropProgress = null; dropStopping = false; paintDropJob(); });
             if (r.settings) state.settings = r.settings;
             // A stopped drop moves the earlier drop's Undo to a new revision.
             if (r.outcome.stopped && lastDrop != null) { justAdded?.close(); lastDrop = r.lastDrop; }
+            if (r.outcome.cancelled) return;
             if (r.revision == null) return toast(r.text, r.outcome.refused ? 'err' : 'ok');
             justAdded?.close(); // the column follows the newest drop
             lastDrop = r.revision;

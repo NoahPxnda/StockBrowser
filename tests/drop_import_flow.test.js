@@ -257,3 +257,55 @@ test('nested and separate dropped folders keep their tree: each file once, under
     const shape = n => n.dir ? { [n.name]: n.children.map(shape) } : path.basename(n.path);
     assert.deepEqual(treeOf(tops, files).map(shape), [{ Boxer: ['c.mp4'] }, { Box: [{ Inner: ['b.mp4', { Deep: ['a.mp4'] }] }, 'top.mp4'] }]);
 });
+
+// A folder drop asks which media types to add; `pick` answers it.
+const choosing = async (e, request, pick) => {
+    const asked = [];
+    const r = await dropImport.importDrop(request, { settings: e.settings, organization: e.org, folderSource: folders, durations: { known: f => /song/.test(f) ? 200 : 3, probe: () => null },
+        choose: async counts => { asked.push(counts); return pick; } });
+    return { r, asked };
+};
+
+test('a folder drop asks with a count per media type and adds only the chosen ones', async t => {
+    const e = await env(t, {});
+    const d = external(e, ['a.mp4', 'b.png', 'c.png', 'fx/hit.wav', 'ost/song.wav']);
+    const { r, asked } = await choosing(e, { paths: [d] }, ['image', 'music']);
+    assert.deepEqual(asked, [{ video: 1, image: 2, sfx: 1, music: 1 }]);
+    assert.deepEqual(r.outcome.parts, { video: 0, music: 1, sfx: 0, image: 2 });
+    assert.equal((await e.visibleKeys()).size, 3);
+    // Undo leaves nothing behind, and the left-out types can be added by dropping the folder again.
+    dropImport.undoDrop(r.revision, { settings: e.settings, organization: e.org, folderSource: folders });
+    assert.deepEqual([e.settings.get('linkedPaths'), e.settings.get('linkSkip')], [[], []]);
+});
+
+test('a type left out the first time is added by dropping the folder again', async t => {
+    const e = await env(t, {});
+    const d = external(e, ['a.mp4', 'b.png']);
+    await choosing(e, { paths: [d] }, ['video']);
+    assert.equal((await e.visibleKeys()).size, 1);
+    const { r, asked } = await choosing(e, { paths: [d] }, ['image']);
+    assert.deepEqual(asked, [{ video: 1, image: 1, sfx: 0, music: 0 }]);
+    assert.equal(r.added, 1);
+    assert.equal((await e.visibleKeys()).size, 2);
+});
+
+test('cancelling the media choice changes nothing', async t => {
+    const e = await env(t, {});
+    const { r } = await choosing(e, { paths: [external(e, ['a.mp4'])] }, null);
+    assert.equal(r.outcome.cancelled, true); assert.equal(r.revision, null);
+    assert.deepEqual(e.settings.get('linkedPaths'), []);
+    assert.equal((await e.visibleKeys()).size, 0);
+});
+
+test('loose files are added without asking', async t => {
+    const e = await env(t, {});
+    const { r, asked } = await choosing(e, { paths: [e.drop('a.mp4')] }, []);
+    assert.equal(asked.length, 0); assert.equal(r.added, 1);
+});
+
+test('a folder dropped on a music group counts all its audio as music', async t => {
+    const e = await env(t, { Music: 'music' }, { Music: ['Alb/01.mp3', 'Alb/02.mp3'] });
+    groupByFolder(e.org, e.localFolders[0]);
+    const { asked } = await choosing(e, { paths: [external(e, ['hit.wav'])], targetGroupId: e.org.doc.state.groups[0].id }, ['music']);
+    assert.deepEqual(asked, [{ video: 0, image: 0, sfx: 0, music: 1 }]);
+});

@@ -899,6 +899,8 @@
         importDropped: async () => ({ outcome: { refused: true }, text: 'Adding dropped files needs the real app.' }),
         stopDrop: () => {},
         onDropProgress: () => {},
+        onDropChoose: () => {},
+        dropChosen: () => {},
         pathsForFiles: files => Array.from(files || [], f => f.path || '').filter(Boolean),
         canUninstall: async () => false,
         uninstall: async () => {},

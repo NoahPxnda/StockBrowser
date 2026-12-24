@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     editGroups: edit => call('stock:editGroups', edit),
     importDropped: drop => call('stock:importDropped', drop),
     stopDrop: () => ipcRenderer.send('stock:stopDrop'),
+    onDropChoose: fn => ipcRenderer.on('stock:dropChoose', (e, counts) => fn(counts)),
+    dropChosen: parts => ipcRenderer.send('stock:dropChosen', parts),
     onDropProgress: fn => ipcRenderer.on('stock:dropProgress', (e, data) => fn(data)),
     undoDrop: request => call('stock:undoDrop', request),
     reapplyDrop: request => call('stock:reapplyDrop', request),

@@ -1960,6 +1960,13 @@ body.editing .sec.pv::after, body.editing .fr.band.pv::after { border-radius: va
 .edit-dlg .search input { font-size: 12.5px; }
 .sec-cap { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
 .opt { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.drop-types { gap: 2px; padding: 8px; }
+.drop-type { min-height: 36px; padding: 0 8px; border-radius: var(--r); color: var(--text); }
+.drop-type:hover:not(.off) { background: var(--hover); }
+.drop-type input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: inherit; }
+.drop-type .grow { flex: 1; }
+.drop-type .n { font: 11px var(--mono); color: var(--text-3); }
+.drop-type.off { cursor: default; opacity: .4; }
 .ro { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r); background: rgba(255,255,255,.03); border: 1px solid var(--line); color: var(--text-2); font-size: 12.5px; min-width: 0; }
 .ro span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ro .ico { flex: none; }

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { entfilter, makeExcluder } = require('./sources/folders');
 const { personalAlbum } = require('./organization');
-const { FITS, COVER, kindOf, norm: label, planDrop, outcomeText } = require('./dropplan');
+const { FITS, COVER, PART, kindOf, norm: label, readDrop, planDrop, outcomeText } = require('./dropplan');
 
 // Link types that decide a file's division; every other dropped path is linked as Auto.
 const TYPED = ['texture', 'illustration', 'gif'];
@@ -26,6 +26,8 @@ const each = async (items, limit, fn) => {
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) await fn(items[next++]); }));
 };
+
+const linkType = (files, division) => (TYPED.includes(division) && files.every(f => FITS[kindOf(path.basename(f))].includes(division)) ? division : 'auto');
 
 // listed: the files the Library already shows ({ path }). division: the target's, when it has one.
 // link entries: { path, type, files: new files under it, skip: duplicates and covers under it }.
@@ -86,8 +88,7 @@ async function walkDrop(paths, { settings = {}, listed = [], division = null, si
             }
             files.push(file);
         }
-        const typed = TYPED.includes(division) && files.every(f => FITS[kindOf(path.basename(f))].includes(division));
-        if (files.length) plan.link.push({ path: top, type: typed ? division : 'auto', files, skip: dir ? skip : [] });
+        if (files.length) plan.link.push({ path: top, type: linkType(files, division), files, skip: dir ? skip : [] });
     }
     return plan;
 }
@@ -167,6 +168,34 @@ async function measure(tree, durations, signal) {
     }
     const todo = [...loose.slice(0, LOOSE_PROBES), ...probe].filter(f => !f.duration).slice(0, PROBES);
     await each(todo, 4, async f => { signal?.throwIfAborted(); try { f.duration = await durations.probe(f.path, f.kind) || null; } catch { f.duration = null; } });
+}
+
+// Asks which media types of a walked drop to add and takes the others out of the walk (new ones stay hidden under
+// their link). Returns the measured files by path, so the plan sorts audio as the question did, or null when cancelled.
+async function chooseTypes(walk, { listed, types, division, tab, durations, signal, choose }) {
+    const known = new Map(listed.map(f => [norm(f.path), f]));
+    const files = new Map();
+    const add = (file, extra) => files.set(norm(file), { name: path.basename(file), path: file, kind: kindOf(path.basename(file)), duration: null, ...extra });
+    for (const l of walk.link) for (const f of l.files) add(f, { topType: l.type });
+    for (const { path: f } of walk.file) { const hit = known.get(norm(f)); add(f, { kind: hit.kind, topType: types[hit.top] }); }
+    for (const t of walk.twins) add(t.path, { size: t.size, duplicate: true });
+    await each([...files.values()], 32, async f => { signal?.throwIfAborted(); f.size ??= await sizeOf(f.path) || 0; });
+    const tree = treeOf(walk.tops, files);
+    await measure(tree, durations, signal);
+    const parts = new Map(), counts = { video: 0, image: 0, sfx: 0, music: 0 };
+    for (const f of readDrop(tree, { tab }).flatMap(row => row.files)) { parts.set(norm(f.path), PART[f.division]); counts[PART[f.division]]++; }
+    if (!parts.size) return files;
+    const picked = await choose(counts);
+    signal?.throwIfAborted();
+    if (!picked?.length) return null;
+    const wanted = file => !parts.has(norm(file)) || picked.includes(parts.get(norm(file)));
+    const left = walk.link.flatMap(l => l.files).filter(f => !wanted(f)).map(norm);
+    walk.link = walk.link.map(l => ({ ...l, files: l.files.filter(wanted) })).filter(l => l.files.length).map(l => ({ ...l, type: linkType(l.files, division) }));
+    if (walk.link.length) walk.link[0].skip.push(...left);
+    walk.file = walk.file.filter(f => wanted(f.path));
+    walk.twins = walk.twins.filter(t => wanted(t.path));
+    walk.duplicate = walk.twins.map(t => path.basename(t.path));
+    return files;
 }
 
 // The organization as dropplan reads it.
@@ -279,9 +308,9 @@ async function importDrop(request, deps) {
 // A grouped search registers new files with the organization (no Scan again needed).
 const index = ({ settings, folderSource }) => folderSource.search({ query: '', kind: 'video', page: 1, perPage: 1, groups: true }, { settings });
 
-// Classify, link, index, plan, and one organization edit.
+// Classify, link, index, plan, and one organization edit. choose(counts): which media types of a dropped folder to add, or null to cancel.
 async function runDrop({ paths, target = null, targetGroupId = null, active = null },
-    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null }, signal = null, onProgress = null, dev = true }) {
+    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null }, signal = null, onProgress = null, choose = null, dev = true }) {
     target ||= targetGroupId ? { type: 'group', id: targetGroupId }
         : active === 'music' ? { type: 'tab', division: 'music' } : active === 'audio' ? { type: 'tab', division: 'sfx' } : { type: 'grid' };
     if (target.type === 'group') target = { ...target, id: String(target.id).split(':').pop() };
@@ -293,12 +322,20 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
 
     const shown = async () => (await folderSource.libraryFiles(settings)).filter(folderSource.typeAllows(settings));
     const division = target.type === 'group' ? state().groups.find(g => g.id === target.id).division : target.division || null;
-    const walk = await walkDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed: await shown(), division, signal });
+    const listed = await shown();
+    const walk = await walkDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed, division, signal });
     signal?.throwIfAborted();
     if (!walk.link.length && !walk.file.length && !walk.twins.length && !walk.already.length) {
         const [only] = walk.refused;
         const text = walk.refused.length === 1 && only.reason !== 'Unsupported file type.' ? only.reason : NO_MEDIA;
         return result({ target, refused: text }, { refused: walk.refused });
+    }
+    let measured = null;
+    if (choose && walk.tops.some(t => t.dir)) {
+        // Audio sorts by the target's side as in planDrop: a group or a tab decides it.
+        const tab = ['group', 'tab'].includes(target.type) ? division : null;
+        measured = await chooseTypes(walk, { listed, types: settings.get('folderTypes') || {}, division, tab, durations, signal, choose });
+        if (!measured) return result({ target, cancelled: true, refused: 'Nothing added.' });
     }
 
     // Read and written with no await in between, so two drops cannot lose each other's links.
@@ -329,7 +366,7 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
             const hit = registered.get(norm(file));
             if (!hit) { refused.push({ name: path.basename(file), reason: 'Skipped by scan rules.' }); return []; }
             const key = folderSource.fileKey(hit);
-            files.set(norm(file), { name: path.basename(file), path: file, kind: hit.kind, size: 0, duration: null, key, topType: types[hit.top], fresh });
+            files.set(norm(file), { name: path.basename(file), path: file, kind: hit.kind, size: 0, duration: measured?.get(norm(file))?.duration || null, key, topType: types[hit.top], fresh });
             return [key];
         };
         const linked = walk.link.flatMap(l => l.files).flatMap(f => take(f, true));
@@ -344,7 +381,7 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
         const tree = treeOf(walk.tops, files);
         tree.detect = dev; // season and album detection is a dev-only feature for now: outside dev every file drops loose
         tree.counts = { ...walk.counts, already: walk.already.length, duplicate: walk.duplicate.length, refused: walk.refused.length };
-        await measure(tree, durations, signal);
+        if (!measured) await measure(tree, durations, signal);
         signal?.throwIfAborted(); // the last chance to stop
 
         // No await from here to the edit, so the plan is made on the revision it is applied to.

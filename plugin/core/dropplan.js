@@ -333,5 +333,5 @@
         return out.join(' ');
     }
 
-    return { EXT_KIND, FITS, COVER, STOP, kindOf, norm, tokens, readDrop, planDrop, outcomeText };
+    return { EXT_KIND, FITS, COVER, STOP, PART, kindOf, norm, tokens, readDrop, planDrop, outcomeText };
 });

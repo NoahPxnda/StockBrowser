@@ -1430,16 +1430,28 @@ function registerHandlers() {
     // The panel sends one drop at a time, so Stop means the running one.
     let dropAbort = null;
     ipcMain.on('stock:stopDrop', () => dropAbort?.abort());
+    // A dropped folder asks the panel which media types to add; null cancels the drop.
+    let answerDrop = null;
+    ipcMain.on('stock:dropChosen', (e, parts) => {
+        answerDrop?.(Array.isArray(parts) ? parts.filter(p => ['video', 'image', 'sfx', 'music'].includes(p)) : null);
+        answerDrop = null;
+    });
+    const chooseDrop = counts => new Promise(resolve => {
+        if (!mainWindow || mainWindow.isDestroyed()) return resolve(null);
+        answerDrop = resolve;
+        mainWindow.webContents.send('stock:dropChoose', counts);
+    });
     ipcMain.handle('stock:importDropped', wrap(async ({ paths, target, targetGroupId, active } = {}) => {
         if (!Array.isArray(paths) || !paths.length || paths.length > 100000 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
         if (targetGroupId !== undefined && targetGroupId !== null && typeof targetGroupId !== 'string') throw new Error('Invalid drop target.');
         const text = v => v === undefined || v === null || typeof v === 'string' && v.length <= 200;
         if (target !== undefined && target !== null && (!['grid', 'tab', 'franchise', 'section', 'group', 'newFranchise'].includes(target.type)
             || ![target.id, target.label, target.section].every(text) || target.division && !DIVISIONS.has(target.division))) throw new Error('Invalid drop target.');
+        answerDrop?.(null); // a reloaded panel never answered
         dropAbort = new AbortController();
         const onProgress = p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:dropProgress', p); };
         const result = await importDrop({ paths, target, targetGroupId, active },
-            { settings, organization, folderSource, durations: dropDurations, signal: dropAbort.signal, onProgress, dev: devlog.checks });
+            { settings, organization, folderSource, durations: dropDurations, signal: dropAbort.signal, onProgress, choose: chooseDrop, dev: devlog.checks });
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));

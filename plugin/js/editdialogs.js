@@ -544,11 +544,31 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
             body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: list })) });
         f.show();
     }
+    // A dropped folder: which media types to add. A type the folder lacks is greyed out. answer(types), or null when cancelled.
+    function openDropTypes(counts, answer) {
+        const files = n => n.toLocaleString('en-US') + (n === 1 ? ' file' : ' files');
+        const boxes = [['video', 'Video'], ['image', 'Image'], ['sfx', 'Sound'], ['music', 'Music']].map(([type, name]) => {
+            const box = h('input', { type: 'checkbox', value: type, checked: counts[type] > 0, disabled: !counts[type], onchange: () => paint() });
+            return { box, row: h('label', { class: 'opt drop-type' + (counts[type] ? '' : ' off') }, box, h('span', { class: 'grow', text: name }), h('span', { class: 'n', text: counts[type] ? files(counts[type]) : 'None' })) };
+        });
+        const picked = () => boxes.filter(b => b.box.checked).map(b => b.box.value);
+        let result = null;
+        const f = frame({ title: 'Which media do you want to add?', okLabel: 'Add', onOk: async () => { result = picked(); },
+            body: h('div', { class: 'dlg-b drop-types', role: 'group', 'aria-label': 'Media types' }, ...boxes.map(b => b.row)) });
+        const paint = () => {
+            const total = picked().reduce((n, type) => n + counts[type], 0);
+            f.ok.textContent = total ? 'Add ' + files(total) : 'Add';
+            f.setOk(total > 0);
+        };
+        f.dlg.addEventListener('close', () => answer(result), { once: true });
+        paint();
+        f.show();
+    }
     // Done found that another panel removed something edited here: drop just that change, or keep editing.
     function openConflictDialog({ message, onDrop }) {
         const f = frame({ title: "Couldn't save", cancelLabel: 'Keep editing', okLabel: 'Drop that change', onOk: async () => { f.dlg.close(); onDrop(); },
             body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: message }), h('p', { class: 'dlg-p', text: 'Drop that change to save the rest, or keep editing.' })) });
         f.show();
     }
-    return { openConflictDialog, openEmptyDialog, openDetailsDialog, openCombineDialog, openLeaveDialog, frame, swatches };
+    return { openConflictDialog, openEmptyDialog, openDetailsDialog, openCombineDialog, openLeaveDialog, openDropTypes, frame, swatches };
 };

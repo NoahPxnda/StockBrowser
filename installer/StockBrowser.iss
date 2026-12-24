@@ -5,9 +5,12 @@
 ;   - installs the panel into Resolve's Workflow Integration Plugins folder;
 ;   - copies WorkflowIntegration.node from the user's own Resolve install (it's Blackmagic's file,
 ;     so it isn't shipped here);
-;   - offers to install ffmpeg, yt-dlp and Deno with winget when they're missing;
+;   - offers to install ffmpeg, yt-dlp and Deno with winget when they're missing, and says so when that fails;
 ;   - lets normal users write to the panel's folder, so the panel can update itself later.
 ; Uninstalling removes the panel only: downloads, the library and settings stay.
+;
+; The look (dark full-window art, no title bar, problems shown inside the window) is the standard for every version.
+; Pictures: installer\art. Check it without touching the real panel: tools\check-installer.ps1, which builds with /DDemo.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -18,33 +21,73 @@
 #ifndef OutputDir
   #define OutputDir "..\dist"
 #endif
+#ifndef NeedMB
+  #define NeedMB "20"
+#endif
 
 [Setup]
+#ifdef Demo
+; A test build: installs to /demo=<folder>, and /state=<problem> fakes a problem /fails=<n> times.
+AppId=StockBrowserInstallerCheck
+DefaultDirName={param:demo}
+PrivilegesRequired=lowest
+OutputBaseFilename=StockBrowser-InstallerCheck
+#else
 AppId={{7E1F2C2A-4C1B-4C5E-9F0A-5B2D3C9E8A11}
+DefaultDirName={commonappdata}\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.noahp.stockbrowser
+PrivilegesRequired=admin
+OutputBaseFilename=StockBrowser-Setup-{#AppVersion}
+#endif
 AppName=Stock Browser
 AppVersion={#AppVersion}
 AppVerName=Stock Browser {#AppVersion}
 AppPublisher=noahp
-DefaultDirName={commonappdata}\Blackmagic Design\DaVinci Resolve\Support\Workflow Integration Plugins\com.noahp.stockbrowser
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DisableReadyPage=no
-PrivilegesRequired=admin
+DisableReadyPage=yes
+DisableWelcomePage=no
 OutputDir={#OutputDir}
-OutputBaseFilename=StockBrowser-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dark windows11 hidebevels
+WizardBackColor=#121214
+WizardBackImageFile=art\back.png
+WizardImageFile={#SourceDir}\img\app.png
 UninstallDisplayName=Stock Browser
 SetupIconFile={#SourceDir}\img\app.ico
 UninstallDisplayIcon={app}\img\app.ico
 CloseApplications=no
 
 [Messages]
-WelcomeLabel2=This installs Stock Browser, a panel for DaVinci Resolve Studio to search, preview and add free stock videos, images, GIFs, sound effects and music.%n%nIf Resolve is open, close it first.
-FinishedLabel=Done. Start DaVinci Resolve and open Workspace > Workflow Integrations > Stock Browser.%n%nIn the panel's Settings, add the free API keys for the sites you want (each site has a "get one" link).
+SetupWindowTitle=%1
+SetupAppTitle=Stock Browser
+UninstallAppTitle=Stock Browser
+UninstallAppFullTitle=Remove %1
+ErrorTitle=Stock Browser
+WelcomeLabel1=Stock Browser
+WelcomeLabel2=Free stock videos, images, GIFs, sound effects and music, right inside DaVinci Resolve Studio.%n%nIf Resolve is open, close it first.
+ClickNext=
+WizardSelectTasks=Helper tools
+SelectTasksDesc=Free tools that Stock Browser uses and this PC does not have yet.
+WizardPreparing=Getting ready
+PreparingDesc=Checking your PC.
+WizardInstalling=Installing
+InstallingLabel=This usually takes a minute or two.
+FinishedHeadingLabel=Ready to use
+FinishedLabel=In DaVinci Resolve, open Workspace > Workflow Integrations > Stock Browser.%n%nThen add your free API keys in Settings. Each site has a "get one" link.
+FinishedLabelNoIcons=In DaVinci Resolve, open Workspace > Workflow Integrations > Stock Browser.%n%nThen add your free API keys in Settings. Each site has a "get one" link.
+ClickFinish=
+SetupAborted=Stock Browser was not installed.%n%nFix the problem, then run this installer again.
+AbortRetryIgnoreSelectAction=What do you want to do?
+FileAbortRetryIgnoreSkipNotRecommended=&Skip this file (Stock Browser may not work)
+FileAbortRetryIgnoreIgnoreNotRecommended=&Continue anyway (Stock Browser may not work)
+ConfirmUninstall=Remove %1 from DaVinci Resolve?%n%nYour library, downloads and settings stay.
 
 [Files]
+; Used by the installer window itself; first, so they unpack fast.
+Source: "art\*.png"; Flags: dontcopy
+Source: "{#SourceDir}\img\app.png"; Flags: dontcopy
+Source: "{#SourceDir}\fonts\Inter.ttf"; Flags: dontcopy
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "mock-api.js"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Dirs]
@@ -52,14 +95,9 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "mock-api.js"; Flags: recu
 Name: "{app}"; Permissions: users-modify
 
 [Tasks]
-Name: ffmpeg; Description: "Install ffmpeg (for waveforms, covers, normalizing and converting)"; Check: not HasTool('ffmpeg')
-Name: ytdlp; Description: "Install yt-dlp (for YouTube, playlists and pasted links)"; Check: not HasTool('yt-dlp')
-Name: deno; Description: "Install Deno (YouTube needs it)"; Check: not HasTool('deno')
-
-[Run]
-Filename: "{cmd}"; Parameters: "/c winget install --id Gyan.FFmpeg -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing ffmpeg (this can take a minute)..."; Tasks: ffmpeg; Flags: runhidden waituntilterminated
-Filename: "{cmd}"; Parameters: "/c winget install --id yt-dlp.yt-dlp -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing yt-dlp..."; Tasks: ytdlp; Flags: runhidden waituntilterminated
-Filename: "{cmd}"; Parameters: "/c winget install --id DenoLand.Deno -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing Deno..."; Tasks: deno; Flags: runhidden waituntilterminated
+Name: ffmpeg; Description: "ffmpeg, for waveforms, covers and converting"; Check: not HasTool('ffmpeg')
+Name: ytdlp; Description: "yt-dlp, for YouTube, playlists and pasted links"; Check: not HasTool('yt-dlp')
+Name: deno; Description: "Deno, which YouTube needs"; Check: not HasTool('deno')
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -67,6 +105,50 @@ Type: filesandordirs; Name: "{app}"
 [Code]
 const
   WIModule = '\Blackmagic Design\DaVinci Resolve\Support\Developer\Workflow Integrations\Examples\SamplePlugin\WorkflowIntegration.node';
+  { The panel's colours (plugin\css\app.css), as $BBGGRR }
+  Bg = $141212; Raised = $242020; Hovered = $2C2727; Line = $3C3434; LineStrong = $4C4444;
+  TextMain = $EFECEC; TextSoft = $B9B0B0; TextFaint = $988E8E; Orange = $3F74E8; OrangeHover = $669AFF; Ink = $060D1A;
+  WM_SYSCOMMAND = $112; BM_CLICK = $F5;
+
+var
+  Accent, Track, Fill, MinBtn, CloseBtn, Strip, Cover: TPanel;
+  CoverImage: TBitmapImage;
+  AccentTarget, Again, AskKeep: TNewButton;
+  Marks: array of TBitmapImage;
+  WasDown, Busy, Blocked, Linked, NoTools: Boolean;
+  Timer: LongWord;
+  ToolTask, ToolName, ToolId: array[0..2] of String;
+  Wanted, Got: array[0..2] of Boolean;
+#ifdef Demo
+  Fakes: Integer;
+#endif
+
+function AddFontResourceEx(Name: String; Flags, Res: LongWord): Integer; external 'AddFontResourceExW@gdi32.dll stdcall';
+function CreateRoundRectRgn(L, T, R, B, W, H: Integer): LongWord; external 'CreateRoundRectRgn@gdi32.dll stdcall';
+function SetWindowRgn(Wnd: HWND; Rgn: LongWord; Redraw: BOOL): Integer; external 'SetWindowRgn@user32.dll stdcall';
+function DwmSetWindowAttribute(Wnd: HWND; Attr: LongWord; var Value: LongWord; Size: LongWord): Integer; external 'DwmSetWindowAttribute@dwmapi.dll stdcall';
+function SetTimer(Wnd, Id, Ms, Proc: LongWord): LongWord; external 'SetTimer@user32.dll stdcall';
+function KillTimer(Wnd, Id: LongWord): BOOL; external 'KillTimer@user32.dll stdcall';
+function GetCursorPos(var P: TPoint): BOOL; external 'GetCursorPos@user32.dll stdcall';
+function WindowFromPoint(X, Y: Integer): HWND; external 'WindowFromPoint@user32.dll stdcall';
+function GetAsyncKeyState(Key: Integer): Word; external 'GetAsyncKeyState@user32.dll stdcall';
+function ReleaseCapture: BOOL; external 'ReleaseCapture@user32.dll stdcall';
+function PostMessageW(Wnd: HWND; Msg, W, L: LongWord): BOOL; external 'PostMessageW@user32.dll stdcall';
+function GetDCEx(Wnd: HWND; Rgn, Flags: LongWord): LongWord; external 'GetDCEx@user32.dll stdcall';
+function ReleaseDC(Wnd: HWND; DC: LongWord): Integer; external 'ReleaseDC@user32.dll stdcall';
+function BitBlt(DC: LongWord; X, Y, W, H: Integer; Src: LongWord; SX, SY: Integer; Rop: LongWord): BOOL; external 'BitBlt@gdi32.dll stdcall';
+function PatBlt(DC: LongWord; X, Y, W, H: Integer; Rop: LongWord): BOOL; external 'PatBlt@gdi32.dll stdcall';
+function AlphaBlend(DC: LongWord; X, Y, W, H: Integer; Src: LongWord; SX, SY, SW, SH: Integer; Blend: LongWord): BOOL; external 'AlphaBlend@msimg32.dll stdcall';
+
+{ ---------- What the PC has ---------- }
+
+#ifdef Demo
+function Fake(Name: String): Boolean;
+begin
+  Result := (ExpandConstant('{param:state}') = Name) and (Fakes < StrToIntDef(ExpandConstant('{param:fails|99}'), 99));
+  if Result then Fakes := Fakes + 1;
+end;
+#endif
 
 function WIPath: String;
 begin
@@ -74,13 +156,31 @@ begin
 end;
 
 // Workflow Integration panels only exist in DaVinci Resolve Studio; its install brings the module.
-function InitializeSetup: Boolean;
+function HasResolve: Boolean;
 begin
   Result := FileExists(WIPath);
-  if not Result then
-    MsgBox('DaVinci Resolve Studio wasn''t found on this PC.' + #13#10#13#10 +
-      'Stock Browser is a panel for DaVinci Resolve Studio (Workflow Integrations are a Studio feature). ' +
-      'Install Resolve Studio first, then run this installer again.', mbError, MB_OK);
+#ifdef Demo
+  Result := not Fake('noresolve');
+#endif
+end;
+
+function ResolveRunning: Boolean;
+var Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'), '/c tasklist /fi "imagename eq Resolve.exe" /nh | find /i "Resolve.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+#ifdef Demo
+  Result := Fake('open');
+#endif
+end;
+
+function FreeMB: Int64;
+var Free, Total: Int64;
+begin
+  Result := {#NeedMB};
+  if GetSpaceOnDisk64(ExpandConstant('{commonappdata}'), Free, Total) then Result := Free / 1048576;
+#ifdef Demo
+  if Fake('space') then Result := 3;
+#endif
 end;
 
 // ffmpeg / yt-dlp on PATH, or where winget puts its links.
@@ -88,14 +188,554 @@ function HasTool(Name: String): Boolean;
 var
   Code: Integer;
 begin
+#ifdef Demo
+  Result := ExpandConstant('{param:state}') = 'alltools';
+#else
   Result := FileExists(ExpandConstant('{localappdata}\Microsoft\WinGet\Links\') + Name + '.exe');
   if not Result then
     Result := Exec(ExpandConstant('{cmd}'), '/c where ' + Name, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+#endif
+end;
+
+function InstallTool(I: Integer): Boolean;
+var Code: Integer;
+begin
+#ifdef Demo
+  Exec(ExpandConstant('{cmd}'), '/c ping -n 3 127.0.0.1', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := (I = 0) or not Fake('tools');
+#else
+  Result := Exec(ExpandConstant('{cmd}'), '/c winget install --id ' + ToolId[I] + ' -e --silent --accept-source-agreements --accept-package-agreements', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  if not Result then Result := HasTool(ToolName[I]);
+  Log(ToolName[I] + ': winget exit code ' + IntToStr(Code));
+#endif
+end;
+
+// While the panel is open this file is locked; it's the same file anyway, so an existing copy is fine.
+procedure LinkResolve;
+var Dest: String;
+begin
+  Dest := ExpandConstant('{app}\WorkflowIntegration.node');
+  Linked := CopyFile(WIPath, Dest, False) or FileExists(Dest);
+#ifdef Demo
+  if Fake('link') then Linked := False;
+#endif
+end;
+
+{ ---------- Drawing ---------- }
+
+// No title bar: Windows 11 still rounds the corners and draws the thin edge and shadow.
+procedure Frame(Wnd: HWND);
+var V: LongWord;
+begin
+  V := 2; DwmSetWindowAttribute(Wnd, 33, V, 4);
+  V := Line; DwmSetWindowAttribute(Wnd, 34, V, 4);
+end;
+
+function Block(Parent: TWinControl; Color: TColor): TPanel;
+begin
+  Result := TPanel.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.BevelOuter := bvNone;
+  Result.ParentBackground := False;
+  Result.StyleElements := [];
+  Result.Color := Color;
+end;
+
+procedure RoundCorners(P: TPanel);
+begin
+  SetWindowRgn(P.Handle, CreateRoundRectRgn(0, 0, P.Width + 1, P.Height + 1, ScaleX(8), ScaleY(8)), True);
+end;
+
+procedure Text(L: TNewStaticText; X, Y, W, H, Size: Integer; Bold: Boolean; Color: TColor);
+begin
+  L.AutoSize := False;
+  L.WordWrap := True;
+  L.SetBounds(ScaleX(X), ScaleY(Y), ScaleX(W), ScaleY(H));
+  L.Font.Name := 'Inter';
+  L.Font.Size := Size;
+  if Bold then L.Font.Style := [fsBold] else L.Font.Style := [];
+  L.StyleElements := [seClient, seBorder];
+  L.Font.Color := Color;
+end;
+
+procedure PlaceButton(B: TNewButton; X: Integer);
+begin
+  B.Font.Name := 'Inter';
+  B.SetBounds(ScaleX(X), WizardForm.ClientHeight - ScaleY(50), ScaleX(92), ScaleY(30));
+  B.BringToFront;
+end;
+
+// The orange face of a real button; the button stays underneath for the keyboard and screen readers.
+function OrangeFace(Parent: TWinControl; B: TNewButton): TPanel;
+begin
+  Result := Block(Parent, Orange);
+  Result.SetBounds(B.Left, B.Top, B.Width, B.Height);
+  Result.Font.Name := 'Inter';
+  Result.Font.Color := Ink;
+  Result.Font.Style := [fsBold];
+  Result.Caption := B.Caption;
+  RoundCorners(Result);
+end;
+
+procedure AccentClick(Sender: TObject);
+begin
+  PostMessageW(AccentTarget.Handle, BM_CLICK, 0, 0);
+end;
+
+procedure SetAccent(B: TNewButton);
+var S: String;
+begin
+  AccentTarget := B;
+  S := B.Caption;
+  StringChangeEx(S, '&', '', True);
+  Accent.Caption := S;
+  Accent.Left := B.Left;
+  Accent.Visible := B.Visible and B.Enabled;
+  Accent.BringToFront;
+  if Accent.Visible then WizardForm.ActiveControl := B;
+end;
+
+procedure Art(Lit: Boolean);
+var G: TArrayOfGraphic;
+begin
+  SetArrayLength(G, 1);
+  G[0] := TPngImage.Create;
+  try
+    if Lit then G[0].LoadFromFile(ExpandConstant('{tmp}\back.png')) else G[0].LoadFromFile(ExpandConstant('{tmp}\unlit.png'));
+    WizardSetBackImage(G, True, True, 255);
+  finally
+    G[0].Free;
+  end;
+end;
+
+procedure SetBar(Percent: Integer);
+begin
+  Fill.Width := Track.Width * Percent / 100;
+  Track.Update;
+end;
+
+{ ---------- Questions, over a blurred window ---------- }
+
+// Averages the picture with copies of itself moved a few pixels, then darkens it.
+procedure Blur(DC, Tmp: LongWord; W, H: Integer);
+var I, D: Integer;
+begin
+  for I := 1 to 6 do begin
+    D := (I + 1) / 2;
+    BitBlt(Tmp, 0, 0, W, H, DC, 0, 0, $CC0020);
+    if I mod 2 = 1 then AlphaBlend(DC, D, 0, W - D, H, Tmp, 0, 0, W - D, H, $800000)
+    else AlphaBlend(DC, 0, 0, W - D, H, Tmp, D, 0, W - D, H, $800000);
+    BitBlt(Tmp, 0, 0, W, H, DC, 0, 0, $CC0020);
+    if I mod 2 = 1 then AlphaBlend(DC, 0, D, W, H - D, Tmp, 0, 0, W, H - D, $800000)
+    else AlphaBlend(DC, 0, 0, W, H - D, Tmp, 0, D, W, H - D, $800000);
+  end;
+  PatBlt(Tmp, 0, 0, W, H, $42);
+  AlphaBlend(DC, 0, 0, W, H, Tmp, 0, 0, W, H, $600000);
+end;
+
+procedure ShowCover;
+var Tmp: TBitmap; B: TBitmap; W, H: Integer; DC: LongWord; Copied: Boolean;
+begin
+  W := WizardForm.ClientWidth;
+  H := WizardForm.ClientHeight;
+  B := TBitmap.Create;
+  Tmp := TBitmap.Create;
+  try
+    B.Width := W; B.Height := H;
+    Tmp.Width := W; Tmp.Height := H;
+    DC := GetDCEx(WizardForm.Handle, 0, 3); { the whole window with everything in it }
+    Copied := BitBlt(B.Canvas.Handle, 0, 0, W, H, DC, 0, 0, $CC0020);
+    ReleaseDC(WizardForm.Handle, DC);
+    Log('Blurred background: ' + IntToStr(W) + 'x' + IntToStr(H) + ', copied=' + IntToStr(Ord(Copied)));
+    if not Copied then Exit;
+    Blur(B.Canvas.Handle, Tmp.Canvas.Handle, W, H);
+    CoverImage.Bitmap := B;
+    Cover.SetBounds(0, 0, W, H);
+    CoverImage.SetBounds(0, 0, W, H);
+    Cover.Visible := True;
+    Cover.BringToFront;
+    Cover.Update;
+  finally
+    Tmp.Free;
+    B.Free;
+  end;
+end;
+
+procedure KeepClick(Sender: TObject);
+begin
+  PostMessageW(AskKeep.Handle, BM_CLICK, 0, 0);
+end;
+
+// True = go ahead; the orange button (also Enter and Esc) keeps going.
+function Ask(Title, Body, Yes, No: String): Boolean;
+var F: TSetupForm; T: TNewStaticText; B: TNewButton; P: TPanel;
+begin
+  F := CreateCustomForm(ScaleX(400), ScaleY(176), False, False);
+  try
+    F.BorderStyle := bsNone;
+    F.Caption := Title;
+    F.CenterOnShow := False;
+    F.Position := poDesigned;
+    F.SetBounds(WizardForm.Left + (WizardForm.Width - ScaleX(400)) / 2, WizardForm.Top + (WizardForm.Height - ScaleY(176)) / 2, ScaleX(400), ScaleY(176));
+    Frame(F.Handle);
+    P := Block(F, LineStrong);
+    P.SetBounds(0, 0, F.Width, F.Height);
+    P := Block(P, Raised);
+    P.SetBounds(1, 1, F.Width - 2, F.Height - 2);
+    T := TNewStaticText.Create(F); T.Parent := P; T.Caption := Title;
+    Text(T, 24, 22, 352, 26, 13, True, TextMain);
+    T := TNewStaticText.Create(F); T.Parent := P; T.Caption := Body;
+    Text(T, 24, 54, 352, 56, 10, False, TextSoft);
+    B := TNewButton.Create(F); B.Parent := P; B.Caption := Yes; B.ModalResult := mrOk;
+    B.Font.Name := 'Inter';
+    B.SetBounds(ScaleX(126), ScaleY(124), ScaleX(122), ScaleY(30));
+    B := TNewButton.Create(F); B.Parent := P; B.Caption := No; B.ModalResult := mrCancel; B.Default := True; B.Cancel := True;
+    B.Font.Name := 'Inter';
+    B.SetBounds(ScaleX(256), ScaleY(124), ScaleX(120), ScaleY(30));
+    F.ActiveControl := B;
+    AskKeep := B;
+    OrangeFace(P, B).OnClick := @KeepClick;
+    ShowCover;
+    Result := F.ShowModal = mrOk;
+  finally
+    Cover.Visible := False;
+    F.Free;
+  end;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  Confirm := False;
+  if Blocked then Exit; { nothing to lose on a problem screen }
+  if CurPageID = wpInstalling then
+    Cancel := Ask('Stop installing?', 'Stock Browser will not be installed.', 'Stop installing', 'Keep going')
+  else
+    Cancel := Ask('Close the installer?', 'Stock Browser is not installed yet. You can run this installer again at any time.', 'Close installer', 'Keep going');
+end;
+
+{ ---------- The top buttons ---------- }
+
+function TopButton(X: Integer; Glyph: String): TPanel;
+begin
+  Result := Block(WizardForm, Bg);
+  Result.SetBounds(ScaleX(X), ScaleY(12), ScaleX(28), ScaleY(26));
+  Result.Font.Name := 'Segoe MDL2 Assets';
+  Result.Font.Size := 8;
+  Result.Font.Color := TextFaint;
+  Result.Caption := Glyph;
+  RoundCorners(Result);
+end;
+
+procedure MinClick(Sender: TObject);
+begin
+  PostMessageW(WizardForm.Handle, WM_SYSCOMMAND, $F020, 0);
+end;
+
+procedure CloseClick(Sender: TObject);
+begin
+  if WizardForm.CurPageID = wpFinished then PostMessageW(WizardForm.NextButton.Handle, BM_CLICK, 0, 0)
+  else PostMessageW(WizardForm.CancelButton.Handle, BM_CLICK, 0, 0);
+end;
+
+// Highlights, and dragging the window by its empty top strip: Pascal Script has no mouse events.
+procedure MouseTimer(Wnd, Msg, Id, Time: LongWord);
+var P: TPoint; H: HWND; Down: Boolean;
+begin
+  GetCursorPos(P);
+  H := WindowFromPoint(P.X, P.Y);
+  if H = MinBtn.Handle then MinBtn.Color := Hovered else MinBtn.Color := Bg;
+  CloseBtn.Enabled := not Busy and (WizardForm.CancelButton.Enabled or (WizardForm.CurPageID = wpFinished));
+  if CloseBtn.Enabled then CloseBtn.Font.Color := TextFaint else CloseBtn.Font.Color := LineStrong;
+  if (H = CloseBtn.Handle) and CloseBtn.Enabled then CloseBtn.Color := Hovered else CloseBtn.Color := Bg;
+  if H = Accent.Handle then Accent.Color := OrangeHover else Accent.Color := Orange;
+  Down := GetAsyncKeyState(1) >= $8000;
+  if Down and not WasDown and (H = Strip.Handle) then begin
+    ReleaseCapture;
+    PostMessageW(WizardForm.Handle, WM_SYSCOMMAND, $F012, 0);
+  end;
+  WasDown := Down;
+end;
+
+{ ---------- The helper tools list: orange checkmarks over the real ones ---------- }
+
+procedure SyncMarks(Sender: TObject);
+var I: Integer; F: String;
+begin
+  for I := 0 to GetArrayLength(Marks) - 1 do begin
+    if WizardForm.TasksList.Checked[I] then F := 'on.png' else F := 'off.png';
+    Marks[I].PngImage.LoadFromFile(ExpandConstant('{tmp}\') + F);
+  end;
+end;
+
+procedure MarkClick(Sender: TObject);
+var I: Integer;
+begin
+  I := TBitmapImage(Sender).Tag;
+  WizardForm.TasksList.Checked[I] := not WizardForm.TasksList.Checked[I];
+  SyncMarks(nil);
+end;
+
+procedure AddMarks;
+var I: Integer; P: TPanel; L: TNewCheckListBox;
+begin
+  L := WizardForm.TasksList;
+  SetArrayLength(Marks, L.Items.Count);
+  for I := 0 to L.Items.Count - 1 do begin
+    P := Block(L.Parent, Bg);
+    P.SetBounds(L.Left, L.Top + I * L.MinItemHeight, ScaleX(20), L.MinItemHeight);
+    Marks[I] := TBitmapImage.Create(WizardForm);
+    Marks[I].Parent := P;
+    Marks[I].Stretch := True;
+    Marks[I].Tag := I;
+    Marks[I].SetBounds(0, (P.Height - ScaleY(16)) / 2, ScaleX(16), ScaleY(16));
+    Marks[I].OnClick := @MarkClick;
+  end;
+  L.OnClickCheck := @SyncMarks;
+  SyncMarks(nil);
+end;
+
+{ ---------- Problems, shown in the window itself ---------- }
+
+procedure Welcome(Tile, Title, Body: String);
+begin
+  Blocked := Tile <> 'app.png';
+  WizardForm.WizardBitmapImage.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Tile);
+  WizardForm.WelcomeLabel1.Caption := Title;
+  WizardForm.WelcomeLabel2.Caption := Body;
+  Art(not Blocked);
+  if Blocked then begin
+    WizardForm.NextButton.Caption := 'Try again';
+    WizardForm.CancelButton.Caption := 'Close';
+  end else begin
+    if NoTools then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall)
+    else WizardForm.NextButton.Caption := SetupMessage(msgButtonNext);
+    WizardForm.CancelButton.Caption := SetupMessage(msgButtonCancel);
+  end;
+  SetAccent(WizardForm.NextButton);
+end;
+
+// Shows the first thing that stops the install. True = nothing does.
+function CheckPC(All: Boolean): Boolean;
+var Free: Int64;
+begin
+  Result := False;
+  if not HasResolve then begin
+    Welcome('stop.png', 'DaVinci Resolve Studio not found', 'Stock Browser is a panel inside Resolve Studio, and the free version of Resolve cannot run it.'#13#10#13#10'Install Resolve Studio, then try again.');
+    Exit;
+  end;
+  if All then begin
+    if ResolveRunning then begin
+      Welcome('warn.png', 'Close DaVinci Resolve first', 'Resolve is running and may be using files that need to be replaced.'#13#10#13#10'Save your project, close Resolve, then try again.');
+      Exit;
+    end;
+    Free := FreeMB;
+    if Free < {#NeedMB} then begin
+      Welcome('warn.png', 'Not enough free space', 'Stock Browser needs {#NeedMB} MB on drive ' + ExtractFileDrive(ExpandConstant('{commonappdata}')) + ', but only ' + IntToStr(Free) + ' MB is free.'#13#10#13#10'Free up some space, then try again.');
+      Exit;
+    end;
+  end;
+  Result := True;
+end;
+
+procedure Finished(Tile, Title, Body: String);
+begin
+  WizardForm.WizardBitmapImage2.PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Tile);
+  WizardForm.FinishedHeadingLabel.Caption := Title;
+  WizardForm.FinishedLabel.Caption := Body;
+  Art(Tile = 'app.png');
+end;
+
+procedure ShowResult;
+var I, N: Integer; Names, Lost, Title: String;
+begin
+  WizardForm.NextButton.Left := ScaleX(468); { no Cancel here: the button goes to the edge }
+  WizardForm.NextButton.Enabled := True;
+  WizardForm.NextButton.Caption := SetupMessage(msgButtonFinish);
+  Again.Visible := False;
+  if not Linked then begin
+    Finished('stop.png', 'Not connected to Resolve yet', 'One file from DaVinci Resolve could not be copied, so the panel will not open.'#13#10#13#10'Close Resolve and try again. If it keeps happening, reinstall Resolve Studio.');
+    Again.Visible := True;
+    WizardForm.NextButton.Caption := 'Close';
+    SetAccent(Again);
+    Exit;
+  end;
+  for I := 0 to 2 do
+    if Wanted[I] and not Got[I] then begin
+      N := N + 1;
+      if Names <> '' then Names := Names + ', ';
+      Names := Names + ToolName[I];
+    end;
+  if N = 0 then
+    Finished('app.png', 'Ready to use', SetupMessage(msgFinishedLabel))
+  else begin
+    if (Wanted[1] and not Got[1]) or (Wanted[2] and not Got[2]) then Lost := ' YouTube and pasted links will not work yet.';
+    if Wanted[0] and not Got[0] then Lost := Lost + ' Waveforms, covers and converting will not work yet.';
+    if N = 1 then Title := Names + ' is' else Title := IntToStr(N) + ' tools are';
+    Finished('warn.png', 'Installed, but ' + Title + ' missing', 'Could not install: ' + Names + '.' + Lost + #13#10#13#10'Check your internet connection and try again. Everything else is ready to use.');
+    Again.Visible := True;
+  end;
+  SetAccent(WizardForm.NextButton);
+end;
+
+procedure InstallTools(Status: TNewStaticText);
+var I, N, Total: Integer;
+begin
+  for I := 0 to 2 do if Wanted[I] and not Got[I] then Total := Total + 1;
+  for I := 0 to 2 do
+    if Wanted[I] and not Got[I] then begin
+      Status.Caption := 'Installing ' + ToolName[I] + ' (' + IntToStr(N + 1) + ' of ' + IntToStr(Total) + ')...';
+      Status.Update;
+      SetBar(25 + 75 * N / Total);
+      Got[I] := InstallTool(I);
+      N := N + 1;
+    end;
+  SetBar(100);
+end;
+
+procedure AgainClick(Sender: TObject);
+begin
+  if Busy then Exit;
+  Busy := True;
+  try
+    Again.Visible := False;
+    WizardForm.NextButton.Enabled := False;
+    Accent.Visible := False;
+    Finished('app.png', 'Trying again', '');
+    WizardForm.Update;
+    if not Linked then LinkResolve;
+    InstallTools(WizardForm.FinishedLabel);
+  finally
+    Busy := False;
+  end;
+  ShowResult;
+end;
+
+{ ---------- Setup's own steps ---------- }
+
+function InitializeSetup: Boolean;
+begin
+  Result := not WizardSilent or HasResolve;
+  if not Result then Log('DaVinci Resolve Studio was not found.');
+end;
+
+procedure InitializeWizard;
+var W: TWizardForm;
+begin
+  ToolTask[0] := 'ffmpeg'; ToolName[0] := 'ffmpeg'; ToolId[0] := 'Gyan.FFmpeg';
+  ToolTask[1] := 'ytdlp'; ToolName[1] := 'yt-dlp'; ToolId[1] := 'yt-dlp.yt-dlp';
+  ToolTask[2] := 'deno'; ToolName[2] := 'Deno'; ToolId[2] := 'DenoLand.Deno';
+  NoTools := HasTool('ffmpeg') and HasTool('yt-dlp') and HasTool('deno');
+
+  W := WizardForm;
+  ExtractTemporaryFile('back.png'); ExtractTemporaryFile('unlit.png');
+  ExtractTemporaryFile('warn.png'); ExtractTemporaryFile('stop.png');
+  ExtractTemporaryFile('on.png'); ExtractTemporaryFile('off.png');
+  ExtractTemporaryFile('app.png');
+  ExtractTemporaryFile('Inter.ttf');
+  AddFontResourceEx(ExpandConstant('{tmp}\Inter.ttf'), $10, 0);
+
+  W.Font.Name := 'Inter';
+  W.BorderStyle := bsNone;
+  W.SetBounds(W.Left, W.Top, ScaleX(596), ScaleY(464));
+  W.OuterNotebook.SetBounds(0, ScaleY(32), ScaleX(596), ScaleY(354));
+  Art(True);
+
+  W.WizardBitmapImage.SetBounds(ScaleX(36), ScaleY(20), ScaleX(44), ScaleY(44));
+  W.WizardBitmapImage2.SetBounds(ScaleX(36), ScaleY(20), ScaleX(44), ScaleY(44));
+  Text(W.WelcomeLabel1, 36, 74, 530, 40, 20, True, TextMain);
+  Text(W.WelcomeLabel2, 36, 116, 400, 100, 10, False, TextSoft);
+  Text(W.FinishedHeadingLabel, 36, 74, 530, 40, 20, True, TextMain);
+  Text(W.FinishedLabel, 36, 116, 530, 100, 10, False, TextSoft);
+
+  W.WizardSmallBitmapImage.Visible := False;
+  W.MainPanel.Height := ScaleY(104);
+  Text(W.PageNameLabel, 36, 26, 520, 36, 18, True, TextMain);
+  Text(W.PageDescriptionLabel, 36, 64, 520, 24, 10, False, TextSoft);
+  W.InnerNotebook.SetBounds(ScaleX(36), ScaleY(104), ScaleX(520), ScaleY(130));
+  W.SelectTasksLabel.Visible := False;
+  W.TasksList.SetBounds(0, 0, ScaleX(520), ScaleY(110));
+  W.TasksList.Font.Name := 'Inter';
+  W.TasksList.Font.Size := 10;
+  W.TasksList.MinItemHeight := ScaleY(30);
+
+  Text(W.StatusLabel, 0, 4, 520, 22, 10, False, TextMain);
+  W.FilenameLabel.Visible := False;
+  W.ProgressGauge.Visible := False;
+  Track := Block(W.InstallingPage, Line);
+  Track.SetBounds(0, ScaleY(34), ScaleX(520), ScaleY(4));
+  Fill := Block(Track, Orange);
+  Fill.SetBounds(0, 0, 0, ScaleY(4));
+
+  PlaceButton(W.BackButton, 268);
+  PlaceButton(W.NextButton, 368);
+  PlaceButton(W.CancelButton, 468);
+  Again := TNewButton.Create(W);
+  Again.Parent := W;
+  Again.Caption := 'Try again';
+  Again.OnClick := @AgainClick;
+  Again.Visible := False;
+  PlaceButton(Again, 368);
+  Accent := OrangeFace(W, W.NextButton);
+  Accent.OnClick := @AccentClick;
+
+  Strip := Block(W, Bg);
+  Strip.SetBounds(0, 0, W.Width, ScaleY(48));
+  MinBtn := TopButton(526, #$E921);
+  MinBtn.OnClick := @MinClick;
+  CloseBtn := TopButton(556, #$E8BB);
+  CloseBtn.OnClick := @CloseClick;
+
+  Cover := Block(W, Bg);
+  Cover.Visible := False;
+  CoverImage := TBitmapImage.Create(W);
+  CoverImage.Parent := Cover;
+
+  if not WizardSilent then Timer := SetTimer(0, 0, 60, CreateCallback(@MouseTimer));
+end;
+
+procedure DeinitializeSetup;
+begin
+  if Timer <> 0 then KillTimer(0, Timer);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := (CurPageID <> wpWelcome) or WizardSilent or CheckPC(True);
+  if Result then Blocked := False;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  Frame(WizardForm.Handle);
+  if CurPageID = wpWelcome then begin
+#ifdef Demo
+    WizardForm.Left := -4000; { the check moves it behind the other windows }
+#endif
+    if CheckPC(False) then Welcome('app.png', SetupMessage(msgWelcomeLabel1), SetupMessage(msgWelcomeLabel2));
+    Exit;
+  end;
+  Art(True);
+  WizardForm.CancelButton.Caption := SetupMessage(msgButtonCancel);
+  if CurPageID = wpSelectTasks then begin
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+    if GetArrayLength(Marks) = 0 then AddMarks;
+  end;
+  if CurPageID = wpFinished then ShowResult else SetAccent(WizardForm.NextButton);
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var Share: Integer;
+begin
+  Share := 100;
+  if WizardSelectedTasks(False) <> '' then Share := 25; { the helper tools take the rest }
+  if MaxProgress > 0 then SetBar(Share * CurProgress / MaxProgress);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
+var I: Integer;
 begin
-  // While the panel is open this file is locked; it's the same file anyway, so a failed copy is fine.
-  if CurStep = ssPostInstall then
-    CopyFile(WIPath, ExpandConstant('{app}\WorkflowIntegration.node'), False);
+  if CurStep <> ssPostInstall then Exit;
+  LinkResolve;
+  for I := 0 to 2 do Wanted[I] := WizardIsTaskSelected(ToolTask[I]);
+  InstallTools(WizardForm.StatusLabel);
 end;

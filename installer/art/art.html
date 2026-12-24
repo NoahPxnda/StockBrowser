@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8>
+<!-- The installer's pictures. After a change run: npx electron installer/art/render.cjs --><style>
+*{box-sizing:border-box}html,body{margin:0;overflow:hidden}
+body{width:596px;height:464px;background:#121214;position:relative}
+.glow{position:absolute;inset:162px 0 0 0;background:radial-gradient(ellipse 330px 170px at 72% 58%,#e8743f38 0%,#e8743f14 45%,transparent 100%);-webkit-mask:linear-gradient(transparent,#000 45%)}
+.art{position:absolute;inset:0;-webkit-mask:linear-gradient(90deg,transparent 2%,#000 46%)}
+.film{position:absolute;left:-20px;right:-30px;top:260px;height:58px;display:flex;gap:4px}
+.film i{flex:1;border-radius:3px;border:1px solid #ffffff12;background:linear-gradient(150deg,#36343c 38%,#232329 38.5% 64%,#2e2d34 64.5%)}
+.film i:nth-child(3n+1){background:linear-gradient(127deg,#3d363c 18%,#26252b 19% 70%,#343138 71%)}
+.film i:nth-child(3n+2){background:linear-gradient(161deg,#2a2e36 28%,#35303a 29% 60%,#232329 61%)}
+.sel{position:absolute;left:330px;width:166px;top:256px;height:66px;border:2px solid #ff9a66;border-radius:6px;background:#ff9a6624;box-shadow:0 0 34px #ff9a6633}
+.tl{position:absolute;left:-20px;right:-30px;top:354px;height:34px;border-top:1px solid #ffffff14;border-bottom:1px solid #ffffff0d}
+.tl b{position:absolute;top:4px;height:25px;border-radius:4px;background:#2c2a31;border:1px solid #ffffff14}
+.tl .x{background:linear-gradient(#f49861,#e8743f);border-color:#ffb68a;box-shadow:0 0 22px #e8743f55}
+/* unlit: behind the error screens, the clip is an empty slot */
+.unlit .glow{display:none}.unlit .film i{opacity:.75}
+.unlit .sel{border:1.5px dashed #6c6c76;background:none;box-shadow:none}
+.unlit .tl .x{background:none;border:1.5px dashed #55555e;box-shadow:none}
+/* the small pictures, each alone in the top left corner */
+svg{display:none;position:absolute;left:0;top:0}
+.one>*{display:none}.one>svg:target{display:block}
+</style><div class=glow></div><div class=art><div class=film><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class=sel></div><div class=tl><b style="left:60px;width:120px"></b><b style="left:184px;width:162px"></b><b class=x style="left:350px;width:166px"></b><b style="left:520px;width:160px"></b></div></div>
+<svg id=warn width=44 height=44 viewBox="0 0 44 44"><rect x=.75 y=.75 width=42.5 height=42.5 rx=10 fill="#e8b84a1f" stroke="#e8b84a8c" stroke-width=1.5 /><path d="M22 12.5v12" stroke="#e8b84a" stroke-width=3.4 stroke-linecap=round /><circle cx=22 cy=31 r=2.2 fill="#e8b84a"/></svg>
+<svg id=stop width=44 height=44 viewBox="0 0 44 44"><rect x=.75 y=.75 width=42.5 height=42.5 rx=10 fill="#ef6a601f" stroke="#ef6a608c" stroke-width=1.5 /><path d="M15.5 15.5l13 13m0-13l-13 13" stroke="#ef6a60" stroke-width=3.2 stroke-linecap=round /></svg>
+<svg id=on width=16 height=16 viewBox="0 0 16 16"><rect width=16 height=16 rx=4 fill="#e8743f"/><path d="M4.2 8.3l2.6 2.6 5-5.4" fill="none" stroke="#1a0d06" stroke-width=1.9 stroke-linecap=round stroke-linejoin=round /></svg>
+<svg id=off width=16 height=16 viewBox="0 0 16 16"><rect x=.75 y=.75 width=14.5 height=14.5 rx=3.5 fill="#0e0e10" stroke="#66666f" stroke-width=1.5 /></svg>
+<script>const h = location.hash.slice(1); if (h === 'unlit') document.body.className = h; else if (h !== 'back') document.body.className = 'one';</script>

@@ -58,7 +58,8 @@ if ($Repo) {
     }) (Join-Path $dist 'latest.json')
 }
 
-# The installer.
+# The installer. It asks for the room the panel takes, plus some to unpack.
+$needMB = 10 + [math]::Ceiling((Get-ChildItem $stage -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
 $iscc = @(
     (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source,
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
@@ -66,7 +67,7 @@ $iscc = @(
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $iscc) { throw 'Inno Setup 6 not found. Install it with: winget install JRSoftware.InnoSetup' }
-& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDir=$dist" (Join-Path $PSScriptRoot 'StockBrowser.iss') | Out-Host
+& $iscc /Q "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDir=$dist" "/DNeedMB=$needMB" (Join-Path $PSScriptRoot 'StockBrowser.iss') | Out-Host
 if ($LASTEXITCODE) { throw "Inno Setup failed ($LASTEXITCODE)." }
 
 Remove-Item $stage -Recurse -Force

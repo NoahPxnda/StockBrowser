@@ -259,12 +259,14 @@ class FolderIndex {
             if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
-            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch {
-                // An unplugged drive: keep a root's cached facts (and its subfolders') and do not persist a smaller cache.
-                if (depth === 0 && this.dirs.has(dir)) {
-                    const base = normPath(dir);
+            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (err) {
+                // An unplugged drive or a briefly busy folder: keep its cached facts (and its subfolders') and do not
+                // persist a smaller cache. A subfolder that is not found was really deleted.
+                if (depth === 0 || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) {
+                    const base = normPath(dir), owner = normPath(top);
                     for (const [d, c] of this.dirs) {
-                        if (normPath(c.top) !== base) continue;
+                        const at = normPath(d);
+                        if (normPath(c.top) !== owner || (at !== base && !at.startsWith(base + path.sep))) continue;
                         next.set(d, c);
                         out.push(...c.files);
                     }

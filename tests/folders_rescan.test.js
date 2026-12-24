@@ -241,3 +241,24 @@ test('a watched folder that is deleted stops reporting changes', async () => {
     assert.equal(more, 0);
     assert.equal(index.dirty, true);
 });
+
+test('a briefly unreadable subfolder keeps its known files; a deleted one does not', async t => {
+    const top = build(tempDir());
+    const sub = path.join(top, 'A');
+    fs.mkdirSync(path.join(sub, 'deep'));
+    fs.writeFileSync(path.join(sub, 'deep', 'z.mp4'), 'x');
+    const idx = new FolderIndex();
+    const all = sorted(await idx.get([top], null, []));
+
+    const real = fs.promises.readdir;
+    const busy = t.mock.method(fs.promises, 'readdir', (dir, o) => path.resolve(dir) === sub
+        ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' })) : real(dir, o));
+    idx.dirty = true;
+    assert.deepStrictEqual(sorted(await idx.get([top], null, [])), all);
+    busy.mock.restore();
+
+    fs.rmSync(sub, { recursive: true });
+    idx.dirty = true;
+    assert.deepStrictEqual(sorted(await idx.get([top], null, [])), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3', 'e.mp3']);
+    for (const w of idx.watchers) w.close();
+});

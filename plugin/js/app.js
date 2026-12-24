@@ -1105,6 +1105,7 @@
             libShow: site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
+            cc0Only: audio && !!f.cc0Only,
         };
         return {
             query, kind: state.kind, page,
@@ -1112,7 +1113,7 @@
             minQuality: filters.minQuality || undefined,
             sort: f.sort,
             maxDuration: audio && filters.maxLength ? filters.maxLength : undefined,
-            cc0Only: audio && f.cc0Only,
+            cc0Only: filters.cc0Only,
             commercialOnly: f.commercialOnly,
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
             tag: ['library', 'folders'].includes(site) ? f.tag || '' : undefined,

@@ -7,7 +7,7 @@
 //     isn't known, so they're marked "check the rights yourself".
 const crypto = require('crypto');
 const path = require('path');
-const { getJson } = require('./sources/common');
+const { getJson, safeDecode } = require('./sources/common');
 const freesound = require('./sources/freesound');
 const pixabay = require('./sources/pixabay');
 const unsplash = require('./sources/unsplash');
@@ -72,7 +72,7 @@ async function resolveLink(raw, ctx) {
         if (d.data && d.data.id) return [giphy.asset(d.data, m[1] === 'stickers' || !!d.data.is_sticker)];
     }
     if (host === 'archive.org' && (m = /\/details\/([^/?#]+)/.exec(p))) {
-        const d = await getJson(f, 'Internet Archive', `https://archive.org/metadata/${encodeURIComponent(decodeURIComponent(m[1]))}`);
+        const d = await getJson(f, 'Internet Archive', `https://archive.org/metadata/${encodeURIComponent(safeDecode(m[1]))}`);
         const md = d.metadata || {};
         if (md.identifier) {
             const kind = md.mediatype === 'audio' || md.mediatype === 'etree' ? 'audio' : 'video';
@@ -80,13 +80,13 @@ async function resolveLink(raw, ctx) {
         }
     }
     if (host === 'images.nasa.gov' && (m = /\/details\/([^/?#]+)/.exec(p))) {
-        const d = await getJson(f, 'NASA', `https://images-api.nasa.gov/search?${new URLSearchParams({ nasa_id: decodeURIComponent(m[1]) })}`);
+        const d = await getJson(f, 'NASA', `https://images-api.nasa.gov/search?${new URLSearchParams({ nasa_id: safeDecode(m[1]) })}`);
         const item = ((d.collection || {}).items || [])[0];
         if (item) return [nasa.asset(item)];
     }
     if (host === 'commons.wikimedia.org' && (m = /\/wiki\/(File:[^?#]+)/.exec(p))) {
         const q = new URLSearchParams({
-            action: 'query', format: 'json', titles: decodeURIComponent(m[1]), prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '480',
+            action: 'query', format: 'json', titles: safeDecode(m[1]), prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '480',
             iiextmetadatafilter: 'LicenseShortName|LicenseUrl|Artist|AttributionRequired|ImageDescription',
         });
         const d = await getJson(f, 'Wikimedia Commons', `https://commons.wikimedia.org/w/api.php?${q}`, { 'User-Agent': 'StockBrowser/1.0 (DaVinci Resolve panel)' });
@@ -138,7 +138,7 @@ function youtubeFromYtdlp(d, kind) {
 }
 
 function fileAsset(u, kind, category) {
-    const name = decodeURIComponent(path.basename(u.pathname));
+    const name = safeDecode(path.basename(u.pathname));
     const id = hash(u.href);
     const raw = path.extname(name).slice(1).toLowerCase();
     const ext = /^[a-z0-9]{1,5}$/.test(raw) ? raw : 'bin';

@@ -158,3 +158,12 @@ test('a visit to Folders keeps the Library media type; Online sites still clamp 
     f.context.goSite('pixabay');
     assert.equal(f.state.kind, 'video');
 });
+
+test('"No credit needed" reaches the result filters for Sound and Music only', () => {
+    const f = fixture();
+    f.state.filters.cc0Only = true;
+    for (const [kind, expected] of [['audio', true], ['music', true], ['video', false]]) {
+        f.state.kind = kind;
+        assert.equal(f.context.searchParams('', 1, 'ccmixter').filters.cc0Only, expected, kind);
+    }
+});

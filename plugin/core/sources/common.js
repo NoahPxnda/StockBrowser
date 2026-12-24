@@ -43,7 +43,7 @@ function licenseInfo(urlOrCode) {
     if (/publicdomain\/zero|^cc0$/.test(u)) return { license: 'CC0', credit: false, nc: false };
     if (/publicdomain|^pdm$/.test(u)) return { license: 'Public domain', credit: false, nc: false };
     const nc = /by-nc|noncommercial|nc-/.test(u);
-    if (/sampling\+|sampling-plus/.test(u)) return { license: 'Sampling+', credit: true, nc: false };
+    if (/sampling\+|sampling-plus/.test(u)) return { license: `Sampling+${nc ? ' (no commercial use)' : ''}`, credit: true, nc };
     const m = /(by(?:-nc)?(?:-sa|-nd)?)/.exec(u);
     if (m) return { license: `CC ${m[1].toUpperCase()}${nc ? ' (no commercial use)' : ''}`, credit: true, nc };
     if (/attribution/.test(u)) return { license: `CC BY${nc ? '-NC (no commercial use)' : ''}`, credit: true, nc };
@@ -106,7 +106,16 @@ async function getJson(fetchFn, source, url, headers = {}) {
     if (!res.ok) {
         throw new SourceError(source, `${source} search failed (HTTP ${res.status})`);
     }
-    return res.json();
+    try {
+        return await res.json();
+    } catch {
+        throw new SourceError(source, `${source} sent an answer that could not be read. Try again later.`);
+    }
+}
+
+// A stray "%" (".../100%_rain") makes decodeURIComponent throw: keep the text as written.
+function safeDecode(text) {
+    try { return decodeURIComponent(text); } catch { return text; }
 }
 
 // Links from aggregators (Openverse) that point at a site we search directly get that
@@ -116,9 +125,9 @@ function canonicalKey(landingUrl, kind) {
     let m = /freesound\.org\/(?:people\/[^/]+\/)?s(?:ounds)?\/(\d+)/i.exec(u);
     if (m) return assetKey('freesound', 'audio', m[1]);
     m = /images\.nasa\.gov\/details\/([^/?#]+)/i.exec(u);
-    if (m) return assetKey('nasa', kind, decodeURIComponent(m[1]));
+    if (m) return assetKey('nasa', kind, safeDecode(m[1]));
     m = /archive\.org\/details\/([^/?#]+)/i.exec(u);
-    if (m) return assetKey('archive', kind, decodeURIComponent(m[1]));
+    if (m) return assetKey('archive', kind, safeDecode(m[1]));
     m = /pexels\.com\/(photo|video)\/(?:[a-z0-9-]+-)?(\d+)\/?/i.exec(u);
     if (m) return assetKey('pexels', m[1] === 'video' ? 'video' : 'image', m[2]);
     m = /pixabay\.com\/(?:[a-z-]+\/)?(?:photos|illustrations|vectors|videos)\/(?:[a-z0-9-]+-)?(\d+)\/?/i.exec(u);
@@ -126,7 +135,7 @@ function canonicalKey(landingUrl, kind) {
     m = /flickr\.com\/photos\/[^/]+\/(\d+)/i.exec(u);
     if (m) return assetKey('flickr', 'image', m[1]);
     m = /ids\.si\.edu\/ids\/(?:deliveryService|download)\?id=([^&.]+)/i.exec(u);
-    if (m) return assetKey('smithsonian', 'image', decodeURIComponent(m[1]));
+    if (m) return assetKey('smithsonian', 'image', safeDecode(m[1]));
     m = /jamendo\.com\/(?:[a-z]{2}\/)?track\/(\d+)/i.exec(u);
     if (m) return assetKey('jamendo', 'audio', m[1]);
     return null;
@@ -144,5 +153,5 @@ function siteHeaders(url) {
 
 module.exports = {
     qualityLabel, pickVideoVariant, assetKey, extFromUrl, titleFromTags, SourceError, getJson, QUALITY_ORDER,
-    licenseInfo, canonicalKey, isMusic, siteHeaders, seconds,
+    licenseInfo, canonicalKey, isMusic, siteHeaders, seconds, safeDecode,
 };

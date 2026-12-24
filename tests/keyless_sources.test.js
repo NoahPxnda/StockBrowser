@@ -277,3 +277,24 @@ test('unknown rights are marked and hidden by "commercial use only"', () => {
     const odd = openverse.audioAsset({ ...OV_JAMENDO, license: 'odd', license_url: '' }), known = openverse.audioAsset({ ...OV_JAMENDO, license: 'by', license_url: '' });
     assert.deepEqual(applyFilters([odd, known], { commercialOnly: true }), [known]);
 });
+
+test('a Sampling+ license that forbids commercial use says so', () => {
+    for (const code of ['nc-sampling+', 'https://creativecommons.org/licenses/nc-sampling+/1.0/']) {
+        assert.deepEqual(licenseInfo(code), { license: 'Sampling+ (no commercial use)', credit: true, nc: true });
+    }
+    assert.equal(licenseInfo('https://creativecommons.org/licenses/sampling+/1.0/').nc, false);
+});
+
+test('a stray % in a link is kept as written instead of throwing', () => {
+    assert.equal(canonicalKey('https://archive.org/details/100%_rain', 'audio'), 'archive:audio:100%_rain');
+    assert.equal(canonicalKey('https://images.nasa.gov/details/100%_sun', 'image'), 'nasa:image:100%_sun');
+    assert.equal(canonicalKey('https://ids.si.edu/ids/download?id=100%_a', 'image'), 'smithsonian:image:100%_a');
+    const { fileAsset } = require('../plugin/core/links');
+    assert.equal(fileAsset(new URL('https://example.com/100%_rain.mp3'), 'audio').title, '100% rain');
+});
+
+test('an answer that is not JSON becomes a plain sentence', async () => {
+    const { getJson, SourceError } = require('../plugin/core/sources/common');
+    const f = async () => ({ ok: true, status: 200, json: async () => JSON.parse('<html>') });
+    await assert.rejects(getJson(f, 'NASA', 'https://x'), e => e instanceof SourceError && e.message === 'NASA sent an answer that could not be read. Try again later.');
+});

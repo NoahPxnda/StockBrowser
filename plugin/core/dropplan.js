@@ -78,7 +78,7 @@
                     const parent = trail[trail.length - 1];
                     const name = parent && words.length && words.every(w => OST.test(w)) ? `${parent} ${folder.name}` : folder.name;
                     rows.push({ id: `${folder.path}|${division}`, name, path: folder.path, trail, top, files: members.map(f => ({ ...f, division })),
-                        role: detect ? ROLE[division] || 'images' : 'loose', division, section, episodic });
+                        role: detect && (ROLE[division] || division === 'image') ? ROLE[division] || 'images' : 'loose', division, section, episodic });
                 }
             }
             for (const child of folder.children) if (child.dir) walk(child, [...trail, folder.name], top);
@@ -235,11 +235,14 @@
         for (const row of rest) {
             const set = overrides[row.id] || {};
             if (row.role === 'loose') {
-                const typed = row.files[0].kind !== 'audio' || typedDivision(row.files[0]);
-                const file = !typed && FITS.audio.includes(set.division) ? { ...row.files[0], division: set.division } : row.files[0];
-                if (card) outcome.misfit.push(row.name);
-                if (row.guessed && !file.duplicate) outcome.guessed.push({ id: row.id, title: row.name, division: file.division, kind: KIND_WORD[file.division] || file.division });
-                loose(file);
+                // With detection off a folder row is loose too and holds many files.
+                for (const own of row.files) {
+                    const typed = own.kind !== 'audio' || typedDivision(own);
+                    const file = !typed && FITS.audio.includes(set.division) ? { ...own, division: set.division } : own;
+                    if (card) outcome.misfit.push(stem(own.name));
+                    if (row.guessed && !file.duplicate) outcome.guessed.push({ id: row.id, title: row.name, division: file.division, kind: KIND_WORD[file.division] || file.division });
+                    loose(file);
+                }
                 continue;
             }
             const roles = rolesOf(row), role = roles.includes(set.role) ? set.role : row.role;

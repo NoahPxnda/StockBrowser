@@ -167,3 +167,28 @@ test('audio votes: the Music tab wins; unprobed wav does not vote, a big mp3 vot
     assert.equal(unprobed(one('a.wav', { size: 5 * MB }), one('b.mp3', { size: MB })), 'sfx');
     assert.equal(unprobed(one('a.mp3', { size: 5 * MB })), 'music');
 });
+
+test('detect off: every file of a folder row is handled', () => {
+    const drop = (name, files) => Object.assign([dir(name, files)], { detect: false });
+    const images = planDrop(drop('Pics', many(4, i => `p${i}.png`)), grid, snapshot());
+    assert.equal(outcomeText(images.outcome), 'Added 4 files: Image 4.');
+    const sounds = planDrop(drop('Mix', many(3, i => `${i}.wav`, [2, 200, 2])), tab('music'), snapshot());
+    assert.equal(outcomeText(sounds.outcome), 'Added 3 files: Music 3.');
+    assert.deepEqual(sounds.edit.assets.map(a => a.division), ['music', 'music', 'music']);
+    const dup = planDrop(drop('Old', all(one('a.png'), one('b.png', { duplicate: true }))), grid, snapshot());
+    assert.equal(outcomeText(dup.outcome), 'Added 1 file: Image 1. 1 already in the Library, skipped.');
+    const two = drop('Pics', many(2, i => `p${i}.png`));
+    two.push(dir('Hits', many(1, i => `${i}.wav`, 2)));
+    const misfit = planDrop(two, card('impacts'), snapshot());
+    assert.deepEqual(misfit.outcome.misfit, ['p01', 'p02']);
+});
+
+test('a folder dropped on its own texture, illustration or GIF tab stays loose with that type', () => {
+    for (const [topType, name, part] of [['texture', 'a.png', 'image'], ['illustration', 'a.png', 'image'], ['gif', 'a.mp4', 'video']]) {
+        const plan = planDrop([dir('Stuff', one(name, { topType }))], tab(topType), snapshot());
+        assert.equal(plan.outcome.refused, undefined);
+        assert.deepEqual(plan.edit.sets, []);
+        assert.deepEqual(plan.rows.map(r => [r.role, r.division]), [['loose', topType]]);
+        assert.equal(plan.outcome.looseParts[part], 1);
+    }
+});

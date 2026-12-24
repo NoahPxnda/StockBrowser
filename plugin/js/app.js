@@ -5431,7 +5431,7 @@
     const isCancel = e => /download cancelled/i.test(e && e.message);
 
     // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
-    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '') + (r.convertNote ? ` ${r.convertNote}` : '');
+    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '') + (r.convertNote ? ` ${r.convertNote}` : '') + (r.loginNote ? ` ${r.loginNote}` : '');
 
     // ---------- basket (picked cards) ----------
     // Picking: core/selection.js. The bar at the bottom works on everything picked, also clips
@@ -8410,6 +8410,7 @@
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
             offerRestore();
+            if (s.settingsDamaged) notices.set('settings', { title: 'Your settings file was damaged', text: `Default settings were loaded. The old file is kept as ${s.settingsDamaged}.`, tone: 'warn', closable: true });
             state.version = s.version;
             state.pluginDir = s.pluginDir;
             state.changedAt = s.changedAt;

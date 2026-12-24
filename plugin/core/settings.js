@@ -132,7 +132,7 @@ function defaultSettingsPath() {
 }
 
 const EXTRA_SECRETS = new Set(['freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
-const isSecret = k => /Key$/.test(k) || EXTRA_SECRETS.has(k);
+const isSecret = k => k !== 'hoverKey' && (/Key$/.test(k) || EXTRA_SECRETS.has(k)); // hoverKey is a keyboard key
 const LIBRARY_SETTINGS = ['libraryDir', 'saveDirs', 'localFolders', 'linkedPaths', 'linkSkip', 'folderUi', 'scanExclude',
     'folderTypes', 'youtubeFolders', 'groupOverrides', 'coverOverrides'];
 
@@ -176,7 +176,8 @@ class Settings {
         this.file = file;
         const existing = fs.existsSync(file);
         let saved = {};
-        try { saved = readSettings(file); } catch { /* Start with defaults. Writes re-check the file. */ }
+        // A damaged file is kept under another name (jsonfile.js): the panel says which.
+        try { saved = readSettings(file, copy => { if (fs.existsSync(copy)) this.damaged = copy; }); } catch { /* Start with defaults. Writes re-check the file. */ }
         this.data = { ...DEFAULTS };
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
@@ -197,7 +198,7 @@ class Settings {
         if (typeof keepKeys !== 'boolean' || typeof keepLibrary !== 'boolean') throw new Error('Choose what to keep before resetting.');
         const disk = readSettings(this.file, () => { throw new Error('Saved settings are unreadable.'); });
         const next = structuredClone(DEFAULTS);
-        const kept = [...(keepKeys ? Object.keys(DEFAULTS).filter(key => key !== 'hoverKey' && isSecret(key)) : []),
+        const kept = [...(keepKeys ? Object.keys(DEFAULTS).filter(isSecret) : []),
             ...(keepLibrary ? LIBRARY_SETTINGS : [])];
         for (const key of kept) if (Object.hasOwn(disk, key)) next[key] = disk[key];
         this.vaulted = keepKeys ? pick(disk, VAULTED_SECRETS) : {};

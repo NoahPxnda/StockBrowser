@@ -802,7 +802,8 @@ async function clipTrack(tl, trackType, start, end, keep, check) {
 // new or entirely empty outermost track for both; missing tracks up to N are added.
 async function pairTrack(tl, start, end, keep, check) {
     const counts = { video: (await tl.GetTrackCount('video')) || 0, audio: (await tl.GetTrackCount('audio')) || 0 };
-    const want = keep && keep.video && keep.video === keep.audio ? keep.video : 0;
+    // A silent clip reports no sound track, so a sequence of them keeps only the video one.
+    const want = keep && keep.video && (!keep.audio || keep.audio === keep.video) ? keep.video : 0;
     if (want && want <= counts.video && want <= counts.audio
         && (await trackFree(tl, 'video', want, start, end)) && (await trackFree(tl, 'audio', want, start, end))) return want;
     let pick = 0;

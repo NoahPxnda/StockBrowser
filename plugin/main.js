@@ -1189,6 +1189,12 @@ function registerHandlers() {
         return ((cfg.bins || {})[group] || '').trim() || DEFAULT_BINS[group];
     }
 
+    // The Resolve clip color for this clip (Settings > Folders and bins), or ''. Same five types as the bins.
+    function colorFor(asset) {
+        const saved = saveGroup(asset);
+        return (settings.get('clipColors') || {})[saved === 'texture' || saved === 'illustration' ? 'image' : saved] || '';
+    }
+
     // "Convert to…": a copy in <library>/Converted goes to Resolve; the file itself stays as it is.
     // Only for what goes into a project (not plain downloads). A picture-only or sound-only pick converts as that kind.
     async function convertedFor(r, opts) {
@@ -1302,7 +1308,7 @@ function registerHandlers() {
         const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
         let noTimeline = opts?.destination?.poolOnly ? 'pool' : null;
         for (;;) {
-            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize, noTimeline, confirm: confirmMarks });
+            const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize, noTimeline, confirm: confirmMarks, color: colorFor(r.asset) });
             if (placed.needsTimeline) {
                 const answer = await dialog.showMessageBox(mainWindow, {
                     type: 'question', buttons: ['Create Timeline', 'Media Pool only', 'Cancel'], defaultId: 2, cancelId: 2, noLink: true,
@@ -1356,7 +1362,7 @@ function registerHandlers() {
         for (;;) {
             const bins = new Map();
             for (const key of paths.keys()) bins.set(key, await binFor(assetFor(key), st));
-            const placed = await bridge.addClips(clips.map(c => ({ path: paths.get(c.key), bin: bins.get(c.key), start: c.start, length: c.length })),
+            const placed = await bridge.addClips(clips.map(c => ({ path: paths.get(c.key), bin: bins.get(c.key), start: c.start, length: c.length, color: colorFor(assetFor(c.key)) })),
                 { audio: !!audio, newTimeline: newTimeline ? name : '', fallbackName: name, movePlayhead: settings.get('movePlayhead'), status: st, normalize });
             const next = placed.destinationChanged;
             if (!next) {
@@ -1375,7 +1381,7 @@ function registerHandlers() {
         const part = got.part;
         let placed;
         for (;;) {
-            placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part, status: st, confirm: confirmMarks });
+            placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part, status: st, confirm: confirmMarks, color: colorFor(r.asset) });
             if (!placed.destinationChanged) break;
             if (!await confirmDestination(st, placed.destinationChanged, opts?.destination, 'Import')) return { cancelled: true, quality: r.quality };
             st = placed.destinationChanged;
@@ -1689,7 +1695,7 @@ function registerHandlers() {
         const s = dragSource(key, part, media);
         const section = s && dragSection(s.quality, part);
         // Nothing usable: startDrag says why.
-        if (s && s.usePath && !section) return bridge.markClip(key, s.usePath, part, confirmMarks);
+        if (s && s.usePath && !section) return bridge.markClip(key, s.usePath, part, confirmMarks, colorFor(assetFor(key)));
     }));
 }
 

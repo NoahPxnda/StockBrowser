@@ -915,6 +915,32 @@ test("a video's linked sound is normalized; silent and picture-only videos are l
     assert.equal(count(), 2);
 });
 
+test('a new clip gets its color in the Media Pool and on the timeline, with its linked sound', async () => {
+    const f = fakeResolve({ clips: ['C:/Lib/old.mp4'] });
+    const b = new ResolveBridge(f.wi, 'id');
+    const colors = () => f.log.splice(0).filter(l => l[0] === 'Color').map(l => l.slice(1));
+    await b.addToTimeline('C:/Lib/v.mp4', 'video', 1, { color: 'Teal' });
+    assert.deepEqual(colors(), [['C:/Lib/v.mp4', 'Teal'], ['video', 'Teal'], ['linked sound', 'Teal']]);
+    await b.importOnly('C:/Lib/s.mp3', 'audio', { color: 'Yellow' });
+    assert.deepEqual(colors(), [['C:/Lib/s.mp3', 'Yellow']]);
+    await b.markClip('drag', 'C:/Lib/d.mp4', { start: 0, end: 1 }, null, 'Lime');
+    assert.deepEqual(colors(), [['C:/Lib/d.mp4', 'Lime']]);
+    await b.addClips([{ path: 'C:/Lib/r.mp4', bin: 'V', start: 0, length: 1, color: 'Pink' }], { audio: true });
+    assert.deepEqual(colors(), [['C:/Lib/r.mp4', 'Pink'], ['video', 'Pink'], ['linked sound', 'Pink']]);
+    // A clip the project already has is not recolored in the Media Pool.
+    await b.importOnly('C:/Lib/old.mp4', 'video', { color: 'Teal' });
+    await b.addToTimeline('C:/Lib/none.mp4', 'video', 1);
+    assert.deepEqual(colors(), []);
+});
+
+test('a clip color Resolve refuses never fails the Add', async () => {
+    const f = fakeResolve();
+    const append = f.pool.AppendToTimeline;
+    f.pool.AppendToTimeline = async infos => (await append(infos)).map(item => ({ ...item, SetClipColor: async () => { throw new Error('refused'); } }));
+    const r = await new ResolveBridge(f.wi, 'id').addToTimeline('C:/Lib/s.mp3', 'audio', 1, { color: 'Yellow' });
+    assert.equal(r.track, 1);
+});
+
 test('music, sounds and videos each use their own normalize setting', () => {
     const { timelineNormalize } = require('../plugin/core/normalize');
     const values = { normalizeMusic: 'loudness', normalizeSounds: 'peak', normalizeVideo: 'off' };

@@ -516,7 +516,7 @@
                             </div>
                         </section>
                         <section class="set-card">
-                            <div class="head"><div><h3>Bins in DaVinci Resolve</h3><p>Where added clips appear in the Media Pool. Files on disk do not move. A slash makes a nested bin.</p></div></div>
+                            <div class="head"><div><h3>Bins and clip colors in DaVinci Resolve</h3><p>Where added clips appear in the Media Pool, and the color they get. Files on disk do not move. A slash makes a nested bin.</p></div></div>
                             <div class="rows">
                                 <div id="poolBins"></div>
                                 <div class="row" data-setting="Add to the open Media Pool bin instead"><label class="lbl" for="binsCurrent">Add to the open Media Pool bin instead<small class="default-hint">Clips go into the bin you have open. The names above are ignored.</small></label><input id="binsCurrent" type="checkbox" class="switch"></div>
@@ -532,6 +532,7 @@
                                 <div class="row" data-setting="Credit style"><label class="lbl" for="setting-creditsStyle">Credit style<small class="default-hint">Format used when you copy a timeline’s credits.</small></label><select id="setting-creditsStyle" name="creditsStyle"><option value="youtube">YouTube description</option><option value="endcard">End card (names only)</option><option value="lines">Plain lines</option></select></div>
                             </div>
                         </section>
+                        <div id="clipColorMenu" class="clip-color-menu" popover role="menu"></div>
                     </main>
                     <main data-page="library" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">Which files are in your Library.</p>

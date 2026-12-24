@@ -149,3 +149,15 @@ test('six download routes still select only the five existing Resolve bin routes
         ['G', { kind: 'image', gif: true }], ['V', { kind: 'video' }], ['M', { kind: 'audio', category: 'music' }], ['S', { kind: 'audio' }]];
     for (const [expected, item] of routes) assert.equal(await context.binFor(item), expected);
 });
+
+test('clip colors follow the same five routes as the bins', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const start = main.indexOf('function colorFor(');
+    const code = main.slice(start, main.indexOf('\n    }', start) + '\n    }'.length);
+    const settings = tempSettings({ clipColors: { video: 'Teal', music: 'Yellow', image: 'Pink' } });
+    const context = { settings, saveGroup };
+    vm.createContext(context);
+    vm.runInContext(code, context);
+    const routes = [['Teal', { kind: 'video' }], ['Yellow', { kind: 'audio', category: 'music' }], ['Pink', { kind: 'image' }], ['Pink', { kind: 'image', texture: true }], ['', { kind: 'audio' }]];
+    for (const [expected, item] of routes) assert.equal(context.colorFor(item), expected);
+});

@@ -77,6 +77,7 @@ const DEFAULTS = {
     youtubeFolders: [],        // folders only checked for earlier yt-dlp downloads (not searchable, not in the library)
     ytdlpPath: '',             // empty = find it on PATH
     ytdlpCookies: '',          // '' | firefox | file: signed-in cookies yt-dlp may use for downloads and pasted links
+    clipColors: { video: '', sfx: '', music: '', image: '', gif: '' }, // Resolve clip color per bin type ('' = none), for every project
     // Resolve's Normalize Audio Levels on clips added to the timeline, per type: off | peak | loudness
     normalizeMusic: 'off',
     normalizeSounds: 'off',

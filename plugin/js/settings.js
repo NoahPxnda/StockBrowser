@@ -456,6 +456,62 @@ window.StockSettings = function createSettings(ctx) {
         return own ? { own: true, bins: own.bins || {}, current: !!own.current } : { own: false, bins: s.poolBins || {}, current: !!s.poolBinsCurrent };
     }
 
+    // Resolve's 16 clip colors, by the names its scripting API takes.
+    const CLIP_COLORS = { Orange: '#eb6e01', Apricot: '#ffa833', Yellow: '#d4ad1f', Lime: '#9fc615', Olive: '#5e9921', Green: '#448f65', Teal: '#019899', Navy: '#155f8b',
+        Blue: '#4376a1', Purple: '#9973a0', Violet: '#d0568d', Pink: '#e98cb5', Tan: '#b9af97', Beige: '#c4a07c', Brown: '#996601', Chocolate: '#8c5a3f' };
+    const colorChip = name => h('i', { class: 'clip-color' + (CLIP_COLORS[name] ? '' : ' none'), style: CLIP_COLORS[name] ? `background:${CLIP_COLORS[name]}` : null, 'aria-hidden': 'true' });
+    const colorMenu = $('#clipColorMenu');
+
+    function paintColorButton(button) {
+        const g = button.dataset.clipColor, name = (state.settings.clipColors || {})[g];
+        const label = `Clip color for ${BIN_LABEL[g]}: ${CLIP_COLORS[name] ? name : 'No color'}`;
+        button.setAttribute('aria-label', label);
+        button.title = label;
+        button.replaceChildren(colorChip(name));
+    }
+    const colorButton = g => {
+        const button = h('button', { type: 'button', class: 'clip-color-btn', 'data-clip-color': g, 'aria-haspopup': 'menu', 'aria-expanded': 'false', popovertarget: 'clipColorMenu' });
+        paintColorButton(button);
+        return button;
+    };
+    async function pickClipColor(button, name) {
+        colorMenu.hidePopover();
+        try {
+            state.settings = await saveSettings(() => ({ clipColors: { ...state.settings.clipColors, [button.dataset.clipColor]: name } }));
+            flashSaved();
+        } catch (e) { toast(e.message, 'err'); }
+        paintColorButton(button);
+    }
+    let colorOpener = null;
+    $('#poolBins').addEventListener('click', e => { colorOpener = e.target.closest('[data-clip-color]') || colorOpener; }, true);
+    colorMenu.addEventListener('beforetoggle', e => {
+        colorOpener?.setAttribute('aria-expanded', String(e.newState === 'open'));
+        if (e.newState !== 'open' || !colorOpener) return;
+        colorMenu.style.visibility = 'hidden'; // until it has its place
+        const button = colorOpener, now = CLIP_COLORS[(state.settings.clipColors || {})[button.dataset.clipColor]] ? state.settings.clipColors[button.dataset.clipColor] : '';
+        colorMenu.setAttribute('aria-label', `Clip color for ${BIN_LABEL[button.dataset.clipColor]}`);
+        colorMenu.replaceChildren(...['', ...Object.keys(CLIP_COLORS)].map(name => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(name === now),
+            onclick: () => pickClipColor(button, name) }, colorChip(name), h('span', { text: name || 'No color' }))));
+    });
+    colorMenu.addEventListener('toggle', e => {
+        if (e.newState !== 'open' || !colorOpener) return;
+        const at = colorOpener.getBoundingClientRect(), height = colorMenu.offsetHeight;
+        const below = at.bottom + 6 + height <= innerHeight - 8;
+        colorMenu.style.left = `${Math.max(8, at.right - colorMenu.offsetWidth)}px`;
+        colorMenu.style.top = `${Math.max(8, below ? at.bottom + 6 : at.top - height - 6)}px`;
+        colorMenu.style.visibility = '';
+        colorMenu.querySelector('[aria-checked=true]')?.focus();
+    });
+    $('#settings .content')?.addEventListener('scroll', () => { if (colorMenu.matches(':popover-open')) colorMenu.hidePopover(); }, true);
+    // "No color" is a row of its own; the colors below it stand in two columns.
+    colorMenu.addEventListener('keydown', e => {
+        const items = [...colorMenu.children], i = items.indexOf(document.activeElement);
+        const to = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: i - 2, ArrowDown: i ? i + 2 : 1, Home: 0, End: items.length - 1 }[e.key];
+        if (to === undefined) return;
+        e.preventDefault();
+        items[Math.min(items.length - 1, Math.max(0, to))].focus();
+    });
+
     function paintBins() {
         const cfg = binConfig();
         const pid = state.resolve.projectId;
@@ -465,7 +521,7 @@ window.StockSettings = function createSettings(ctx) {
         $('#binsCurrent').checked = cfg.current;
         $('#poolBins').replaceChildren(...Object.keys(BIN_LABEL).map(g => h('div', { class: 'row bin-row' },
             h('label', { for: `pool-bin-${g}`, text: BIN_LABEL[g] }),
-            h('input', { id: `pool-bin-${g}`, type: 'text', 'data-bin': g, value: cfg.bins[g] || '', placeholder: BIN_DEFAULT[g], spellcheck: 'false', disabled: cfg.current, 'aria-label': `Media Pool bin for ${BIN_LABEL[g]}` }))));
+            h('input', { id: `pool-bin-${g}`, type: 'text', 'data-bin': g, value: cfg.bins[g] || '', placeholder: BIN_DEFAULT[g], spellcheck: 'false', disabled: cfg.current, 'aria-label': `Media Pool bin for ${BIN_LABEL[g]}` }), colorButton(g))));
     }
 
     async function saveBins({ own = binConfig().own } = {}) {

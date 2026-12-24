@@ -272,7 +272,7 @@ class ResolveBridge {
 
     // The Media Pool clip for this file: the existing one if the project has it (wherever it is),
     // otherwise a new import into `binPath`.
-    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null, check = null) {
+    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null, check = null, color = '') {
         const project = known || (await this.project());
         if (!project) throw new Error('No project is open in Resolve.');
         const key = path.normalize(filePath).toLowerCase();
@@ -303,6 +303,7 @@ class ResolveBridge {
         }
         const item = items && items[0];
         if (!item) throw new Error('Resolve could not import the file.');
+        await colorClip(item, color);
         if (map) map.set(key, item);
         return { item, imported: true };
     }
@@ -343,10 +344,10 @@ class ResolveBridge {
     }
 
     // Reuse a project clip across selections. Only new files go into the open bin.
-    markClip(id, filePath, part, confirm) {
+    markClip(id, filePath, part, confirm, color) {
         return this.inTurn(async () => {
             const target = await this.checkTarget();
-            const { item } = await this.mediaPoolItem(filePath, null, '', target.project, () => this.checkTarget(target));
+            const { item } = await this.mediaPoolItem(filePath, null, '', target.project, () => this.checkTarget(target), color);
             const result = await this.setPoolMarks(item, target, part, confirm, id);
             if (result.marked === false) throw new Error('Resolve could not set the In/Out marks.');
             return result;
@@ -458,10 +459,10 @@ class ResolveBridge {
     // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so
     // dragging it from there or pressing Insert uses only that part.
     // Calls run one after another (with markClip and addToTimeline): two at once would import twice.
-    importOnly(filePath, kind, { bin, part = null, status, confirm } = {}) {
+    importOnly(filePath, kind, { bin, part = null, status, confirm, color } = {}) {
         return this.inTurn(async () => {
             const target = await this.checkTarget(status);
-            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, target.project, () => this.checkTarget(target));
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, target.project, () => this.checkTarget(target), color);
             const result = part && kind !== 'image' && part.end > part.start
                 ? await this.setPoolMarks(item, target, part, confirm) : { marked: false };
             return { imported, ...result };
@@ -475,7 +476,8 @@ class ResolveBridge {
     // stays in the Media Pool).
     // normalize: { mode: 'peak' | 'loudness', target } levels the placed sound (a video's linked sound too) on the timeline (Resolve's Normalize
     // Audio Levels), so the library keeps one file per sound.
-    addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null, noTimeline, confirm } = {}) {
+    // color: the Resolve clip color for a newly imported clip and for what is placed ('' = none).
+    addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null, noTimeline, confirm, color = '' } = {}) {
         return this.inTurn(async () => {
             // Reuse the manager for this Add only. Each write still reads the live project and Timeline.
             const manager = await (await this.connect())?.GetProjectManager();
@@ -496,7 +498,7 @@ class ResolveBridge {
                 if (visual) verify((await fusionTarget(this.resolve, current.tl)).key);
             };
             const selected = fusion.comp && await checkFusionComp(fusion.comp);
-            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check);
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project, check, color);
             if (poolOnly) {
                 const result = part && kind !== 'image' ? await this.setPoolMarks(item, target, part, confirm) : {};
                 return { imported, poolOnly: true, destination: await describeTarget(target), markFailed: result.marked === false, ...result };
@@ -559,6 +561,7 @@ class ResolveBridge {
                 if (both) sounds = (await newItem.GetLinkedItems?.()) || [];
                 if (both && sounds.length) audioTrack = track;
             } catch { /* linked sound unknown */ }
+            for (const placedItem of new Set([newItem, ...sounds])) await colorClip(placedItem, color);
             const normalized = normalize && sounds.length ? await normalizeLevel(this.resolve, tl, sounds, normalize, check) : undefined;
             // AppendToTimeline moves the playhead on its own: put it back when it should stay.
             try {
@@ -575,6 +578,7 @@ class ResolveBridge {
     async mediaPoolItems(files, project, check) {
         const norm = p => path.normalize(p).toLowerCase();
         const map = (await this.livePool(project, files.map(f => norm(f.path)))) || new Map(), out = new Map(), missing = new Map();
+        const colors = new Map(files.map(f => [norm(f.path), f.color]));
         for (const { path: file, bin } of files) {
             const key = norm(file);
             if (map.has(key)) out.set(file, map.get(key));
@@ -591,7 +595,7 @@ class ResolveBridge {
                 await check();
                 await pool.SetCurrentFolder(bin);
                 try {
-                    for (const [key, clip] of await clipsByPath((await pool.ImportMedia(fresh)) || [])) there.set(key, clip);
+                    for (const [key, clip] of await clipsByPath((await pool.ImportMedia(fresh)) || [])) { there.set(key, clip); await colorClip(clip, colors.get(key)); }
                 } finally {
                     if (before) { await check(); await pool.SetCurrentFolder(before); }
                 }
@@ -607,7 +611,7 @@ class ResolveBridge {
     }
 
     // Custom Randomizer: parts of videos one after another on one track, all in ONE append (= one undo step).
-    // clips: [{ path, bin, start, length }] in seconds. newTimeline: its name; without it they go at the playhead
+    // clips: [{ path, bin, start, length, color }] in seconds. newTimeline: its name; without it they go at the playhead
     // of the open timeline (a new one named `fallbackName` when none is open).
     addClips(clips, { audio = false, newTimeline = '', fallbackName = 'Random clips', movePlayhead = true, status = null, normalize = null } = {}) {
         return this.inTurn(async () => {
@@ -654,11 +658,17 @@ class ResolveBridge {
             const destination = await describeTarget(target);
             await check();
             for (const info of infos) Object.assign(info, { trackIndex: track }, audio ? {} : { mediaType: 1 });
-            const placed = ((await pool.AppendToTimeline(infos)) || []).filter(Boolean);
+            const appended = (await pool.AppendToTimeline(infos)) || [], placed = appended.filter(Boolean);
             if (!placed.length) throw new Error('Resolve refused to place the clips on the timeline.');
-            if (audio && normalize) {
-                const sounds = [];
-                for (const item of placed) { try { sounds.push(...((await item.GetLinkedItems?.()) || [])); } catch { /* linked sound unknown */ } }
+            const sounds = [];
+            for (const [i, item] of appended.entries()) {
+                if (!item) continue;
+                let linked = [];
+                try { if (audio) linked = (await item.GetLinkedItems?.()) || []; } catch { /* linked sound unknown */ }
+                for (const part of [item, ...linked]) await colorClip(part, clips[i].color);
+                sounds.push(...linked);
+            }
+            if (normalize) {
                 if (sounds.length) await normalizeLevel(this.resolve, tl, sounds, normalize, check);
             }
             // AppendToTimeline moves the playhead on its own.
@@ -678,6 +688,11 @@ async function clipExists(item) {
         if (/does not exist/i.test(String(e?.message || e))) return false;
         throw e;
     }
+}
+
+// A clip that already shows a color keeps it (each write is its own undo step). A refused color never fails the Add.
+async function colorClip(item, color) {
+    try { if (color && !(await item.GetClipColor())) await item.SetClipColor(color); } catch { /* stays without a color */ }
 }
 
 // Resolve's Normalize Audio Levels on timeline items. False when this Resolve can't (before 21) or refuses:

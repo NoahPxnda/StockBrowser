@@ -2,10 +2,15 @@
 const { framesToTimecode } = require('../plugin/core/resolve');
 function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null, timelines = [] } = {}) {
     const log = [];
+    // Like Resolve: '' without a color.
+    const colorable = (name, color = '') => ({
+        GetClipColor: async () => color,
+        SetClipColor: async c => { color = c; log.push(['Color', name, c]); return true; },
+    });
     const mkClip = p => {
         let marks = {};
         return {
-            path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
+            ...colorable(p), path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
             GetMarkInOut: async () => structuredClone(marks),
             SetMarkInOut: async (i, o, type) => {
                 for (const track of type ? [type] : ['video', 'audio']) marks[track] = { in: i, out: o };
@@ -55,7 +60,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
             for (const t of types) tracks[t][i.trackIndex - 1].push([i.recordFrame, i.recordFrame + len]);
             // Like Resolve: the playhead jumps to the end of the appended clip on its own.
             tl.playhead = framesToTimecode(i.recordFrame + len, fps);
-            return [{ GetEnd: async () => i.recordFrame + len, GetLinkedItems: async () => (types.length > 1 ? [{}] : []) }];
+            return infos.map(() => ({ ...colorable(types[0]), GetEnd: async () => i.recordFrame + len, GetLinkedItems: async () => (types.length > 1 ? [colorable('linked sound')] : []) }));
         },
         CreateEmptyTimeline: async () => tl,
     };

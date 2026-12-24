@@ -165,7 +165,7 @@ test('initial help paint sees developer default before any developer marker is e
 
 test('chunk 248: the redrawn pages use the prototype cards, and Backup buttons exist', () => {
     const cards = {
-        places: ['Folders on your computer', 'Bins in DaVinci Resolve', 'In Resolve'],
+        places: ['Folders on your computer', 'Bins and clip colors in DaVinci Resolve', 'In Resolve'],
         library: ['Folders in your Library', 'Album covers', 'Maintenance'],
         developer: ['Diagnostics', 'Hidden features', 'Already downloaded', 'Reset'],
     };

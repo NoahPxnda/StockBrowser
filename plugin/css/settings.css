@@ -764,3 +764,15 @@
 /* Row controls at the board's small size, like the folder-row buttons: 26 px buttons, 28 px fields, 12-13 px text */
 #settings.sheet .row button:not(.seg button, .switch) { height: 26px; min-height: 0; padding: 0 9px; font-size: 12px; font-weight: 500; line-height: normal; background: var(--raised); }
 #settings.sheet .row select, #settings.sheet .row input:not([type]), #settings.sheet .row input[type=text], #settings.sheet .row input[type=number], #settings.sheet .row input[type=password] { height: 28px; padding: 0 8px; font-size: 13px; line-height: normal; }
+
+/* Clip colors beside the bins */
+#settings.sheet main.redrawn .clip-color-btn { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 0; padding: 0 10px; background: var(--field); border: 1px solid var(--line-2); border-radius: 6px; color: var(--text-3); flex: none; }
+#settings.sheet main.redrawn .clip-color-btn[aria-expanded=true] { border-color: var(--accent); }
+.clip-color-btn::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+.clip-color { display: block; flex: none; width: 14px; height: 14px; border-radius: 4px; }
+.clip-color.none { box-shadow: inset 0 0 0 1.5px var(--text-3); background: linear-gradient(to bottom right, transparent calc(50% - 1.1px), #ff4d4d calc(50% - 1px), #ff4d4d calc(50% + 1px), transparent calc(50% + 1.1px)); }
+.clip-color-menu { position: fixed; inset: auto; margin: 0; width: 272px; max-height: calc(100vh - 16px); overflow: auto; padding: 8px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+.clip-color-menu:popover-open { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+#settings.sheet .clip-color-menu button { display: flex; align-items: center; gap: 9px; height: 29px; min-height: 0; padding: 0 9px; border-radius: 6px; color: var(--text); font-size: 13px; text-align: left; }
+.clip-color-menu button:first-child { grid-column: 1 / -1; }
+#settings.sheet .clip-color-menu button[aria-checked=true] { background: var(--field); font-weight: 600; }

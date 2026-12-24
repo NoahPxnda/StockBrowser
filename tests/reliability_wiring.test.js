@@ -27,9 +27,11 @@ test('restart runs the quit cleanup exactly once', async () => {
     vm.runInNewContext(cut(main, 'let cleanedUp', 'function registerHandlers') + '\nrestartApp(); globalThis.quit = cleanup;', context);
     await tick();
     await tick();
-    context.quit(); // before-quit after it: nothing runs twice
+    context.quit(); // will-quit after it: nothing runs twice
     assert.deepEqual(calls, ['relaunch', 'kill', 'kill', 'ytdlp', 'previews', 'tags', 'touches', 'index', 'log', 'exit']);
-    assert.match(main, /app\.on\('before-quit', cleanup\)/);
+    // Not before-quit: a window that cancels the close (unsaved Edit library changes) would leave the panel half shut down.
+    assert.match(main, /app\.on\('will-quit', cleanup\)/);
+    assert.doesNotMatch(main, /'before-quit'/);
 });
 
 test('importing a setup forgets cached search results', async () => {

@@ -1649,13 +1649,15 @@ function registerHandlers() {
     ipcMain.handle('stock:uninstall', wrap(async () => {
         const exe = uninstall.findUninstaller(__dirname);
         if (!exe) throw new Error('This copy was not installed with the installer, so there is nothing to uninstall.');
+        // Unsaved Edit library changes would cancel the quit the uninstaller waits for.
+        if (editDraft.draft()?.dirty()) throw new Error('Save or discard your Edit library changes first, then uninstall.');
         const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Uninstall', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
             title: 'Uninstall Stock Browser', message: 'Uninstall Stock Browser?',
             detail: uninstall.uninstallMessage({ libraryDir: settings.get('libraryDir'), dataDir: path.dirname(settings.file) }) });
         if (response !== 0) return false;
         devlog.info('app', 'uninstall started', { event: 'app.uninstall' });
         // Inno copies itself to a temp folder and waits for files to unlock, so the panel quits right after starting it.
-        require('child_process').spawn(exe, ['/SILENT'], { detached: true, stdio: 'ignore' }).unref();
+        app.once('will-quit', () => require('child_process').spawn(exe, ['/SILENT'], { detached: true, stdio: 'ignore' }).unref());
         setTimeout(() => app.quit(), 300);
         return true;
     }));
@@ -1853,4 +1855,5 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
     event: 'process.childGone', kind: details.type, reason: details.reason, exitCode: details.exitCode,
 }));
 
-app.on('before-quit', cleanup);
+// will-quit, not before-quit: the window may still cancel the close (askBeforeLeaving).
+app.on('will-quit', cleanup);

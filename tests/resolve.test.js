@@ -399,6 +399,27 @@ test('a sequence keeps its clips on the tracks its first clip got', async () => 
     assert.equal(f.log.filter(l => l[0] === 'AddTrack').length, 2, 'no tracks beyond the first clip\'s');
 });
 
+// The panel keeps only the tracks each clip reported: a silent video reports no audio track.
+test('videos one after another share a track, silent or not, without covering anything', async () => {
+    for (const names of [['silent1', 'silent2', 'silent3'], ['a', 'b', 'c'], ['silent1', 'b', 'silent3'], ['a', 'silent2', 'c']]) {
+        const f = fakeResolve({ tracks: { video: [[[0, 10]]], audio: [[[0, 10]]] } });
+        const b = new ResolveBridge(f.wi, 'id');
+        let keep = null;
+        const tracks = [];
+        for (const name of names) {
+            const r = await b.addToTimeline(`C:\\Lib\\${name}.mp4`, 'video', 10, { keep });
+            keep = { ...keep, video: r.track, ...(r.audioTrack ? { audio: r.audioTrack } : {}) };
+            tracks.push(r.track);
+        }
+        assert.deepEqual(tracks, [2, 2, 2], names.join());
+    }
+    // Sound already on A2 in the range: a clip with sound must not land on it.
+    const start = timecodeToFrames('01:00:10:00', 24);
+    const f = fakeResolve({ tracks: { video: [[[0, 10]], []], audio: [[[0, 10]], [[start, start + 100]]] } });
+    const r = await new ResolveBridge(f.wi, 'id').addToTimeline('C:\\Lib\\a.mp4', 'video', 10, { keep: { video: 2 } });
+    assert.equal(r.track, 3);
+});
+
 test('inProject reports which library files the project has', async () => {
     const f = fakeResolve({ clips: ['C:\\Lib\\x.mp4'] });
     const b = new ResolveBridge(f.wi, 'id');

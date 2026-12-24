@@ -638,13 +638,14 @@ window.StockPlayer = function createPlayer(ctx) {
         markAt(item, act === 'mark.in' ? 'in' : 'out', media.currentTime, dur);
     });
 
-    // yt-dlp downloads (YouTube, pasted links): per-clip download choice, reset for each clip.
+    // yt-dlp downloads (YouTube, pasted links): per-clip download choice, reset when a clip is opened.
+    // The stage is rebuilt when its preview arrives or fails, so the choice lives in the session.
     function paintYtRow(item) {
         const yt = !!item.ytdlp;
         $('#pYt').hidden = !yt;
         if (yt) {
             const audioOnly = item.kind === 'audio' || (item.source === 'link' && !item.hasVideo && !item.playlist);
-            $('#pYtMode').value = audioOnly ? 'audio' : state.settings.youtubeMode || 'av';
+            $('#pYtMode').value = audioOnly ? 'audio' : ui.playerSession?.mode || state.settings.youtubeMode || 'av';
             $('#pYtMode').disabled = audioOnly;
         }
         paintSaveAs(item);
@@ -656,7 +657,12 @@ window.StockPlayer = function createPlayer(ctx) {
         $('#pSaveAsRow').hidden = !audio || item.texture;
         $('#pSaveAs').value = item.category === 'music' ? 'music' : 'sfx';
     }
-    $('#pYtMode').addEventListener('change', () => { const item = current(); if (item) paintSaveAs(item); });
+    $('#pYtMode').addEventListener('change', () => {
+        const item = current();
+        if (!item) return;
+        ui.playerSession.mode = $('#pYtMode').value;
+        paintSaveAs(item);
+    });
     $('#pSaveAs').addEventListener('change', () => {
         const item = current();
         if (!item) return;
@@ -785,26 +791,29 @@ window.StockPlayer = function createPlayer(ctx) {
         const item = current();
         if (!item || !canMark(item) || !mediaDur()) return;
         e.preventDefault();
-        playerRangeDrag = { item, from: playerTimeAt(e), pointerId: e.pointerId };
+        playerRangeDrag = { item, from: playerTimeAt(e), x: e.clientX, moved: false, pointerId: e.pointerId };
         $('#pStage').setPointerCapture(e.pointerId);
         $('#pStage').classList.add('marking');
     });
     $('#pStage').addEventListener('pointermove', e => {
         if (!playerRangeDrag) return;
-        const { item, from } = playerRangeDrag;
+        const { item, from, x } = playerRangeDrag;
+        // A right-click, or a shaky one, is not a drag.
+        if (!playerRangeDrag.moved && Math.abs(e.clientX - x) < 5) return;
+        playerRangeDrag.moved = true;
         const t = playerTimeAt(e);
         const fps = markFps(item);
         setMark(item, { in: Marks.snap(Math.min(t, from), fps), out: Marks.snap(Math.max(t, from), fps) }, mediaDur());
     });
     function endPlayerRange() {
         if (!playerRangeDrag) return;
-        const { item, pointerId } = playerRangeDrag;
+        const { item, pointerId, moved } = playerRangeDrag;
         ui.markMenuBlockUntil = performance.now() + 500;
         if ($('#pStage').hasPointerCapture?.(pointerId)) $('#pStage').releasePointerCapture(pointerId);
         playerRangeDrag = null;
         $('#pStage').classList.remove('marking');
         const m = marks.get(item.key);
-        if (m) seekTo(m.in);
+        if (moved && m?.in != null) seekTo(m.in);
     }
     $('#pStage').addEventListener('pointerup', endPlayerRange);
     $('#pStage').addEventListener('pointercancel', endPlayerRange);

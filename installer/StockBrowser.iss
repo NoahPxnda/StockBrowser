@@ -709,7 +709,7 @@ begin
   Frame(WizardForm.Handle);
   if CurPageID = wpWelcome then begin
 #ifdef Demo
-    WizardForm.Left := -4000; { the check moves it behind the other windows }
+    if ExpandConstant('{param:show}') = '' then WizardForm.Left := -4000; { the check moves it behind the other windows }
 #endif
     if CheckPC(False) then Welcome('app.png', SetupMessage(msgWelcomeLabel1), SetupMessage(msgWelcomeLabel2));
     Exit;

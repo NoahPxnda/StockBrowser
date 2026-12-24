@@ -2,7 +2,8 @@
 # It installs into a temporary folder, never into Resolve, and leaves nothing behind.
 # The windows open behind the others. -Shots <folder> keeps the pictures.
 #   powershell -ExecutionPolicy Bypass -File tools\check-installer.ps1 [-Shots <folder>] [-Only <part of a name>]
-param([string]$Shots = '', [string]$Only = '')
+# To click through it yourself: -Try ok, or -Try with a problem to fake ("Try again" then fixes it).
+param([string]$Shots = '', [string]$Only = '', [ValidateSet('ok', 'alltools', 'noresolve', 'open', 'space', 'tools', 'link')][string]$Try)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $work = Join-Path ([IO.Path]::GetTempPath()) "stockbrowser-installer-$PID"
@@ -92,6 +93,15 @@ try {
     # Only ever start the test build: the real one asks for admin rights and installs into Resolve.
     # Its file name exists only in the /DDemo part of the script.
     if (-not (Test-Path $exe)) { throw 'This is not the test build. Nothing was started.' }
+    if ($Try) {
+        $dir = Join-Path $work 'try'
+        $fails = if ($Try -eq 'tools') { 2 } else { 1 } # two tools fail once each
+        Start-Process $exe -Wait -ArgumentList "/show=1", "/demo=`"$dir`"", "/state=$Try", "/fails=$fails"
+        $un = Join-Path $dir 'unins000.exe'
+        if (Test-Path $un) { Start-Process $un '/VERYSILENT /SUPPRESSMSGBOXES' -Wait }
+        Write-Host 'Closed. The test copy is removed.'
+        return
+    }
     if ($Shots) { $Shots = (New-Item -ItemType Directory -Force $Shots).FullName }
 
     Check 'install' '' 0 {

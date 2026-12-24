@@ -312,14 +312,6 @@ async function decorate(items, { sidebar = false } = {}) {
     }));
 }
 
-async function freesoundToken() {
-    try {
-        return await freesoundAuth.validToken(fetch, settings);
-    } catch {
-        return null;
-    }
-}
-
 function progressSender(key) {
     let last = 0;
     return fraction => {
@@ -423,7 +415,9 @@ async function ensureFile(key, opts, signal) {
         } else if (asset.source === 'youtube') stem = youtubeStem(library.downloadDir(asset, 'youtube'), asset, variant.opts);
     }
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';
-    const token = needsLogin ? await freesoundToken() : null;
+    // null = never logged in. A saved login that can't be renewed is told to the user below.
+    let loginFailed = false;
+    const token = needsLogin ? await freesoundAuth.validToken(fetch, settings).catch(() => { loginFailed = true; return null; }) : null;
     const src = SOURCES[asset.source];
     // Paid items: ask once before spending money, but only when the library doesn't already have the file.
     if (asset.paid && !library.licence(asset.key) && !library.findExisting(asset, library.chooseVariant(asset)) && !(await confirmPaid(asset))) throw cancelledError();
@@ -434,6 +428,7 @@ async function ensureFile(key, opts, signal) {
         externalDownload: (v, stem, onProgress, sig) => ytdlp.download(asset.ytdlpUrl || asset.id, stem, v.opts, onProgress, sig),
     });
     throwIfCancelled(signal);
+    if (loginFailed && asset.source === 'freesound' && result.quality !== 'original') result.loginNote = 'Your Freesound login could not be renewed, so this is not the original file. Log in again in Settings.';
     // The thumbnail / album cover goes into the file (yt-dlp already does this for its downloads).
     if (!result.reused && !asset.ytdlp && !asset.gif && settings.get('embedCovers') !== false && (asset.kind === 'video' || asset.thumbIsArt)) {
         await normalizer.embedCover(result.path, library.thumbPath(key)).catch(() => false);
@@ -742,6 +737,7 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:state', wrap(async () => ({
         settings: settings.all(),
+        settingsDamaged: settings.damaged && path.basename(settings.damaged),
         indexFolder: appdirs.libraryDataDir(settings), // where this library's index, tags and conversion records are kept
         diagnostics: diagnosticsStatus(),
         sources: sourceInfo(),
@@ -1170,7 +1166,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:download', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
-        return { path: r.path, quality: r.quality, reused: r.reused, silent: !!r.silent };
+        return { path: r.path, quality: r.quality, reused: r.reused, silent: !!r.silent, loginNote: r.loginNote };
     }));
 
     // An audio-only download of a video is a sound in Resolve.
@@ -1305,7 +1301,7 @@ function registerHandlers() {
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
         const normalize = timelineNormalize(settings, saveGroup(r.asset));
-        const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote, loginNote: r.loginNote };
         let noTimeline = opts?.destination?.poolOnly ? 'pool' : null;
         for (;;) {
             const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize, noTimeline, confirm: confirmMarks, color: colorFor(r.asset) });
@@ -1390,7 +1386,7 @@ function registerHandlers() {
         r.recordConversion?.(st);
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         const markFailed = !!part && resolveKind(r) !== 'image' && !placed.marked;
-        return { ...placed, destination: st, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        return { ...placed, destination: st, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote, loginNote: r.loginNote };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -1633,13 +1629,18 @@ function registerHandlers() {
         // Earlier yt-dlp downloads on the timeline count too.
         const ids = new Map();
         for (const [id, list] of ytEarlier) for (const f of list) ids.set(path.normalize(f.path).toLowerCase(), id);
-        const fromYt = files.map(f => ids.get(path.normalize(f).toLowerCase())).filter(Boolean)
+        // A file the Library already lists is not credited a second time.
+        const covered = new Set(all.flatMap(x => x.paths || []).map(p => p.toLowerCase()));
+        const norm = f => path.normalize(f).toLowerCase();
+        const earlier = files.filter(f => !covered.has(norm(f)) && ids.has(norm(f)));
+        const fromYt = [...new Set(earlier.map(f => ids.get(norm(f))))]
             .map(id => ({ title: `YouTube video ${id}`, author: '', source: 'youtube', license: 'see YouTube', pageUrl: `https://www.youtube.com/watch?v=${id}`, credit: true }));
         const list = [...all, ...fromYt.map(asset => ({ asset, onTimeline: true }))].map(({ asset: a, onTimeline }) => ({
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
             license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a), onTimeline,
         })).sort((x, y) => Number(y.onTimeline) - Number(x.onTimeline) || Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
-        return { timeline, list, incomplete, otherClips: whole ? 0 : files.length - list.length };
+        for (const f of earlier) covered.add(norm(f));
+        return { timeline, list, incomplete, otherClips: whole ? 0 : files.filter(f => !covered.has(norm(f))).length };
     }));
 
     ipcMain.handle('stock:checkUpdate', wrap(force => updater.check({ force: !!force })));
@@ -1648,13 +1649,15 @@ function registerHandlers() {
     ipcMain.handle('stock:uninstall', wrap(async () => {
         const exe = uninstall.findUninstaller(__dirname);
         if (!exe) throw new Error('This copy was not installed with the installer, so there is nothing to uninstall.');
+        // Unsaved Edit library changes would cancel the quit the uninstaller waits for.
+        if (editDraft.draft()?.dirty()) throw new Error('Save or discard your Edit library changes first, then uninstall.');
         const { response } = await dialog.showMessageBox(mainWindow, { type: 'question', buttons: ['Uninstall', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
             title: 'Uninstall Stock Browser', message: 'Uninstall Stock Browser?',
             detail: uninstall.uninstallMessage({ libraryDir: settings.get('libraryDir'), dataDir: path.dirname(settings.file) }) });
         if (response !== 0) return false;
         devlog.info('app', 'uninstall started', { event: 'app.uninstall' });
         // Inno copies itself to a temp folder and waits for files to unlock, so the panel quits right after starting it.
-        require('child_process').spawn(exe, ['/SILENT'], { detached: true, stdio: 'ignore' }).unref();
+        app.once('will-quit', () => require('child_process').spawn(exe, ['/SILENT'], { detached: true, stdio: 'ignore' }).unref());
         setTimeout(() => app.quit(), 300);
         return true;
     }));
@@ -1852,4 +1855,5 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
     event: 'process.childGone', kind: details.type, reason: details.reason, exitCode: details.exitCode,
 }));
 
-app.on('before-quit', cleanup);
+// will-quit, not before-quit: the window may still cancel the close (askBeforeLeaving).
+app.on('will-quit', cleanup);

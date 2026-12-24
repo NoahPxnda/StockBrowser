@@ -13,7 +13,7 @@ test('Chunk 84: export without keys drops secrets and identity', () => {
     for (const k of [...SECRETS, 'klipyCustomer', 'ytdlpCookies']) assert.ok(!(k in s.settings), k);
     assert.ok(!('ytdlpCookies' in readSetup(JSON.stringify({ ...s, settings: { ytdlpCookies: 'firefox' } }))));
     assert.deepStrictEqual(s.settings.localFolders, ['D:/A']);
-    assert.ok(!Object.keys(s.settings).some(k => /Key$/.test(k)));
+    assert.ok(!Object.keys(s.settings).some(k => k !== 'hoverKey' && /Key$/.test(k)));
 });
 
 test('Chunk 84: export with keys includes secrets but never identity', () => {

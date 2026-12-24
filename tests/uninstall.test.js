@@ -28,3 +28,27 @@ test('Chunk 149: uninstalling removes only the panel folder, never settings, his
     assert.ok(text.includes('AppData/Roaming/StockBrowser'));
     assert.match(text, /kept/i);
 });
+
+test('uninstall asks for unsaved changes first and starts the uninstaller only once the panel really quits', async () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8').replace(/\r\n/g, '\n');
+    const code = main.slice(main.indexOf("ipcMain.handle('stock:uninstall'"), main.indexOf("ipcMain.handle('stock:copyText'"));
+    let uninstall, dirty = true, asked = 0;
+    const started = [], quitting = [];
+    require('node:vm').runInNewContext(code, {
+        ipcMain: { handle: (_, fn) => { uninstall = fn; } }, wrap: fn => fn, __dirname: 'x', path, mainWindow: null,
+        uninstall: { findUninstaller: () => 'unins000.exe', uninstallMessage: () => '' },
+        editDraft: { draft: () => ({ dirty: () => dirty }) },
+        dialog: { showMessageBox: async () => { asked++; return { response: 0 }; } },
+        settings: { get: () => '', file: 'settings.json' }, devlog: { info() {} },
+        app: { once: (event, fn) => { if (event === 'will-quit') quitting.push(fn); }, quit() {} },
+        setTimeout() {},
+        require: () => ({ spawn: exe => { started.push(exe); return { unref() {} }; } }),
+    });
+    await assert.rejects(uninstall(), /Save or discard/);
+    assert.equal(asked, 0);
+    dirty = false;
+    assert.equal(await uninstall(), true);
+    assert.deepEqual(started, []);
+    quitting.forEach(fn => fn());
+    assert.deepEqual(started, ['unins000.exe']);
+});

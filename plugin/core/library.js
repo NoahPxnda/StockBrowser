@@ -612,8 +612,9 @@ class Library {
             throw stalled() || e;
         }
         if (!res.ok) {
-            if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
-            throw Object.assign(new Error(`Download failed (HTTP ${res.status})`), { status: res.status });
+            // Only a Freesound original sends a login (variant.auth): any other 401 is a plain failure.
+            const message = res.status === 401 && headers.Authorization ? 'Freesound login expired. Log in again in Settings.' : `Download failed (HTTP ${res.status})`;
+            throw Object.assign(new Error(message), { status: res.status });
         }
         const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
         // content-length is the packed size when the body was gzip/br: it can't be compared with the bytes read.
@@ -761,17 +762,22 @@ class Library {
     removeEntry(key) { this.removeEntries([key]); }
 
     // Library pick bar: Remove forgets entries (files stay on disk); trash: true (Delete) first moves each
-    // entry's files, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
+    // entry's files, converted copies, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
     async discard(keys, { trash = false, trashItem } = {}) {
         const done = [];
         const failed = [];
-        for (const key of new Set(keys)) {
+        const batch = new Set(keys);
+        for (const key of batch) {
             const entry = this.readIndex().items[key];
             if (!entry) continue;
             try {
                 if (trash) {
-                    const files = Object.values(entry.files || {}).map(f => this.abs(f.file));
-                    const paths = [...new Set([...files, ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])];
+                    const own = list => Object.values(list || {}).map(f => this.abs(f.file));
+                    const files = own(entry.files);
+                    const elsewhere = new Set(Object.entries(this.readIndex().items).filter(([k]) => !batch.has(k))
+                        .flatMap(([, e]) => [...own(e.files), ...own(e.derived)]).map(f => f.toLowerCase()));
+                    const paths = [...new Set([...files, ...own(entry.derived), ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])]
+                        .filter(f => !elsewhere.has(f.toLowerCase()));
                     for (const f of paths) if (fs.existsSync(f)) await trashItem(f);
                 }
                 done.push(key);
@@ -1024,7 +1030,8 @@ class Library {
         for (const e of Object.values(this.readIndex().items)) {
             if (!e.asset || !this.presentFiles(e).length) continue;
             const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
-            out.push({ asset: e.asset, onTimeline: refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase())) });
+            const paths = refs.map(r => path.normalize(this.abs(r)));
+            out.push({ asset: e.asset, onTimeline: paths.some(p => want.has(p.toLowerCase())), paths });
         }
         return out;
     }

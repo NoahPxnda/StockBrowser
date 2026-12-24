@@ -27,12 +27,12 @@ npm run test:ui
 
 ## Build a release
 
-Use [Inno Setup 6](https://jrsoftware.org/inno-setup/downloads) and bump the version in `plugin/package.json` and `plugin/manifest.xml`. Build from a clean checkout of the commit you intend to tag.
+Use [Inno Setup 6](https://jrsoftware.org/inno-setup/downloads) and bump the version in `plugin/package.json` and `plugin/manifest.xml`. Write the release notes in `plugin/updates/v<version>.md`: a first line with the date (`<!-- 2026-12-24 -->`), then the text for the GitHub release. The panel shows the same text in **Settings → General → Update log** and once after the update. Put its pictures in `docs/media/v<version>/`. Build from a clean checkout of the commit you intend to tag.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File installer/build.ps1
 ```
 
-The build produces `dist/StockBrowser-Setup-<version>.exe` and `dist/StockBrowser-<version>.zip`. Attach the Windows installer to a GitHub release tagged `v<version>`.
+The build produces `dist/StockBrowser-Setup-<version>.exe` and `dist/StockBrowser-<version>.zip`. Attach the Windows installer to a GitHub release tagged `v<version>` and use the notes file as its text (`gh release create v<version> --notes-file plugin/updates/v<version>.md`).
 
 For a private repository, distribute updates through the Releases page. The panel's automatic updater requires a feed and ZIP that the installed panel can fetch without GitHub credentials. For an accessible update feed, pass `-Repo owner/name` to the build and attach the installer, ZIP, and generated `latest.json` to the release. Mark it as the latest release.

@@ -402,6 +402,12 @@
         list.splice(list.findIndex(g => g.id === after) + 1, 0, made);
         list.forEach((g, i) => { g.order = i; });
     };
+    const mockPicture = 'https://raw.githubusercontent.com/me/app/v1.2.0/docs/media/v1.4.1/clip-colors.png';
+    const mockReleases = [
+        ['1.2.0', '2026-12-12', `### Clip colors in Resolve\n\nGive each media type its own clip color under **Settings → Folders and bins**.\n\n![The clip color menu](${mockPicture})\n\n## Fixed\n\n- A stray \`%\` in a link no longer empties a page.`],
+        ['1.1.0', '2026-12-01', '### Collections\n\nSave media of any type in named lists.'],
+        ['1.0.0', '2026-11-20', '- The first version.'],
+    ].map(([version, date, body]) => ({ version, date, body: `Intro\n\n## What's new\n\n${body}\n\n## Install on Windows\n\nRun it.`, images: { [mockPicture]: '../docs/media/v1.4.1/clip-colors.png' }, installed: version !== '1.2.0' }));
     window.stockAPI = {
         windowControls: true, windowControl: action => console.log('window', action),
         state: async () => ({ settings: { ...settings }, editLibraryPreview, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
@@ -583,6 +589,12 @@
         copyText: async () => {},
         checkUpdate: async force => (force || editLibraryPreview ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
         installUpdate: async () => { await wait(800); return { updated: true, version: '1.2.0' }; },
+        // ?updateLog=new|current|offline: what the Update log finds; ?news: opened for the first time after an update.
+        updateNotes: async () => {
+            const mode = mockParams.get('updateLog') || 'new';
+            return { current: '1.1.0', offline: mode === 'offline', releases: mode === 'new' ? mockReleases : mockReleases.filter(r => r.installed) };
+        },
+        updateNews: async () => (mockParams.has('news') ? mockReleases.filter(r => r.installed).slice(0, 2) : []),
         localWave: async () => null,
         localThumb: async () => null,
         setCover: async () => undefined,

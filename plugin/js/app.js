@@ -8272,12 +8272,17 @@
         if (!info) { notices.set('update', null); return; }
         notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
             action: { label: 'Update', dismiss: false, run: async () => {
-                try {
-                    const r = await api.installUpdate();
-                    notices.set('update', { title: r.updated ? `Updated to ${r.version}` : 'You already have the latest version', text: r.updated ? 'Close this panel and open it again (Workspace → Workflow Integrations) to use it.' : '', tone: 'info', action: { label: 'OK' } });
-                } catch (e) { toast(e.message, 'err'); }
+                try { await installUpdate(); } catch (e) { toast(e.message, 'err'); }
             } } });
     }
+    async function installUpdate() {
+        const r = await api.installUpdate();
+        const done = { title: r.updated ? `Updated to ${r.version}` : 'You already have the latest version', text: r.updated ? 'Close this panel and open it again (Workspace → Workflow Integrations) to use it.' : '' };
+        notices.set('update', { ...done, tone: 'info', action: { label: 'OK' } });
+        return done;
+    }
+    const updateLog = window.createUpdateLog({ api, h, install: installUpdate });
+    $('#updateLog').addEventListener('click', () => updateLog.openLog().catch(e => toast(e.message, 'err')));
     $('#updateCheck').addEventListener('click', () => { status($('#updateState'), null, 'Checking…'); checkUpdates(true); });
 
     // ---------- Resolve status ----------
@@ -8442,6 +8447,7 @@
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);
         $('#q').focus();
+        updateLog.showNews().catch(e => console.error('What is new:', e));
     }
 
     init();

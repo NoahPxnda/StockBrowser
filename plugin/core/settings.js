@@ -108,6 +108,7 @@ const DEFAULTS = {
     updateChecks: true,        // look for a new version (at most once a day)
     updateCheckedAt: 0,
     updateLatest: null,        // { version, zip, sha256, notes } from the last check
+    lastVersion: '',           // the version that ran last; a different one shows What's new once
     updateFeed: '',            // overrides the address in update.json (testing)
     lastCollection: '',        // the collection open on the Collections tab
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies

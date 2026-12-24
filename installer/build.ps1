@@ -30,6 +30,14 @@ Get-ChildItem $plugin -Recurse -File | Where-Object { $_.Name -ne 'WorkflowInteg
     Copy-Item $_.FullName $dest
 }
 
+# The Update log: this version's notes must exist, and the pictures of all releases ship with the panel.
+if (-not (Test-Path (Join-Path $plugin "updates\v$version.md"))) { throw "Write the release notes first: plugin\updates\v$version.md" }
+Get-ChildItem (Join-Path $root 'docs\media') -Directory -Filter 'v*' | ForEach-Object {
+    $dest = Join-Path $stage "updates\media\$($_.Name)"
+    New-Item -ItemType Directory -Force $dest | Out-Null
+    Copy-Item (Join-Path $_.FullName '*') $dest
+}
+
 $zipName = "StockBrowser-$version.zip"
 if ($Repo) {
     $feed = "https://github.com/$Repo/releases/latest/download/latest.json"

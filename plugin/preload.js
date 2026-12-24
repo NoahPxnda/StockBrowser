@@ -116,6 +116,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     copyText: text => call('stock:copyText', text),
     checkUpdate: force => call('stock:checkUpdate', force),
     installUpdate: () => call('stock:installUpdate'),
+    updateNotes: () => call('stock:updateNotes'),
+    updateNews: () => call('stock:updateNews'),
     canUninstall: () => call('stock:canUninstall'),
     uninstall: () => call('stock:uninstall'),
     freesoundLogin: () => call('stock:freesoundLogin'),

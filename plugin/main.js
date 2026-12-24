@@ -60,6 +60,7 @@ const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem, safeId } = require('./core/playlist');
 const { Updater } = require('./core/updater');
+const { ReleaseNotes } = require('./core/releasenotes');
 const { Tags } = require('./core/tags');
 const { tagKey, siteTags } = require('./core/tagnames');
 
@@ -172,6 +173,8 @@ ytdlp.onBotCheck = until => {
 // The update address is put into update.json by installer/build.ps1 (copies without one don't update).
 const UPDATE_FEED = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'update.json'), 'utf8').trim()).feed || ''; } catch { return ''; } })();
 const updater = new Updater(settings, { current: VERSION, pluginDir: __dirname, feed: settings.get('updateFeed') || UPDATE_FEED, workDir: path.join(app.getPath('userData'), 'updates') });
+// installer/build.ps1 puts the release pictures into updates/media; the source folder has them in docs/media.
+const releaseNotes = new ReleaseNotes(settings, { current: VERSION, feed: updater.feed, dir: path.join(__dirname, 'updates'), mediaDirs: [path.join(__dirname, 'updates/media'), path.join(__dirname, '../docs/media')] });
 const COMPAT_EXT = /\.(webm|ogv|ogg|oga|opus)$/i; // formats Resolve can't open (well); converted with ffmpeg
 let ytEarlier = new Map(); // video ID -> files from earlier yt-dlp downloads (refreshed on each search)
 
@@ -1657,6 +1660,8 @@ function registerHandlers() {
 
     ipcMain.handle('stock:checkUpdate', wrap(force => updater.check({ force: !!force })));
     ipcMain.handle('stock:installUpdate', wrap(() => updater.install()));
+    ipcMain.handle('stock:updateNotes', wrap(() => releaseNotes.list()));
+    ipcMain.handle('stock:updateNews', wrap(() => releaseNotes.news()));
     ipcMain.handle('stock:canUninstall', wrap(() => !!uninstall.findUninstaller(__dirname)));
     ipcMain.handle('stock:uninstall', wrap(async () => {
         const exe = uninstall.findUninstaller(__dirname);

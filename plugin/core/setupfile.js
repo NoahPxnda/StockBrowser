@@ -4,7 +4,7 @@ const path = require('path');
 
 const ALWAYS_DROPPED = new Set(['klipyCustomer', 'ytdlpCookies']); // this install's identity and sign-in choice
 // Programs, feeds and servers belong to this computer: exported for backups, never imported.
-const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'libraryDir',
+const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'lastVersion', 'libraryDir',
     'folderUi', 'folderTypes', 'groupOverrides', 'coverOverrides']);
 const lists = {
     localFolders: 'Search folders', linkedPaths: 'Links', youtubeFolders: 'Earlier download folders',

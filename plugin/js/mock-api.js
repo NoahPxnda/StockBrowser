@@ -410,7 +410,7 @@
     ].map(([version, date, body]) => ({ version, date, body: `Intro\n\n## What's new\n\n${body}\n\n## Install on Windows\n\nRun it.`, images: { [mockPicture]: '../docs/media/v1.4.1/clip-colors.png' }, installed: version !== '1.2.0' }));
     window.stockAPI = {
         windowControls: true, windowControl: action => console.log('window', action),
-        state: async () => ({ settings: { ...settings }, editLibraryPreview, licensesFolder: 'C:\\Users\\you\\Documents\\Stock Browser\\Licenses', indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
+        state: async () => ({ settings: { ...settings }, editLibraryPreview, licensesFolder: 'C:\\Users\\you\\Documents\\Stock Browser\\Licenses', indexFolder: 'C:\\Users\\you\\AppData\\Roaming\\StockBrowser\\libraries\\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters, groupsOnly = false }) => {

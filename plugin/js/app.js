@@ -8414,6 +8414,8 @@
             state.settings = s.settings;
             state.devDefault = s.devDefault;
             state.licensesFolder = s.licensesFolder;
+            state.indexFolder = s.indexFolder;
+            state.indexFolderOf = s.settings.libraryDir;
             paintHelp(); paintAppearance();
             state.sources = s.sources;
             for (const src of state.sources) SITE_LABEL[src.name] = src.label;

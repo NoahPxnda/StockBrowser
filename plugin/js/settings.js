@@ -392,15 +392,23 @@ window.StockSettings = function createSettings(ctx) {
         paintGroupEditor();
         paintSoundAdvanced();
         paintSites();
+        // Each Library folder has its own index folder.
+        if (state.indexFolderOf !== s.libraryDir) {
+            state.indexFolder = '';
+            state.indexFolderOf = s.libraryDir;
+            api.state().then(r => { $('#indexPath').textContent = state.indexFolder = r.indexFolder; }).catch(() => {});
+        }
         // Where files go
         const dirs = s.saveDirs || {};
         const folder = (label, path, ...buttons) => h('div', { class: 'folder' },
             h('span', {}, label, h('span', { class: 'folder-path mono', text: path })),
             h('div', { class: 'folder-controls' }, ...buttons));
+        const indexRow = folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) }));
+        indexRow.querySelector('.folder-path').id = 'indexPath';
         $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], saveDirOf(g, s),
             dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null,
             h('button', { type: 'button', text: 'Change…', 'aria-label': `Choose ${SAVE_LABEL[g]} folder`, onclick: () => chooseSaveDir(g, false) }))),
-            folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })),
+            indexRow,
             folder('License records', state.licensesFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the License records folder', onclick: () => api.openLibraryFolder('licenses').catch(e => toast(e.message, 'err')) })));
         paintFolders();
         countKnown();

@@ -705,7 +705,7 @@ async function restartApp({ reset = false } = {}) {
 function registerHandlers() {
     // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
-    ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args), { quiet: channel === 'stock:resolveStatus' }));
+    ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args), { quiet: channel === 'stock:resolveStatus' || channel === 'stock:timelineSelection' }));
     ipcMain.on('stock:window', (event, action) => {
         if (!mainWindow || event.sender !== mainWindow.webContents) return;
         if (action === 'minimize') mainWindow.minimize();
@@ -1322,6 +1322,15 @@ function registerHandlers() {
         return answer.response === 0;
     }
 
+    async function confirmFusion() {
+        const answer = await dialog.showMessageBox(mainWindow, {
+            type: 'question', buttons: ['Swap anyway', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+            title: 'Swap clip', message: 'This clip has a Fusion composition.',
+            detail: 'It is not carried over to the new clip. Swap back restores it.',
+        });
+        return answer.response === 0;
+    }
+
     async function confirmDestination(st, next, batch, action = 'Add') {
         const where = d => d.project ? `“${d.project}” · ${d.timeline ? `“${d.timeline}”` : 'no timeline open'}` : 'no project open';
         const answer = await dialog.showMessageBox(mainWindow, {
@@ -1377,6 +1386,25 @@ function registerHandlers() {
             keep = null;
         }
     }));
+
+    // Swap clip: the selected timeline clip is replaced by this file (core/swap.js).
+    ipcMain.handle('stock:timelineSelection', wrap(() => bridge.timelineSelection()));
+    ipcMain.handle('stock:swapClip', wrap(async (key, opts) => {
+        const st = opts.destination || await bridge.status();
+        const got = await ensureForPart(key, opts);
+        const r = await convertedFor(got.r, opts);
+        // Only the marked section was downloaded: it starts at the front, not at a random place.
+        const part = opts.part && opts.part.end > opts.part.start && !got.part ? { start: 0, end: Infinity } : got.part;
+        const placed = await bridge.swapClip(r.path, resolveKind(r), { status: st, id: opts.id, what: opts.what, part, bin: await binFor(r.asset, st), color: colorFor(r.asset), noSound: !!r.asset.gif, confirmFusion });
+        if (placed.destinationChanged) throw new Error('The timeline changed. Nothing was swapped.');
+        const file = { reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote, loginNote: r.loginNote };
+        if (placed.cancelled) return { ...file, cancelled: true };
+        r.recordConversion?.(placed.destination);
+        markUsedSafely(key, { id: placed.destination.projectId, name: placed.destination.project });
+        return { ...placed, ...file };
+    }));
+    ipcMain.handle('stock:removeOldSound', wrap(() => bridge.removeOldSound()));
+    ipcMain.handle('stock:swapBack', wrap(() => bridge.swapBack()));
 
     // Custom Randomizer: lengths and single frames of local videos, then all clips onto the timeline in one step.
     const videoFile = key => libraryStatus([String(key)])[key]?.usePath || null;

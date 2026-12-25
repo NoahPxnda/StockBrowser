@@ -528,6 +528,11 @@
         clipLengths: async keys => { await wait(60); return Object.fromEntries(keys.map((k, i) => [k, all.get(k)?.duration || 60 + i * 17 % 90])); },
         clipFrame: async () => null,
         addRandomClips: async ({ clips, newTimeline, name }) => { await wait(400); return { placed: clips.length, wanted: clips.length, timeline: newTimeline ? name : 'Timeline 1' }; },
+        // Swap clip has no sample data until its buttons exist: nothing is ever selected.
+        timelineSelection: async () => ({ state: 'none' }),
+        swapClip: async () => ({ cancelled: true }),
+        removeOldSound: async () => ({ removed: 0 }),
+        swapBack: async () => ({ notes: [] }),
         addToTimeline: async key => {
             const r = await fakeDownload(key);
             const imported = !inProject.has(key);

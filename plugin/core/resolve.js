@@ -380,6 +380,24 @@ class ResolveBridge {
         });
     }
 
+    // Swap clip (core/swap.js, required late: it uses helpers of this file). The selection is read
+    // outside the queue: it must not wait behind an Add.
+    timelineSelection() {
+        return require('./swap').timelineSelection(this);
+    }
+
+    swapClip(filePath, kind, opts) {
+        return this.inTurn(() => require('./swap').swapClip(this, filePath, kind, opts).catch(reportDestinationChange));
+    }
+
+    removeOldSound() {
+        return this.inTurn(() => require('./swap').removeOldSound(this));
+    }
+
+    swapBack() {
+        return this.inTurn(() => require('./swap').swapBack(this));
+    }
+
     inTurn(job) {
         const run = this.queue.then(job);
         this.queue = run.catch(() => {});
@@ -824,4 +842,4 @@ async function addTracks(tl, trackType, count, upTo, check) {
     return upTo;
 }
 
-module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, trackFree, DEFAULT_BINS };
+module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, trackFree, frameRate, clipSeconds, describeTarget, DEFAULT_BINS };

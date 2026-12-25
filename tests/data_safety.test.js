@@ -193,7 +193,7 @@ test('main.js: markUsed failures are logged, never thrown into a placement; open
     const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     assert.strictEqual(main.match(/library\.markUsed\(/g).length, 1, 'only the safe wrapper calls markUsed');
     assert.ok(main.includes("devlog.warn('library', 'markUsed failed'"));
-    assert.strictEqual(main.match(/markUsedSafely\(/g).length, 4); // download-and-add, randomizer, pool import, drag
+    assert.strictEqual(main.match(/markUsedSafely\(/g).length, 5); // download-and-add, swap, randomizer, pool import, drag
     assert.strictEqual(main.match(/shell\.openPath\(await folderToOpen\(/g).length, 2);
     assert.ok(main.includes("require('./core/folderopen')"));
 });

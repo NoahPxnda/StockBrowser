@@ -399,7 +399,12 @@ class ResolveBridge {
     }
 
     inTurn(job) {
-        const run = this.queue.then(job);
+        const run = this.queue.then(async () => {
+            const release = this.releasePlayhead; // set by a swap, see holdPlayhead in swap.js
+            this.releasePlayhead = null;
+            await release?.();
+            return job();
+        });
         this.queue = run.catch(() => {});
         return run;
     }

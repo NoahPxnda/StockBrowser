@@ -48,6 +48,27 @@ test('a plain swap replaces picture and sound, leaves the neighbours alone and m
         ['old.mp4', 1, 3, 0, false, false, [], 'p1']);
 });
 
+test('a playhead that Resolve moves late to the new clip is put back; one the user moves stays', async () => {
+    const wait = ms => new Promise(done => setTimeout(done, ms));
+    for (const back of [false, true]) {
+        const t = scene();
+        await t.swap();
+        if (back) await t.bridge.swapBack();
+        t.state.playhead = '00:00:08:59';
+        await wait(500);
+        assert.equal(t.state.playhead, '00:00:02:00');
+        t.state.playhead = '00:00:05:00';
+        await wait(500);
+        assert.equal(t.state.playhead, '00:00:05:00');
+        // The next job ends it, after one last look.
+        t.state.playhead = '00:00:08:59';
+        await t.bridge.inTurn(async () => assert.equal(t.state.playhead, '00:00:02:00'));
+        t.state.playhead = '00:00:08:59';
+        await wait(500);
+        assert.equal(t.state.playhead, '00:00:08:59');
+    }
+});
+
 test('swapPart picks the part that goes in', () => {
     const base = { spot: 120, fps: 60, srcFps: 30, srcFrames: 180, part: null };
     assert.deepEqual(swapPart({ ...base, random: () => 0 }), { startFrame: 0, endFrame: 60, length: 120 });

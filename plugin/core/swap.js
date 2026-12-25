@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { frameRate, clipSeconds, describeTarget } = require('./resolve');
+const { frameRate, clipSeconds, describeTarget, timecodeToFrames } = require('./resolve');
 
 const MIN_VERSION = [21, 1, 2];
 const MAX_SELECTED = 20;
@@ -201,6 +201,32 @@ async function addTransitions(item, piece, start, end, notes) {
 }
 
 // Runs one step that comes after the point of no return: it is reported, never thrown.
+// About 1.8 s after a file is first used, Resolve moves the playhead to the end of the appended clip, when the
+// swap has already put it back. Until then it is put back again, but only from where that clip was
+// placed (`from`), so a playhead the user moves is left alone. The next job in the queue ends this.
+async function holdPlayhead(bridge, target, timecode, from, fps) {
+    const { tl } = target;
+    try { await tl.SetCurrentTimecode(timecode); } catch { /* the swap is done */ }
+    if (timecodeToFrames(timecode, fps) >= from) return;
+    const check = async () => {
+        try {
+            if (timecodeToFrames(await tl.GetCurrentTimecode(), fps) < from) return;
+            await bridge.checkTarget(target);
+            await tl.SetCurrentTimecode(timecode);
+        } catch { /* another timeline or project */ }
+    };
+    let on = true;
+    const release = () => { on = false; return running.then(check); };
+    const running = (async () => {
+        for (let i = 0; on && i < 15; i++) {
+            await new Promise(done => setTimeout(done, 200).unref());
+            if (on) await check();
+        }
+        if (bridge.releasePlayhead === release) bridge.releasePlayhead = null;
+    })();
+    bridge.releasePlayhead = release;
+}
+
 async function attempt(notes, text, job) {
     try { if (await job() === false) notes.push(text); } catch { notes.push(text); }
 }
@@ -276,6 +302,7 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
     // The new clip goes on out of the way. Until it is moved, a failure only has to remove it again.
     const pool = await project.GetMediaPool();
     const timecode = await tl.GetCurrentTimecode();
+    const placedFrom = await tl.GetEndFrame() + Math.round(fps); // as in appendPastEnd
     const track = await freeTrack(tl, wantPicture && wantSound ? ['video', 'audio'] : [wantPicture ? 'video' : 'audio']);
     const made = [];
     const fail = why => { throw new Error(`${why} ${NOTHING}`); };
@@ -375,7 +402,7 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
     if (!(newPicture && newSound) && link.length > 1) await attempt(notes, 'Picture and sound could not be linked.', () => tl.SetClipsLinked(link, true));
     if (newPicture) await attempt(notes, 'A transition could not be put back.', () => addTransitions(newPicture, first, first.start, first.start + length, notes));
     if (newSound) await attempt(notes, 'A transition could not be put back.', () => addTransitions(newSound, oldSound, soundAt, soundEnd, notes));
-    try { await tl.SetCurrentTimecode(timecode); } catch { /* the swap is done */ }
+    await holdPlayhead(bridge, target, timecode, placedFrom, fps);
 
     bridge.lastSwap = null;
     await attempt(notes, 'Swap back is not available. Use Ctrl+Z in Resolve.', async () => {
@@ -440,6 +467,7 @@ async function swapBack(bridge) {
     const fps = await frameRate(tl, target.project);
     const pool = await target.project.GetMediaPool();
     const timecode = await tl.GetCurrentTimecode();
+    const placedFrom = await tl.GetEndFrame() + Math.round(fps); // as in appendPastEnd
     const back = []; // { old, item }
     try {
         // Every old piece is built again past the end before anything on the timeline is touched.
@@ -496,7 +524,7 @@ async function swapBack(bridge) {
         await attempt(notes, 'A transition could not be put back.', () => addTransitions(item, old, old.start, old.end, notes));
         if (old.type === 'video' && swap.fusion.length) await attempt(notes, 'The Fusion composition could not be put back.', () => importFusion(item, swap.fusion));
     }
-    try { await tl.SetCurrentTimecode(timecode); } catch { /* the swap back is done */ }
+    await holdPlayhead(bridge, target, timecode, placedFrom, fps);
     return { notes: [...new Set(notes)] };
 }
 

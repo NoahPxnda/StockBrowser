@@ -1329,7 +1329,6 @@
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
             tag: ['library', 'folders'].includes(site) ? f.tag || '' : undefined,
             filters,
-            ...(filters.fps ? { perPage: 240 } : {}), // a page of 30 files can hold no match at all
             ...(state.editing ? { groupsOnly: true } : {}),
         };
     }

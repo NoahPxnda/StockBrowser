@@ -541,7 +541,7 @@ function divisionMap() {
 
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
 
-async function search({ query, kind, division, page, perPage, sample = 0, groups = false, groupsOnly = false, tag = '', keep = null, filters = null }, { settings, tagsOf = null, readTags = null }) {
+async function search({ query, kind, division, page, perPage, sample = 0, groups = false, groupsOnly = false, tag = '', keep = null, filters = null, rateFits = null }, { settings, tagsOf = null, readTags = null }) {
     if (noPaths(settings) && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = await libraryFiles(settings);
     const want = ['texture', 'illustration'].includes(kind) ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
@@ -561,7 +561,7 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     const matches = (text, f) => { const own = words(text); let extra; return q.every(w => own.includes(w) || (f && (extra ||= words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`)).includes(w))) || !!(f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query))); };
     const low = tagKey(tag);
     const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === low));
-    let list, stubs = null;
+    let list, stubs = null, others = [];
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
@@ -574,14 +574,19 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
         const downloads = (g.files || []).filter(f => f.asset && f.asset.source !== NAME);
         const loose = f => (q.length || low || flat || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f);
         const rest = groupsOnly ? [] : [...downloads.filter(f => f.kind === want && eligible(f)), ...files.filter(fits)].filter(loose);
-        list.push(...rest.map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
+        const card = f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f));
+        // Frame-rate filter: pages run over the matching files only; the rest all come with page 1, as "hidden".
+        // Paging through everything would fetch page after page for a rare rate.
+        const fitting = flat && rateFits ? new Set(rest.filter(f => rateFits(fileStub(f)))) : null;
+        if (fitting && page === 1 && !sample) others = rest.filter(f => !fitting.has(f)).map(card);
+        list.push(...rest.filter(f => !fitting || fitting.has(f)).map(card));
         if (page === 1 && !sample) stubs = [...shownGroups.map(x => groupStub(withoutEmpty(x))), ...rest.map(fileStub)];
     } else {
         list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));
     }
     const start = (page - 1) * perPage;
     const chosen = sample ? sampleThunks(list, Math.min(list.length, sample)) : list.slice(start, start + perPage);
-    return { items: chosen.map(make => make()), total: list.length, hasMore: sample ? false : start + perPage < list.length,
+    return { items: [...chosen, ...others].map(make => make()), total: list.length, hasMore: sample ? false : start + perPage < list.length,
         ...(stubs ? { counts: countsOf(keep ? stubs.filter(keep) : stubs) } : {}) };
 }
 

@@ -982,3 +982,18 @@ test('with a frame rate ticked the Library lists files without groups, so a vide
     assert.ok(!(await run({})).items.some(i => keys.includes(i.key)));
     assert.deepEqual((await run({ fps: '25' })).items.map(i => i.key).sort(), keys.sort());
 });
+
+test('with a frame rate ticked, pages run over matching files only and page 1 brings every other file', async t => {
+    const f = fixture();
+    f.refresh();
+    folders.setOrganization(f.org);
+    t.after(() => folders.setOrganization(null));
+    const keys = f.videos.map(v => folders.fileKey(v));
+    const rateFits = a => a.path === f.videos[0].path;
+    const run = page => folders.search({ query: '', kind: 'video', division: 'video', page, perPage: 1, groups: true, filters: { fps: '25' }, rateFits }, { settings: f.settings });
+    const first = await run(1);
+    assert.equal(first.total, 1);
+    assert.equal(first.hasMore, false);
+    assert.equal(first.items[0].key, keys[0]);
+    assert.ok(keys.every(k => first.items.some(i => i.key === k)));
+});

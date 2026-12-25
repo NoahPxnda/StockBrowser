@@ -189,7 +189,7 @@ class Searcher {
             ? searchDefaults.request(searchDefaults.resolve(context.defaults, kind, n, context.explicit), kind) : null]));
         const settled = await Promise.all(run.map(async n => {
             try {
-                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind, keep } : {}) };
+                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind, keep, ...(filters.fps && this.knownFps ? { rateFits: a => applyFilters([withFps(a)], { fps: filters.fps }).length > 0 } : {}) } : {}) };
                 const request = effective[n];
                 const { filters: postFilters, ...native } = request || {};
                 return { name: n, ...(await this.searchOne(n, { ...params, ...native, filters: postFilters || filters, ...own, query, ...ask }, { signal })) };

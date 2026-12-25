@@ -85,6 +85,9 @@ if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('cr
 
 const searcher = new Searcher(settings, fetch, devlog);
 const library = new Library(settings, fetch, devlog);
+// Asked each time: OneDrive may move Documents while the panel runs.
+const licensesDir = () => path.join(app.getPath('documents'), 'Stock Browser', 'Licenses');
+library.recordsDir = licensesDir;
 // Bookkeeping after a placement that already happened: its failure is logged, never fails the placement.
 const markUsedSafely = (key, project) => {
     try { library.markUsed(key, project); } catch (e) { devlog.warn('library', 'markUsed failed', { key, error: e.message }); }
@@ -441,6 +444,8 @@ async function ensureFile(key, opts, signal) {
         const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind, signal));
         result.path = library.replaceWithDerived(key, result, 'compat') || conv.path; // only the converted file stays
     }
+    // After the conversion, so the record names the file that was kept. Not awaited: a slow Documents folder must not delay the download.
+    library.flushRecords();
     // Normalizing sounds happens in Resolve when one goes on the timeline: the library keeps one file.
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
     const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
@@ -742,6 +747,7 @@ function registerHandlers() {
         settings: settings.all(),
         settingsDamaged: settings.damaged && path.basename(settings.damaged),
         indexFolder: appdirs.libraryDataDir(settings), // where this library's index, tags and conversion records are kept
+        licensesFolder: (() => { try { return licensesDir(); } catch { return ''; } })(),
         diagnostics: diagnosticsStatus(),
         sources: sourceInfo(),
         resolve: await statusWithConversions(),
@@ -1683,10 +1689,11 @@ function registerHandlers() {
 
     ipcMain.handle('stock:openLibraryFolder', wrap(async folder => {
         const root = settings.get('libraryDir');
-        if (folder !== undefined && folder !== 'index') {
+        if (folder !== undefined && folder !== 'index' && folder !== 'licenses') {
             const registered = ['localFolders', 'youtubeFolders', 'scanExclude', 'linkedPaths'].flatMap(key => settings.get(key) || []);
             if (typeof folder !== 'string' || !path.isAbsolute(folder) || !registered.includes(folder)) throw new Error('Choose a registered folder.');
         } else if (folder === 'index') { folder = appdirs.libraryDataDir(settings); fs.mkdirSync(folder, { recursive: true }); }
+        else if (folder === 'licenses') { await library.flushRecords(); folder = licensesDir(); fs.mkdirSync(folder, { recursive: true }); }
         else { folder = root; fs.mkdirSync(root, { recursive: true }); }
         // A linked single file is shown in its folder, never run.
         if (await fs.promises.stat(folder).then(s => s.isFile(), () => false)) return shell.showItemInFolder(folder);
@@ -1861,6 +1868,9 @@ app.whenReady().then(() => {
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
     setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();
+    // License records that could not be written (or are owed for earlier downloads) are tried again.
+    setTimeout(() => library.flushRecords(), 8000);
+    setInterval(() => library.flushRecords(), 5 * 60 * 1000).unref();
     // Converted copies of untouched projects go too, when switched on (Settings → Downloads → Processing).
     const cleanConverted = () => { if (settings.get('cleanConverted')) try { conversions.sweep(30); } catch { /* try again next hour */ } };
     setTimeout(cleanConverted, 10000);

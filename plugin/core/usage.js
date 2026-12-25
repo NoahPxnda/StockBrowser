@@ -11,6 +11,7 @@ const SITE = {
     pexels: 'Pexels', pixabay: 'Pixabay', brave: 'Brave', unsplash: 'Unsplash', freesound: 'Freesound', jamendo: 'Jamendo',
     archive: 'the Internet Archive', wikimedia: 'Wikimedia Commons', openverse: 'Openverse', youtube: 'YouTube',
     flickr: 'Flickr', smithsonian: 'the Smithsonian', cleveland: 'the Cleveland Museum of Art', shutterstock: 'Shutterstock', coverr: 'Coverr', europeana: 'Europeana', loc: 'the Library of Congress', ccmixter: 'ccMixter', sfxmint: 'SFXMint', magnific: 'Magnific Music', texel3d: '3DTexel', matlib: 'GPUOpen MatLib',
+    met: 'the Met Museum', nasa: 'NASA', giphy: 'GIPHY', klipy: 'KLIPY', polyhaven: 'Poly Haven', ambientcg: 'ambientCG',
 };
 
 // What kind of thing the site's own wording calls it.
@@ -74,4 +75,4 @@ function writeSidecar(file, a) {
     }
 }
 
-module.exports = { usageText, sidecarPath, sidecarText, writeSidecar };
+module.exports = { SITE, usageText, sidecarPath, sidecarText, writeSidecar };

@@ -400,7 +400,8 @@ window.StockSettings = function createSettings(ctx) {
         $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], saveDirOf(g, s),
             dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null,
             h('button', { type: 'button', text: 'Change…', 'aria-label': `Choose ${SAVE_LABEL[g]} folder`, onclick: () => chooseSaveDir(g, false) }))),
-            folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })));
+            folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })),
+            folder('License records', state.licensesFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the License records folder', onclick: () => api.openLibraryFolder('licenses').catch(e => toast(e.message, 'err')) })));
         paintFolders();
         countKnown();
         paintBins();

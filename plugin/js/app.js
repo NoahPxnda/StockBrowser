@@ -8413,6 +8413,7 @@
             startupMark('stateLoaded');
             state.settings = s.settings;
             state.devDefault = s.devDefault;
+            state.licensesFolder = s.licensesFolder;
             paintHelp(); paintAppearance();
             state.sources = s.sources;
             for (const src of state.sources) SITE_LABEL[src.name] = src.label;

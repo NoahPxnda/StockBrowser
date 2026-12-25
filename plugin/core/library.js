@@ -18,6 +18,7 @@ const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
 const { readJson, replaceFileSync, writeJsonAtomic, sleepSync } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
+const { recordAsset, termsDiffer, writeRecords } = require('./licenses');
 const appdirs = require('./appdirs');
 
 const INDEX = 'library.json';
@@ -427,6 +428,7 @@ class Library {
         const kept = this.abs(d.file);
         if (path.resolve(kept) === path.resolve(base.path)) return null;
         this.mutate(idx => {
+            for (const r of idx.records || []) if (r.file === path.basename(base.path)) r.file = path.basename(kept);
             const f = idx.items[key] && idx.items[key].files[base.quality];
             if (f) { f.file = d.file; f.bytes = fs.statSync(kept).size; }
         });
@@ -477,6 +479,9 @@ class Library {
             if (existing) {
                 cacheHit = true;
                 this.touch(asset.key);
+                const stored = this.readIndex().items[asset.key]?.asset;
+                // The site now says something else about a file we already have: that gets its own dated record.
+                if (stored && asset.license && termsDiffer(asset, stored)) this.mutate(idx => this.queueRecord(idx, asset, existing.path, { reused: true }), { keepFiles: true });
                 this.keepUsage(asset, existing.path);
                 finish?.(null, { cacheHit, files: 1 });
                 return { path: existing.path, quality: existing.quality, reused: true };
@@ -548,6 +553,7 @@ class Library {
                     files: { ...prev.files, [variant.quality]: { file: this.ref(dest), bytes, width: variant.width || null, height: variant.height || null, downloadedAt: new Date().toISOString() } },
                     lastUsedAt: new Date().toISOString(),
                 };
+                this.queueRecord(idx, asset, dest);
             });
             writeSidecar(dest, asset);
             finish?.(null, { cacheHit, files: 1 });
@@ -559,6 +565,37 @@ class Library {
             }
             throw error;
         }
+    }
+
+    // License records wait in the index until they are written, so a removed item or a blocked folder loses nothing.
+    queueRecord(idx, asset, file, { at = new Date().toISOString(), later, reused } = {}) {
+        (idx.records ||= []).push({ id: crypto.randomUUID(), asset: recordAsset(asset), file: path.basename(file), at, later, reused });
+    }
+
+    // Writes the queued records into recordsDir() (set by the app). Never throws: what fails is tried again next time.
+    flushRecords() {
+        this.flushing = (this.flushing || Promise.resolve()).then(() => this._flushRecords())
+            .catch(e => this.log?.info?.('library', 'license records not written', { error: e.code || e.message }));
+        return this.flushing;
+    }
+
+    async _flushRecords() {
+        const index = this.readIndex();
+        // Downloads made before there were records get one each, once, from what the index stored.
+        if (!index.recordsBackfilled && Object.keys(index.items).length) {
+            this.mutate(idx => {
+                for (const { asset, files } of Object.values(idx.items)) {
+                    const last = Object.values(files || {}).filter(f => f.downloadedAt).sort((a, b) => b.downloadedAt.localeCompare(a.downloadedAt))[0];
+                    if (asset && last) this.queueRecord(idx, asset, last.file, { at: last.downloadedAt, later: true });
+                }
+                idx.recordsBackfilled = true;
+            }, { keepFiles: true });
+        }
+        const queued = [...(this.readIndex().records || [])];
+        const dir = queued.length && this.recordsDir?.();
+        if (!dir) return;
+        const done = new Set(await writeRecords(dir, queued, e => this.log?.info?.('library', 'license record not written', { error: e.code || e.message })));
+        if (done.size) this.mutate(idx => { idx.records = (idx.records || []).filter(r => !done.has(r.id)); }, { keepFiles: true });
     }
 
     // The stored result of a bought licence ({ url, ext }), or undefined.

@@ -91,7 +91,7 @@ test('a Freesound login that cannot be renewed is said; never having logged in i
             fullAsset: async () => ({ key: 'freesound:1', source: 'freesound', kind: 'audio', variants: [] }),
             withCategory: a => a, settings: { get: k => (k === 'soundQuality' ? 'original' : false) },
             freesoundAuth: { validToken }, fetch: null, SOURCES: {}, progressSender: () => () => {},
-            library: { ensure: async () => ({ path: 'a.mp3', quality, reused: false }) },
+            library: { ensure: async () => ({ path: 'a.mp3', quality, reused: false }), flushRecords() {} },
             throwIfCancelled() {}, COMPAT_EXT: /\.webm$/, normalizer: {}, mainWindow: null,
         };
         vm.runInNewContext(`${cut('async function ensureFile', 'const playlistFolders')}; this.ensureFile = ensureFile;`, context);

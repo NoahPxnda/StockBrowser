@@ -18,7 +18,7 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
         replaceChildren(...children) { this.children = children; }
         setAttribute(name, value) { this[name] = value; }
         querySelectorAll() { return []; }
-        querySelector() { return null; }
+        querySelector(selector) { return selector === '.folder-path' ? new Element() : null; }
         closest() { return null; }
         showModal() { this.open = true; }
         close() { this.open = false; return this.fire('close'); }
@@ -38,7 +38,7 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
     let saves = 0, searches = 0;
     const api = {
         saveSettings: async patch => { saves++; if (rejectSave || rejectPatch(patch)) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
-        diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
+        state: async () => ({ indexFolder: '' }), diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
         ...toolApi,
     };
     if (enableReset) {
@@ -580,4 +580,15 @@ test('316: reset clears preferences but only clears Websites on explicit opt-out
         assert.equal(localStorage.preference, undefined);
         assert.equal(localStorage['websites-list-v1'], keepWebsites === false ? undefined : saved);
     }
+});
+
+test('a reset that keeps the library keeps saved searches, not recent ones', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    const settings = new Settings(file);
+    settings.update({ savedSearches: [{ id: 'a', name: 'Rain', q: 'rain', site: 'all', kind: 'video' }], recentSearches: ['rain'] });
+    settings.resetToDefaults({ keepKeys: true, keepLibrary: true });
+    assert.strictEqual(settings.get('savedSearches').length, 1);
+    assert.deepStrictEqual(settings.get('recentSearches'), []);
+    settings.resetToDefaults({ keepKeys: true, keepLibrary: false });
+    assert.deepStrictEqual(settings.get('savedSearches'), []);
 });

@@ -105,8 +105,10 @@
         <form class="search" id="searchForm" autocomplete="off">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
             <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, or type / for filters" spellcheck="false" role="combobox" aria-controls="slashList" aria-expanded="false">
+            <button class="ib" type="button" id="qStar" hidden></button>
             <button class="ib" type="button" id="qClear" title="Clear search" aria-label="Clear search"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
             <div id="slashList" class="menu" role="listbox" aria-label="Filters" hidden></div>
+            <div id="savedList" class="menu" aria-label="Saved and recent searches" hidden></div>
         </form>
         <div class="row bar-right">
             <div class="vol vol-inline menu-wrap" title="Preview volume. Right-click for sound options">
@@ -1038,6 +1040,7 @@
     <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
     <script src="core/slashfilters.js"></script>
+    <script src="core/savedsearches.js"></script>
     <script src="core/searchdefaults.js"></script>
     <script src="core/kinds.js"></script>
     <script src="core/keysteps.js"></script>

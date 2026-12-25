@@ -41,3 +41,12 @@ test('every default key is still present after a load/save round trip', () => {
     assert.deepStrictEqual(Object.keys(saved).sort(), Object.keys(DEFAULTS).sort());
     assert.deepStrictEqual(saved.groupOverrides, { clips: { 'c:/a.mp4': 'show' } }, 'legacy overrides are kept');
 });
+
+test('saved and recent searches from a damaged file are cleaned', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ savedSearches: 'nope', recentSearches: ['rain', 5, 'Rain'] }));
+    const settings = new Settings(file);
+    assert.deepStrictEqual([settings.get('savedSearches'), settings.get('recentSearches')], [[], ['rain']]);
+    settings.update({ savedSearches: [{ id: 'a', q: 'x', site: 'all', kind: 'video' }, null] });
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).savedSearches.length, 1);
+});

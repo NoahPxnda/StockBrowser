@@ -36,7 +36,7 @@
         'undoOrganization', 'redoOrganization', 'setDivider', 'setFranchiseTag', 'tagAdd', 'tagRemove', 'rescanFolders', 'chooseLibraryDir',
         'chooseSaveDir', 'addLocalFolder', 'addKnownFolder', 'addExcludeFolder', 'importSetup', 'resetToDefaults', 'testKey', 'freesoundLogin', 'freesoundLogout'];
     // Settings that only change how the panel looks or sounds.
-    const LOOKS = new Set(['hoverVolume', 'levelPreviews', 'compressVolume', 'alwaysOnTop', 'skipSilence', 'cardSize', 'folderUi', 'convertSaveTo', 'hoverPreviews', 'lastCollection']);
+    const LOOKS = new Set(['hoverVolume', 'levelPreviews', 'compressVolume', 'alwaysOnTop', 'skipSilence', 'cardSize', 'folderUi', 'convertSaveTo', 'hoverPreviews', 'lastCollection', 'savedSearches', 'recentSearches']);
     // The panel's api, which calls `changed(name)` after a change (also a failed one: it may have changed part).
     function watch(api, changed) {
         const out = { ...api };

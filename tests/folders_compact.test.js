@@ -25,7 +25,7 @@ function renderer({ searched = false, view = 'list', count = 1 } = {}) {
         StockLoadMore: require('../plugin/core/loadmore'), readyGen: 1,
         diskCalls: () => [{ args: {}, run: async () => listing }], rowOf: () => null,
         keepPage() {}, answerOf() {}, structuredClone, cardFor: f => ({ card: f.key }),
-        paintDiskChrome: () => context.paintDiskTop(), paintLegend() {}, paintLibView() {}, watchMore() {},
+        paintDiskChrome: () => context.paintDiskTop(), paintLegend() {}, paintLibView() {}, watchMore() {}, paintStar() {},
     };
     vm.runInNewContext(between('    function fileRowHtml(', '    // Rows the tree shows:') +
         between('    async function paintDisk(', '    const repaintDisk =') +

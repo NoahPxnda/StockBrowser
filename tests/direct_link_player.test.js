@@ -13,10 +13,10 @@ function panel() {
     const ctx = {
         state, document: { activeElement: q }, $: s => s === '#q' ? q : s === '#searchForm' ? form : {},
         api: { resolveLink: () => new Promise(resolve => requests.push(resolve)) },
-        isLink: s => s.startsWith('https://'), searchQuery: () => q.value, beginSearchSession() {},
+        isLink: s => s.startsWith('https://'), searchQuery: () => q.value, beginSearchSession() {}, closeSaved() {}, paintStar() {},
         runSearch: (...args) => searches.push(args), openPlayer: (...args) => opened.push(args),
     };
-    vm.runInNewContext(app.slice(app.indexOf("    $('#searchForm').addEventListener('submit'"), app.indexOf('    // ---------- preview volume')), ctx);
+    vm.runInNewContext(app.slice(app.indexOf("    $('#searchForm').addEventListener('submit'"), app.indexOf('    // ---------- saved searches')), ctx);
     return { state, q, requests, opened, searches, submit: () => form.submit({ preventDefault() {} }) };
 }
 

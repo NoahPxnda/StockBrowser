@@ -6,6 +6,7 @@ const os = require('os');
 const { SOUND_DEFAULTS } = require('./normalize');
 const { readJson, writeFileAtomic } = require('./jsonfile');
 const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
+const { clean, cleanRecent } = require('./savedsearches');
 
 const DEFAULTS = {
     welcomeDone: false,
@@ -45,6 +46,8 @@ const DEFAULTS = {
     cardSize: {},              // view (kind, or 'coll') -> result size step 0-4 (XS..XL); missing = M
     // Settings → Appearance (empty / default = the stock look): accent colour, playhead (colour empty = follows accent), panel tone, card corners
     accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
+    savedSearches: [], // the search box dropdown (core/savedsearches.js), in the user's order
+    recentSearches: [],
     groupAppearance: GROUP_DEFAULTS, // independent artwork, density and secondary details for local groups
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     theme: 'dark',             // dark | light: Settings → General → Interface colours
@@ -135,7 +138,7 @@ function defaultSettingsPath() {
 const EXTRA_SECRETS = new Set(['freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
 const isSecret = k => k !== 'hoverKey' && (/Key$/.test(k) || EXTRA_SECRETS.has(k)); // hoverKey is a keyboard key
 const LIBRARY_SETTINGS = ['libraryDir', 'saveDirs', 'localFolders', 'linkedPaths', 'linkSkip', 'folderUi', 'scanExclude',
-    'folderTypes', 'youtubeFolders', 'groupOverrides', 'coverOverrides'];
+    'folderTypes', 'youtubeFolders', 'groupOverrides', 'coverOverrides', 'savedSearches'];
 
 // Settings of the vaulted automatic-organisation features (vault/organization). Never read, but
 // rewritten as they were, so the choices and keys are still there if the features come back.
@@ -163,6 +166,8 @@ function choiceValues(patch) {
     for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];
     if ('showAppearancePage' in patch) out.showAppearancePage = patch.showAppearancePage === true;
     if ('pageColors' in patch) out.pageColors = patch.pageColors === true;
+    if ('savedSearches' in patch) out.savedSearches = clean(patch.savedSearches);
+    if ('recentSearches' in patch) out.recentSearches = cleanRecent(patch.recentSearches);
     return out;
 }
 

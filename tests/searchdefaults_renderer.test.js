@@ -16,11 +16,12 @@ function fixture(defaults = null) {
     const state = { site: 'all', kind: 'video', query: '', sources: [], settings: { searchDefaults: defaults },
         filters: { ...D.DEFAULT_FILTERS, hideAi: false, tag: 'keep', project: 'current', libShow: '' } };
     const calls = [];
-    const context = { window: { StockSearchDefaults: D }, editMode: false, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
+    const context = { window: { StockSearchDefaults: D, StockSavedSearches: require('../plugin/core/savedsearches') }, editMode: false, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
         api: { saveSettings: async patch => { calls.push(['save', patch]); } },
         runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {}, turnPage: (row, from, to, change) => change(),
         siteKinds: () => ['video', 'gif', 'audio', 'image'], isSound: k => k === 'audio' || k === 'music',
-        taggable: () => ['library', 'folders'].includes(state.site), isLink: () => false };
+        taggable: () => ['library', 'folders'].includes(state.site), isLink: () => false,
+        paintStar() {}, closeSaved() {}, recentList: () => [], storeList() {} };
     vm.createContext(context);
     const run = (start, end) => vm.runInContext(source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))), context);
     run('    const DEFAULT_FILTERS =', '    // The Tag filter');
@@ -28,7 +29,7 @@ function fixture(defaults = null) {
     run('    function siteOn(', '    // Sites that need a key');
     run('    function hasKey(', '    function siteUsable(');
     run('    function siteUsable(', '\n\n');
-    run("    $('#kindChips').addEventListener", '    // ---------- preview volume');
+    run("    $('#kindChips').addEventListener", '    // ---------- saved searches');
     run('    function filtersChanged(', "    $('#filtersBtn').addEventListener");
     run('    function onFilterChange(', "    $('#resultsBar').addEventListener('change'");
     run('    function searchParams(', '    // "All" asks every site');

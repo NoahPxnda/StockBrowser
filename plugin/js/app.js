@@ -51,6 +51,7 @@
         sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
     };
     const SD = window.StockSearchDefaults;
+    const SS = window.StockSavedSearches;
     let searchSession = null;
 
     // fresh: a restart or a switch of media, site or scope drops every filter and tag back to the defaults.
@@ -545,6 +546,7 @@
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
         paintSoundControls();
         paintFilters();
+        paintStar();
         fitTopBar();
         if (tabs.querySelector('.on') !== hadTab) showSiteTab();
         markSiteTabs();
@@ -626,6 +628,7 @@
     // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
     $('#q').addEventListener('input', () => {
         state.linkRequest = null;
+        paintStar();
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
@@ -671,6 +674,7 @@
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
         $('#slashList').hidden = true;
+        closeSaved();
         const text = $('#q').value.trim();
         if (isLink(text) && !state.editing) return previewLink(text);
         const query = searchQuery();
@@ -680,6 +684,7 @@
             return toast(known ? `${t} doesn't apply here` : `Unknown filter: ${t}`, 'err');
         }
         if (query !== state.query) { state.query = query; beginSearchSession(); }
+        if (text && !editMode) storeList('recentSearches', SS.remember(recentList(), text));
         runSearch(true);
     });
 
@@ -700,6 +705,192 @@
         }
         return runSearch(true, false, result);
     }
+
+    // ---------- saved searches ----------
+    // The search box's dropdown and star. Entries and their rules: core/savedsearches.js.
+    const savedList = () => state.settings.savedSearches || [];
+    const recentList = () => state.settings.recentSearches || [];
+    function storeList(key, list) {
+        state.settings[key] = list;
+        api.saveSettings({ [key]: list }).catch(e => toast(e.message, 'err'));
+    }
+    const savedUi = { rows: [], pick: -1, typed: false, renaming: '', dragged: false };
+    const searchNow = () => ({ q: $('#q').value.trim(), site: state.site, kind: state.site === 'disk' ? state.collKind : state.kind,
+        path: state.site === 'disk' ? disk.path : '', filters: SS.onlySet(state.filters, DEFAULT_FILTERS) });
+    const newEntry = s => ({ id: crypto.randomUUID(), name: SS.autoName(s), ...s });
+    const clockIcon = () => {
+        const s = icon('star');
+        s.setAttribute('viewBox', '0 0 24 24');
+        s.innerHTML = '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></g>';
+        return s;
+    };
+    function paintStar() {
+        const s = searchNow(), b = $('#qStar'), hit = savedList().find(x => SS.same(x, s));
+        b.hidden = state.site === 'collections' || editMode || isLink(s.q) || (!s.q && !Object.keys(s.filters).length);
+        b.replaceChildren(icon('star'));
+        b.classList.toggle('on', !!hit);
+        b.title = hit ? `Saved as “${hit.name}”. Click to remove it` : 'Save this search';
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-pressed', String(!!hit));
+    }
+    function repaintSaved() { paintStar(); if (!$('#savedList').hidden) paintSaved(); }
+    function removeSaved(s) {
+        const at = savedList().findIndex(x => x.id === s.id);
+        storeList('savedSearches', savedList().filter(x => x.id !== s.id));
+        repaintSaved();
+        toast(`Removed “${s.name}”.`, '', { label: 'Undo', run: () => {
+            storeList('savedSearches', savedList().toSpliced(at, 0, s));
+            repaintSaved();
+        } });
+    }
+    function savedRow(s) {
+        if (savedUi.renaming === s.id) {
+            const input = h('input', { value: s.name, 'aria-label': 'Name', spellcheck: 'false' });
+            const end = keep => {
+                if (savedUi.renaming !== s.id) return;
+                savedUi.renaming = '';
+                const name = input.value.trim();
+                if (keep && name) storeList('savedSearches', savedList().map(x => (x.id === s.id ? { ...x, name } : x)));
+                repaintSaved();
+            };
+            input.addEventListener('keydown', e => {
+                e.stopPropagation();
+                if (e.key !== 'Enter' && e.key !== 'Escape') return;
+                e.preventDefault();
+                end(e.key === 'Enter');
+                $('#q').focus();
+            });
+            input.addEventListener('blur', () => { end(true); if (document.activeElement !== $('#q')) closeSaved(); });
+            setTimeout(() => { input.focus(); input.select(); });
+            return h('div', { class: 'mi sv' }, icon('star'), input);
+        }
+        const site = { scope: scopeOf(s.site), siteLabel: SITE_LABEL[s.site] };
+        const el = h('div', { class: 'mi sv', 'data-id': s.id }, icon('star'), h('span', { class: 'name', text: s.name }), h('span', { class: 'where', text: SS.whereText(s, site) }),
+            h('span', { class: 'acts' }, rowAction('pencil', 'Rename', () => { savedUi.renaming = s.id; paintSaved(); }), rowAction('close', 'Delete', () => removeSaved(s))));
+        el.addEventListener('click', () => { if (!savedUi.dragged) runSaved(s); });
+        el.addEventListener('pointerdown', e => armRow(e, el));
+        savedUi.rows.push({ el, run: () => runSaved(s) });
+        return el;
+    }
+    function rowAction(name, title, run) {
+        return h('button', { class: 'ib', type: 'button', title, 'aria-label': title, onclick: e => { e.stopPropagation(); run(); } }, icon(name));
+    }
+    function recentRow(q) {
+        const el = h('div', { class: 'mi' }, clockIcon(), h('span', { class: 'name', text: q }), h('span', { class: 'acts' }, rowAction('star', 'Save this search', () => {
+            const s = { ...searchNow(), q };
+            if (!savedList().some(x => SS.same(x, s))) storeList('savedSearches', [...savedList(), newEntry(s)]);
+            repaintSaved();
+        })));
+        const run = () => { $('#q').value = q; $('#searchForm').requestSubmit(); };
+        el.addEventListener('click', run);
+        savedUi.rows.push({ el, run });
+        return el;
+    }
+    function paintSaved() {
+        const list = $('#savedList');
+        // A search that already ran sits in the box: opening the list shows everything until you type.
+        const shown = SS.narrow(savedList(), recentList(), savedUi.typed ? $('#q').value : '');
+        savedUi.rows = [];
+        list.replaceChildren(...[
+            ...(shown.saved.length || !savedUi.typed ? [h('div', { class: 'mh', text: 'Saved' })] : []), ...shown.saved.map(savedRow),
+            ...(!savedList().length && !savedUi.typed ? [h('div', { class: 'none', text: 'No saved searches yet. Search for something, then click the star.' })] : []),
+            ...(shown.recent.length ? [h('div', { class: 'mh', text: 'Recent' })] : []), ...shown.recent.map(recentRow),
+        ]);
+        savedUi.pick = Math.min(savedUi.pick, savedUi.rows.length - 1);
+        savedUi.rows[savedUi.pick]?.el.classList.add('sel');
+        list.hidden = !list.children.length;
+        expandedSearch();
+    }
+    // Drag a saved row up or down: the rows make room as it moves; the order is kept when you let go.
+    function armRow(e, el) {
+        if (e.button || e.target.closest('button')) return;
+        const list = $('#savedList'), y0 = e.clientY;
+        savedUi.dragged = false;
+        const move = ev => {
+            if (!savedUi.dragged && Math.abs(ev.clientY - y0) < 5) return;
+            if (!savedUi.dragged) { savedUi.dragged = true; el.classList.add('drag'); list.classList.add('dragging'); }
+            const others = [...list.querySelectorAll('.mi.sv')].filter(r => r !== el);
+            const next = others.find(r => { const b = r.getBoundingClientRect(); return ev.clientY < b.top + b.height / 2; });
+            if (next) { if (el.nextElementSibling !== next) next.before(el); }
+            else if (others.length && others.at(-1).nextElementSibling !== el) others.at(-1).after(el);
+        };
+        const up = () => {
+            removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+            if (!savedUi.dragged) return;
+            storeList('savedSearches', SS.reorder(savedList(), [...list.querySelectorAll('.mi.sv')].map(r => r.dataset.id)));
+            list.classList.remove('dragging');
+            setTimeout(() => { savedUi.dragged = false; repaintSaved(); }); // the click that ends a drag runs nothing
+        };
+        addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    }
+    const mayListSaved = () => state.site !== 'collections' && !editMode && !$('#q').value.includes('/');
+    const expandedSearch = () => $('#q').setAttribute('aria-expanded', String(!$('#slashList').hidden || !$('#savedList').hidden));
+    function openSaved() {
+        if (!mayListSaved()) return;
+        savedUi.pick = -1; savedUi.typed = false;
+        $('#savedList').hidden = false;
+        paintSaved();
+    }
+    function closeSaved() {
+        $('#savedList').hidden = true;
+        savedUi.renaming = '';
+        expandedSearch();
+    }
+    function runSaved(s) {
+        closeSaved();
+        const site = scopeOf(s.site) !== 'online' || s.site === 'all' || siteUsable(s.site) ? s.site : 'all';
+        const kinds = siteKinds(site), kind = s.kind && !kinds.includes(s.kind) ? kinds[0] : s.kind;
+        state.site = site;
+        if (site === 'disk') { state.collKind = kind; if (s.path) disk.path = s.path; } else state.kind = kind;
+        $('#q').value = s.q;
+        $('#searchForm').classList.remove('is-link');
+        state.query = searchQuery(); // before runSearch, which would start a new session and drop the filters
+        beginSearchSession(true);
+        state.filters = { ...DEFAULT_FILTERS, project: site === 'folders' ? '' : 'current',
+            ...Object.fromEntries(Object.entries(s.filters).filter(([k]) => Object.hasOwn(DEFAULT_FILTERS, k))) };
+        // The user's own search defaults must not win over the saved values.
+        if (searchSession) {
+            for (const k of Object.keys(SD.DEFAULT_FILTERS)) searchSession.explicit[k] = state.filters[k];
+            searchSession.lastFilters = { ...state.filters };
+        }
+        syncControls();
+        paintFilters();
+        $('#q').blur();
+        runSearch(true);
+    }
+    $('#qStar').addEventListener('mousedown', e => e.preventDefault());
+    $('#qStar').addEventListener('click', () => {
+        const s = searchNow(), hit = savedList().find(x => SS.same(x, s));
+        if (hit) return removeSaved(hit);
+        storeList('savedSearches', [...savedList(), newEntry(s)]);
+        repaintSaved();
+    });
+    // Opens on a click or ArrowDown, not on focus: the panel focuses the box at start.
+    $('#q').addEventListener('click', () => { if ($('#savedList').hidden) openSaved(); });
+    $('#q').addEventListener('input', () => {
+        savedUi.typed = !!$('#q').value.trim(); savedUi.pick = -1;
+        if (!mayListSaved() || document.activeElement !== $('#q')) return closeSaved();
+        $('#savedList').hidden = false;
+        paintSaved();
+    });
+    $('#q').addEventListener('keydown', e => {
+        if ($('#savedList').hidden) {
+            if (e.key === 'ArrowDown' && $('#slashList').hidden) { e.preventDefault(); openSaved(); }
+            return;
+        }
+        const rows = savedUi.rows;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            rows[savedUi.pick]?.el.classList.remove('sel');
+            savedUi.pick = e.key === 'ArrowDown' ? Math.min(rows.length - 1, savedUi.pick + 1) : Math.max(-1, savedUi.pick - 1);
+            rows[savedUi.pick]?.el.classList.add('sel');
+            rows[savedUi.pick]?.el.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && savedUi.pick >= 0) { e.preventDefault(); rows[savedUi.pick].run(); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSaved(); }
+    });
+    $('#q').addEventListener('blur', () => { setTimeout(() => { if (!savedUi.renaming && document.activeElement !== $('#q')) closeSaved(); }); });
+    $('#savedList').addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    $('#toasts').addEventListener('mousedown', e => { if (!$('#savedList').hidden) e.preventDefault(); }); // Undo keeps the list open
 
     // ---------- preview volume + normalize (top bar) ----------
     const plainMedia = new Set(); // previews not routed through Web Audio: their .volume follows the knob
@@ -1244,6 +1435,7 @@
             state.searchText = $('#q').value;
             const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
+            paintStar();
         }
         const keep = reset && soft && bandsApplied;
         readyFill = false;
@@ -7185,6 +7377,7 @@
         if (req !== state.reqId) return;
         state.loading = false;
         disk.view = v; disk.path = v.path; disk.kb = null;
+        paintStar();
         // Kept under the folder that was opened: that is what the next visit asks for.
         if (!hit && gen === readyGen) keepPage('folders', [answerOf({ name: 'disk', args: { ...calls[0].args, path: v.path } }, structuredClone(v))]);
         forgetGoneFolders();

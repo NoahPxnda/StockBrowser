@@ -34,7 +34,7 @@ function disk({ files = [], tree = [], folderUi = {} } = {}) {
     const context = { $, state, document: {}, StockLoadMore: LoadMore, FOLDER_SVG: () => '', CHEV_SVG: '', readyGen: 0, structuredClone,
         api: { saveSettings: async patch => saved.push(patch), disk: async () => listing },
         esc: String, plural: (n, w) => `${n} ${w}`, diskCalls: () => [{ name: 'disk', args: {}, run: async () => listing }], takeReady() {}, markReady() {}, keepPage() {}, answerOf() {},
-        cardFor: f => f.key, thumbObserver: { observe() {}, unobserve() {} }, watchMore() {}, showEmpty() {}, paintLegend() {}, paintLibView() {}, prepareScopes() {}, runSearch() {},
+        cardFor: f => f.key, thumbObserver: { observe() {}, unobserve() {} }, watchMore() {}, showEmpty() {}, paintLegend() {}, paintLibView() {}, prepareScopes() {}, runSearch() {}, paintStar() {},
         showMenu: (e, ...children) => menus.push(children), mi: (label, run) => ({ label, run }), h: () => ({}), setTimeout: fn => (fn(), 0), clearTimeout() {}, addEventListener() {}, removeEventListener() {} };
     vm.createContext(context);
     vm.runInContext(cut(APP, '    const PIN_SVG', '    function diskFolderMenu(') + cut(APP, '    const dirOf = el', '    function diskMenu('), context);

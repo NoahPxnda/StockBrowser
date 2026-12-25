@@ -141,3 +141,11 @@ test('preferences-only confirmation cannot replace local metadata or expose keys
     assert.strictEqual(settings.get('coverrKey'), values.coverrKey);
     for (const key of ['folderUi', 'coverOverrides', 'folderTypes']) assert.deepStrictEqual(settings.get(key), {});
 });
+
+test('setup files carry saved searches, never recent ones', () => {
+    const saved = [{ id: 'a', name: 'Rain', q: 'rain', site: 'all', kind: 'video', path: '', filters: {} }];
+    const s = buildSetup({ ...all(), savedSearches: saved, recentSearches: ['rain'] }, { keys: false });
+    assert.ok(!('recentSearches' in s.settings));
+    assert.deepStrictEqual(readSetup(JSON.stringify(s)).savedSearches, saved);
+    assert.ok(!('recentSearches' in readSetup(JSON.stringify({ ...s, settings: { recentSearches: ['x'] } }))));
+});

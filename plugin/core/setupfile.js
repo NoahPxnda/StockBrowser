@@ -2,7 +2,7 @@
 const { DEFAULTS, isSecret } = require('./settings');
 const path = require('path');
 
-const ALWAYS_DROPPED = new Set(['klipyCustomer', 'ytdlpCookies']); // this install's identity and sign-in choice
+const ALWAYS_DROPPED = new Set(['klipyCustomer', 'ytdlpCookies', 'recentSearches']); // this install's identity, sign-in choice and history
 // Programs, feeds and servers belong to this computer: exported for backups, never imported.
 const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'lastVersion', 'libraryDir',
     'folderUi', 'folderTypes', 'groupOverrides', 'coverOverrides']);

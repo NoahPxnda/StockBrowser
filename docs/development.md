@@ -33,13 +33,13 @@ Use [Inno Setup 6](https://jrsoftware.org/inno-setup/downloads) and bump the ver
 powershell -ExecutionPolicy Bypass -File installer/build.ps1
 ```
 
-Every version uses the same installer look: full-window art, no title bar, and problems shown inside the window. The art is in `installer/art` (`npx electron installer/art/render.cjs` redraws it). After changing the installer, run this check. It opens eight test windows behind the others and never touches the real panel:
+Every version uses the same installer look: full-window art, no title bar, and problems shown inside the window. The art is in `installer/art` (`npx electron installer/art/render.cjs` redraws it). After changing the installer, run this check. It opens the test windows behind the others and never touches the real panel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/check-installer.ps1
 ```
 
-To click through the test installer yourself, add `-Try ok`. To see a problem, use `noresolve`, `open`, `space`, `tools` or `link` instead of `ok`; `alltools` skips the tools page. It installs into a temporary folder and removes itself when you close it.
+To click through the test installer yourself, add `-Try ok`. To see a problem, use `noresolve`, `open`, `space`, `tools` or `link` instead of `ok`; `alltools` skips the tools page and `remove` shows the uninstaller. It installs into a temporary folder and removes itself when you close it.
 
 The build produces `dist/StockBrowser-Setup-<version>.exe` and `dist/StockBrowser-<version>.zip`. Attach the Windows installer to a GitHub release tagged `v<version>` and use the notes file as its text (`gh release create v<version> --notes-file plugin/updates/v<version>.md`).
 

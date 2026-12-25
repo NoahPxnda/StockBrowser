@@ -4,7 +4,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const SCALE = 2;
-const SIZES = { back: [596, 464], unlit: [596, 464], warn: [44, 44], stop: [44, 44], on: [16, 16], off: [16, 16] };
+const SIZES = { back: [596, 464], unlit: [596, 464], remove: [440, 196], removed: [440, 196], warn: [44, 44], stop: [44, 44], on: [16, 16], off: [16, 16] };
 
 app.whenReady().then(async () => {
     for (const [name, [w, h]] of Object.entries(SIZES)) {

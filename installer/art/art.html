@@ -2,7 +2,7 @@
 <!-- The installer's pictures. After a change run: npx electron installer/art/render.cjs --><style>
 *{box-sizing:border-box}html,body{margin:0;overflow:hidden}
 body{width:596px;height:464px;background:#121214;position:relative}
-.glow{position:absolute;inset:162px 0 0 0;background:radial-gradient(ellipse 330px 170px at 72% 58%,#e8743f38 0%,#e8743f14 45%,transparent 100%);-webkit-mask:linear-gradient(transparent,#000 45%)}
+.glow{position:absolute;inset:162px 0 0 0;background:radial-gradient(ellipse 330px 170px at 72% 58%,#e8743f38 0%,#e8743f14 45%,transparent 100%);-webkit-mask:linear-gradient(transparent 26%,#000 58%)} /* starts below the helper tools list */
 .art{position:absolute;inset:0;-webkit-mask:linear-gradient(90deg,transparent 2%,#000 46%)}
 .film{position:absolute;left:-20px;right:-30px;top:260px;height:58px;display:flex;gap:4px}
 .film i{flex:1;border-radius:3px;border:1px solid #ffffff12;background:linear-gradient(150deg,#36343c 38%,#232329 38.5% 64%,#2e2d34 64.5%)}
@@ -16,13 +16,24 @@ body{width:596px;height:464px;background:#121214;position:relative}
 .unlit .glow{display:none}.unlit .film i{opacity:.75}
 .unlit .sel{border:1.5px dashed #6c6c76;background:none;box-shadow:none}
 .unlit .tl .x{background:none;border:1.5px dashed #55555e;box-shadow:none}
+/* the uninstaller: the clip is lifted out of the timeline (remove), then only its empty place is left (removed) */
+.un{display:none}.out>*{display:none}.out>.un{display:block;position:absolute;left:0;top:0;width:440px;height:196px;overflow:hidden;background:radial-gradient(ellipse 170px 105px at 55% 46%,#ef6a6033,transparent 100%)}
+.un .row{position:absolute;left:0;right:0;height:34px;border-top:1px solid #ffffff14;border-bottom:1px solid #ffffff0d}
+.un .row b{position:absolute;top:4px;height:25px;border-radius:4px;background:#26252b;border:1px solid #ffffff14}
+.un .row .hole{background:#0e0e10;border:1.5px dashed #66666f}
+.un .clip{position:absolute;left:206px;top:46px;width:150px;height:48px;border-radius:6px;transform:rotate(-7deg);background:linear-gradient(#f49861,#e8743f);border:1px solid #ffb68a;box-shadow:0 22px 34px #000a,0 0 30px #e8743f40}
+.un .way{position:absolute;left:276px;top:102px;height:26px;border-left:1.5px dashed #ef6a60aa}
+.un .fade{position:absolute;inset:0;background:linear-gradient(90deg,#121214,transparent 22% 82%,#121214)}
+.out.removed .clip,.out.removed .way{display:none}.out.removed>.un{background:none}
 /* the small pictures, each alone in the top left corner */
 svg{display:none;position:absolute;left:0;top:0}
 .one>*{display:none}.one>svg:target{display:block}
 </style><div class=glow></div><div class=art><div class=film><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 <div class=sel></div><div class=tl><b style="left:60px;width:120px"></b><b style="left:184px;width:162px"></b><b class=x style="left:350px;width:166px"></b><b style="left:520px;width:160px"></b></div></div>
+<div class=un><div class=row style="top:92px;opacity:.5"><b style="left:-10px;width:90px"></b><b style="left:84px;width:64px"></b><b style="left:380px;width:90px"></b></div>
+<div class=row style="top:130px"><b style="left:-20px;width:120px"></b><b style="left:104px;width:90px"></b><b class=hole style="left:198px;width:150px"></b><b style="left:352px;width:120px"></b></div><div class=way></div><div class=clip></div><div class=fade></div></div>
 <svg id=warn width=44 height=44 viewBox="0 0 44 44"><rect x=.75 y=.75 width=42.5 height=42.5 rx=10 fill="#e8b84a1f" stroke="#e8b84a8c" stroke-width=1.5 /><path d="M22 12.5v12" stroke="#e8b84a" stroke-width=3.4 stroke-linecap=round /><circle cx=22 cy=31 r=2.2 fill="#e8b84a"/></svg>
 <svg id=stop width=44 height=44 viewBox="0 0 44 44"><rect x=.75 y=.75 width=42.5 height=42.5 rx=10 fill="#ef6a601f" stroke="#ef6a608c" stroke-width=1.5 /><path d="M15.5 15.5l13 13m0-13l-13 13" stroke="#ef6a60" stroke-width=3.2 stroke-linecap=round /></svg>
 <svg id=on width=16 height=16 viewBox="0 0 16 16"><rect width=16 height=16 rx=4 fill="#e8743f"/><path d="M4.2 8.3l2.6 2.6 5-5.4" fill="none" stroke="#1a0d06" stroke-width=1.9 stroke-linecap=round stroke-linejoin=round /></svg>
 <svg id=off width=16 height=16 viewBox="0 0 16 16"><rect x=.75 y=.75 width=14.5 height=14.5 rx=3.5 fill="#0e0e10" stroke="#66666f" stroke-width=1.5 /></svg>
-<script>const h = location.hash.slice(1); if (h === 'unlit') document.body.className = h; else if (h !== 'back') document.body.className = 'one';</script>
+<script>const h = location.hash.slice(1); if (h === 'unlit') document.body.className = h; else if (h.startsWith('remove')) document.body.className = 'out ' + h; else if (h !== 'back') document.body.className = 'one';</script>

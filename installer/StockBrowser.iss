@@ -5,9 +5,11 @@
 ;   - installs the panel into Resolve's Workflow Integration Plugins folder;
 ;   - copies WorkflowIntegration.node from the user's own Resolve install (it's Blackmagic's file,
 ;     so it isn't shipped here);
-;   - offers to install ffmpeg, yt-dlp and Deno with winget when they're missing, and says so when that fails;
+;   - offers to install ffmpeg, yt-dlp and Deno with winget when they're missing, each in a folder the user can change,
+;     and says so when that fails. They are separate programs: removing Stock Browser leaves them;
 ;   - lets normal users write to the panel's folder, so the panel can update itself later.
-; Uninstalling removes the panel only: downloads, the library and settings stay.
+; Uninstalling removes the panel only: downloads, the library, settings and the helper tools stay. It has a window of
+; its own (InitializeUninstall), which runs the silent uninstaller.
 ;
 ; The look (dark full-window art, no title bar, problems shown inside the window) is the standard for every version.
 ; Pictures: installer\art. Check it without touching the real panel: tools\check-installer.ps1, which builds with /DDemo.
@@ -30,6 +32,7 @@
 ; A test build: installs to /demo=<folder>, and /state=<problem> fakes a problem /fails=<n> times.
 AppId=StockBrowserInstallerCheck
 DefaultDirName={param:demo}
+UsePreviousAppDir=no
 PrivilegesRequired=lowest
 OutputBaseFilename=StockBrowser-InstallerCheck
 #else
@@ -68,7 +71,7 @@ WelcomeLabel1=Stock Browser
 WelcomeLabel2=Free stock videos, images, GIFs, sound effects and music, right inside DaVinci Resolve Studio.%n%nIf Resolve is open, close it first.
 ClickNext=
 WizardSelectTasks=Helper tools
-SelectTasksDesc=Free tools that Stock Browser uses and this PC does not have yet.
+SelectTasksDesc=Free tools Stock Browser uses, installed separately in their own folders.
 WizardPreparing=Getting ready
 PreparingDesc=Checking your PC.
 WizardInstalling=Installing
@@ -88,6 +91,9 @@ ConfirmUninstall=Remove %1 from DaVinci Resolve?%n%nYour library, downloads and 
 Source: "art\*.png"; Flags: dontcopy
 Source: "{#SourceDir}\img\app.png"; Flags: dontcopy
 Source: "{#SourceDir}\fonts\Inter.ttf"; Flags: dontcopy
+; The uninstaller has no access to the pictures above.
+Source: "art\remove.png"; DestDir: "{app}\img"; Flags: ignoreversion
+Source: "art\removed.png"; DestDir: "{app}\img"; Flags: ignoreversion
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "mock-api.js"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Dirs]
@@ -108,12 +114,14 @@ const
   { The panel's colours (plugin\css\app.css), as $BBGGRR }
   Bg = $141212; Raised = $242020; Hovered = $2C2727; Line = $3C3434; LineStrong = $4C4444;
   TextMain = $EFECEC; TextSoft = $B9B0B0; TextFaint = $988E8E; Orange = $3F74E8; OrangeHover = $669AFF; Ink = $060D1A;
+  Red = $606AEF; RedHover = $8088FF;
   WM_SYSCOMMAND = $112; WM_COMMAND = $111;
 
 type
   TFace = record
     Button: TNewButton;
     Edge, Fill: TPanel;
+    Rounded: HWND; { showing a page can make the window anew, without its round corners }
   end;
 
 var
@@ -123,7 +131,18 @@ var
   Faces: array of TFace;
   Rows: array of TPanel;
   Marks: array of TBitmapImage;
-  FirstFocus: HWND;
+  FirstFocus, DragArea: HWND;
+  Host: TSetupForm; { the installer's window, or the uninstaller's }
+  MainColor, MainHover: TColor;
+  Uninstalling, Removed: Boolean;
+  UTitle, UBody: TNewStaticText;
+  UImage: TBitmapImage;
+  UMain, UOther: TNewButton;
+  RemovedPng: TPngImage;
+  RowTool: array of Integer;
+  Paths: array of TNewStaticText;
+  Change: array of TNewButton;
+  ToolDir: array[0..2] of String;
   Keyboard: Boolean;
   WasDown, Busy, Blocked, Linked, NoTools: Boolean;
   Timer: LongWord;
@@ -134,6 +153,10 @@ var
 #endif
 
 function AddFontResourceEx(Name: String; Flags, Res: LongWord): Integer; external 'AddFontResourceExW@gdi32.dll stdcall';
+function RemoveFontResourceEx(Name: String; Flags, Res: LongWord): BOOL; external 'RemoveFontResourceExW@gdi32.dll stdcall';
+function GetSystemMetrics(Index: Integer): Integer; external 'GetSystemMetrics@user32.dll stdcall';
+function GetWindowLongW(Wnd: HWND; Index: Integer): LongWord; external 'GetWindowLongW@user32.dll stdcall';
+function SetWindowLongW(Wnd: HWND; Index: Integer; Value: LongWord): LongWord; external 'SetWindowLongW@user32.dll stdcall';
 function CreateRoundRectRgn(L, T, R, B, W, H: Integer): LongWord; external 'CreateRoundRectRgn@gdi32.dll stdcall';
 function SetWindowRgn(Wnd: HWND; Rgn: LongWord; Redraw: BOOL): Integer; external 'SetWindowRgn@user32.dll stdcall';
 function DwmSetWindowAttribute(Wnd: HWND; Attr: LongWord; var Value: LongWord; Size: LongWord): Integer; external 'DwmSetWindowAttribute@dwmapi.dll stdcall';
@@ -209,13 +232,16 @@ begin
 end;
 
 function InstallTool(I: Integer): Boolean;
-var Code: Integer;
+var Code: Integer; More: String;
 begin
+  Log(ToolName[I] + ' goes to ' + ToolDir[I]);
 #ifdef Demo
   Exec(ExpandConstant('{cmd}'), '/c ping -n 3 127.0.0.1', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := (I = 0) or not Fake('tools');
 #else
-  Result := Exec(ExpandConstant('{cmd}'), '/c winget install --id ' + ToolId[I] + ' -e --silent --accept-source-agreements --accept-package-agreements', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  { By itself winget adds a second ffmpeg and Deno to yt-dlp, in folders of its own. }
+  if I = 1 then More := ' --skip-dependencies';
+  Result := Exec(ExpandConstant('{cmd}'), '/c winget install --id ' + ToolId[I] + ' -e --silent --accept-source-agreements --accept-package-agreements --location "' + ToolDir[I] + '"' + More, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
   if not Result then Result := HasTool(ToolName[I]);
   Log(ToolName[I] + ': winget exit code ' + IntToStr(Code));
 #endif
@@ -244,7 +270,7 @@ end;
 
 function Block(Parent: TWinControl; Color: TColor): TPanel;
 begin
-  Result := TPanel.Create(WizardForm);
+  Result := TPanel.Create(Host);
   Result.Parent := Parent;
   Result.BevelOuter := bvNone;
   Result.ParentBackground := False;
@@ -310,23 +336,24 @@ begin
   S := B.Caption;
   StringChangeEx(S, '&', '', True);
   P.Caption := S;
-  Main := (B.Handle = AccentTarget.Handle) or (B.Default and (B.Parent.Handle <> WizardForm.Handle)); { or a question's own }
+  Main := (B.Handle = AccentTarget.Handle) or (B.Default and (B.Parent.Handle <> AccentTarget.Parent.Handle)); { or a question's own }
   Over := B.Enabled and (H = P.Handle) and not Down;
   if not B.Enabled then begin
     E.Color := Line; P.Color := Raised; P.Font.Color := LineStrong;
   end else if Main then begin
-    if Over then P.Color := OrangeHover else P.Color := Orange;
+    if Over then P.Color := MainHover else P.Color := MainColor;
     E.Color := P.Color; P.Font.Color := Ink;
   end else begin
     if Over then P.Color := Line else P.Color := Hovered;
     E.Color := LineStrong; P.Font.Color := TextMain;
   end;
   if Main and B.Enabled then P.Font.Style := [fsBold] else P.Font.Style := [];
-  if (E.Left <> B.Left - 2) or (E.Top <> B.Top - 2) or (E.Width <> B.Width + 4) then begin
+  if (E.Left <> B.Left - 2) or (E.Top <> B.Top - 2) or (E.Width <> B.Width + 4) or (E.Handle <> Faces[I].Rounded) then begin
     E.SetBounds(B.Left - 2, B.Top - 2, B.Width + 4, B.Height + 4);
     P.SetBounds(1, 1, E.Width - 2, E.Height - 2);
     RoundCorners(E);
     RoundCorners(P);
+    Faces[I].Rounded := E.Handle;
     E.BringToFront;
   end;
   E.Visible := B.Visible;
@@ -342,14 +369,14 @@ procedure SetAccent(B: TNewButton);
 begin
   AccentTarget := B;
   PaintFaces;
-  if B.Visible and B.Enabled then WizardForm.ActiveControl := B;
+  if B.Visible and B.Enabled then Host.ActiveControl := B;
   FirstFocus := 0;
 end;
 
 procedure HideRing;
 begin
   Ring.Visible := False;
-  Ring.Parent := WizardForm;
+  Ring.Parent := Host;
 end;
 
 // An orange ring with a small gap, as in the panel.
@@ -383,7 +410,7 @@ begin
         RingAround(Faces[I].Edge);
         Exit;
       end;
-    if (GetArrayLength(Rows) > 0) and (F = WizardForm.TasksList.Handle) then begin
+    if GetArrayLength(Rows) > 0 then if F = WizardForm.TasksList.Handle then begin
       Item := WizardForm.TasksList.ItemIndex;
       if Item < 0 then begin
         Item := 0;
@@ -462,7 +489,7 @@ begin
   end;
 end;
 
-// True = go ahead; the orange button (also Enter and Esc) keeps going.
+// True = go ahead; the orange button (also Enter and Esc) keeps going. Without Yes it is a plain message.
 function Ask(Title, Body, Yes, No: String): Boolean;
 var F: TSetupForm; T: TNewStaticText; B: TNewButton; P: TPanel; N: Integer;
 begin
@@ -483,9 +510,11 @@ begin
     Text(T, 24, 22, 352, 26, 13, True, TextMain);
     T := TNewStaticText.Create(F); T.Parent := P; T.Caption := Body;
     Text(T, 24, 54, 352, 56, 10, False, TextSoft);
-    B := TNewButton.Create(F); B.Parent := P; B.Caption := Yes; B.ModalResult := mrOk;
-    PlaceButton(B, 126, ScaleY(124), 122);
-    AddFace(B);
+    if Yes <> '' then begin
+      B := TNewButton.Create(F); B.Parent := P; B.Caption := Yes; B.ModalResult := mrOk;
+      PlaceButton(B, 126, ScaleY(124), 122);
+      AddFace(B);
+    end;
     B := TNewButton.Create(F); B.Parent := P; B.Caption := No; B.ModalResult := mrCancel; B.Default := True; B.Cancel := True;
     PlaceButton(B, 256, ScaleY(124), 120);
     AddFace(B);
@@ -518,7 +547,7 @@ end;
 
 function TopButton(X: Integer; Glyph: String): TPanel;
 begin
-  Result := Block(WizardForm, Bg);
+  Result := Block(Host, Bg);
   Result.SetBounds(ScaleX(X), ScaleY(12), ScaleX(28), ScaleY(26));
   Result.Font.Name := 'Segoe MDL2 Assets';
   Result.Font.Size := 8;
@@ -529,12 +558,13 @@ end;
 
 procedure MinClick(Sender: TObject);
 begin
-  PostMessageW(WizardForm.Handle, WM_SYSCOMMAND, $F020, 0);
+  PostMessageW(Host.Handle, WM_SYSCOMMAND, $F020, 0);
 end;
 
 procedure CloseClick(Sender: TObject);
 begin
-  if WizardForm.CurPageID = wpFinished then Click(WizardForm.NextButton)
+  if Uninstalling then Click(UOther)
+  else if WizardForm.CurPageID = wpFinished then Click(WizardForm.NextButton)
   else Click(WizardForm.CancelButton);
 end;
 
@@ -545,7 +575,8 @@ begin
   GetCursorPos(P);
   H := WindowFromPoint(P.X, P.Y);
   if H = MinBtn.Handle then MinBtn.Color := Hovered else MinBtn.Color := Bg;
-  CloseBtn.Enabled := not Busy and (WizardForm.CancelButton.Enabled or (WizardForm.CurPageID = wpFinished));
+  if Uninstalling then CloseBtn.Enabled := not Busy
+  else CloseBtn.Enabled := not Busy and (WizardForm.CancelButton.Enabled or (WizardForm.CurPageID = wpFinished));
   if CloseBtn.Enabled then CloseBtn.Font.Color := TextFaint else CloseBtn.Font.Color := LineStrong;
   if (H = CloseBtn.Handle) and CloseBtn.Enabled then CloseBtn.Color := Hovered else CloseBtn.Color := Bg;
   Down := GetAsyncKeyState(1) >= $8000;
@@ -557,9 +588,9 @@ begin
       Rows[I].Color := Hovered;
     end;
   ShowFocus(Down and not WasDown);
-  if Down and not WasDown and (H = Strip.Handle) then begin
+  if Down and not WasDown and (H = DragArea) then begin
     ReleaseCapture;
-    PostMessageW(WizardForm.Handle, WM_SYSCOMMAND, $F012, 0);
+    PostMessageW(Host.Handle, WM_SYSCOMMAND, $F012, 0);
   end;
   WasDown := Down;
 end;
@@ -572,6 +603,8 @@ begin
   for I := 0 to GetArrayLength(Marks) - 1 do begin
     if WizardForm.TasksList.Checked[I] then F := 'on.png' else F := 'off.png';
     Marks[I].PngImage.LoadFromFile(ExpandConstant('{tmp}\') + F);
+    Change[I].Enabled := WizardForm.TasksList.Checked[I];
+    if Change[I].Enabled then Paths[I].Font.Color := TextFaint else Paths[I].Font.Color := LineStrong;
   end;
 end;
 
@@ -596,13 +629,61 @@ begin
   Toggle(TLabel(Sender).Tag);
 end;
 
+procedure PathClick(Sender: TObject);
+begin
+  Toggle(TNewStaticText(Sender).Tag);
+end;
+
+procedure ShowPath(Row: Integer);
+begin
+  Paths[Row].Caption := MinimizePathName(ToolDir[RowTool[Row]], Paths[Row].Font, Paths[Row].Width);
+end;
+
+// The tool always gets a folder of its own, so nothing else is ever mixed with it or removed with it.
+procedure ChangeClick(Sender: TObject);
+var Row, I: Integer; Dir, App: String; New, Ok: Boolean;
+begin
+  Row := TNewButton(Sender).Tag;
+  I := RowTool[Row];
+  Dir := ExtractFileDir(ToolDir[I]);
+  while not DirExists(Dir) and (ExtractFileDir(Dir) <> Dir) do Dir := ExtractFileDir(Dir);
+#ifdef Demo
+  if ExpandConstant('{param:pick}') <> '' then begin
+    Dir := ExpandConstant('{param:pick}');
+    Ok := True;
+  end else
+#endif
+  Ok := BrowseForFolder('Choose where ' + ToolName[I] + ' goes. It gets its own folder there.', Dir, True);
+  if not Ok then Exit;
+  Dir := RemoveBackslashUnlessRoot(Dir);
+  if CompareText(ExtractFileName(Dir), ToolName[I]) <> 0 then Dir := AddBackslash(Dir) + ToolName[I];
+  App := AddBackslash(ExpandConstant('{app}'));
+  if CompareText(Copy(AddBackslash(Dir), 1, Length(App)), App) = 0 then begin
+    Ask('Choose another folder', 'That folder belongs to Stock Browser. Removing Stock Browser would remove ' + ToolName[I] + ' too.', '', 'OK');
+    Exit;
+  end;
+  New := not DirExists(Dir);
+  if New then begin
+    if not ForceDirectories(Dir) then begin
+      Ask('Choose another folder', 'Nothing can be saved in that folder.', '', 'OK');
+      Exit;
+    end;
+    RemoveDir(Dir);
+  end;
+  ToolDir[I] := Dir;
+  ShowPath(Row);
+end;
+
 procedure AddRows;
-var I: Integer; P: TPanel; L: TNewCheckListBox; T: TLabel;
+var I, N: Integer; P: TPanel; L: TNewCheckListBox; T: TLabel;
 begin
   L := WizardForm.TasksList;
   L.Top := ScaleY(4); { Setup moves it up; the focus ring needs the room }
   SetArrayLength(Marks, L.Items.Count);
   SetArrayLength(Rows, L.Items.Count);
+  SetArrayLength(Paths, L.Items.Count);
+  SetArrayLength(Change, L.Items.Count);
+  SetArrayLength(RowTool, L.Items.Count);
   for I := 0 to L.Items.Count - 1 do begin
     P := Block(L.Parent, Bg);
     P.SetBounds(L.Left, L.Top + I * L.MinItemHeight, L.Width, L.MinItemHeight - 2);
@@ -614,7 +695,7 @@ begin
     Marks[I].Parent := P;
     Marks[I].Stretch := True;
     Marks[I].Tag := I;
-    Marks[I].SetBounds(ScaleX(8), (P.Height - ScaleY(16)) / 2, ScaleX(16), ScaleY(16));
+    Marks[I].SetBounds(ScaleX(8), ScaleY(4), ScaleX(16), ScaleY(16));
     Marks[I].OnClick := @MarkClick;
     T := TLabel.Create(WizardForm);
     T.Parent := P;
@@ -623,9 +704,26 @@ begin
     T.Font.Color := TextMain;
     T.Caption := L.ItemCaption[I];
     T.Left := ScaleX(31);
-    T.Top := (P.Height - T.Height) / 2;
+    T.Top := ScaleY(3);
     T.Tag := I;
     T.OnClick := @LabelClick;
+    for N := 0 to 2 do if Pos(ToolName[N], L.ItemCaption[I]) = 1 then RowTool[I] := N;
+    Paths[I] := TNewStaticText.Create(WizardForm);
+    Paths[I].Parent := P;
+    Text(Paths[I], 31, 20, 385, 15, 8, False, TextFaint);
+    Paths[I].WordWrap := False;
+    Paths[I].ShowAccelChar := False;
+    Paths[I].Tag := I;
+    Paths[I].OnClick := @PathClick;
+    ShowPath(I);
+    Change[I] := TNewButton.Create(WizardForm);
+    Change[I].Parent := L.Parent;
+    Change[I].Caption := 'Change';
+    Change[I].Tag := I;
+    Change[I].OnClick := @ChangeClick;
+    PlaceButton(Change[I], 464, P.Top + ScaleY(6), 72);
+    Change[I].Height := ScaleY(26) - 4;
+    AddFace(Change[I]);
   end;
   L.OnClickCheck := @SyncMarks;
   SyncMarks(nil);
@@ -761,9 +859,12 @@ begin
   ToolTask[0] := 'ffmpeg'; ToolName[0] := 'ffmpeg'; ToolId[0] := 'Gyan.FFmpeg';
   ToolTask[1] := 'ytdlp'; ToolName[1] := 'yt-dlp'; ToolId[1] := 'yt-dlp.yt-dlp';
   ToolTask[2] := 'deno'; ToolName[2] := 'Deno'; ToolId[2] := 'DenoLand.Deno';
+  for Y := 0 to 2 do ToolDir[Y] := ExpandConstant('{localappdata}\Programs\') + ToolName[Y];
   NoTools := HasTool('ffmpeg') and HasTool('yt-dlp') and HasTool('deno');
 
   W := WizardForm;
+  Host := W;
+  MainColor := Orange; MainHover := OrangeHover;
   ExtractTemporaryFile('back.png'); ExtractTemporaryFile('unlit.png');
   ExtractTemporaryFile('warn.png'); ExtractTemporaryFile('stop.png');
   ExtractTemporaryFile('on.png'); ExtractTemporaryFile('off.png');
@@ -785,15 +886,15 @@ begin
   Text(W.FinishedLabel, 36, 116, 530, 100, 10, False, TextSoft);
 
   W.WizardSmallBitmapImage.Visible := False;
-  W.MainPanel.Height := ScaleY(100);
-  Text(W.PageNameLabel, 36, 26, 520, 36, 18, True, TextMain);
-  Text(W.PageDescriptionLabel, 36, 64, 520, 24, 10, False, TextSoft);
-  W.InnerNotebook.SetBounds(ScaleX(24), ScaleY(100), ScaleX(540), ScaleY(134)); { room for the focus ring }
+  W.MainPanel.Height := ScaleY(86);
+  Text(W.PageNameLabel, 36, 12, 520, 36, 18, True, TextMain);
+  Text(W.PageDescriptionLabel, 36, 50, 520, 24, 10, False, TextSoft);
+  W.InnerNotebook.SetBounds(ScaleX(24), ScaleY(86), ScaleX(540), ScaleY(130)); { room for the focus ring }
   W.SelectTasksLabel.Visible := False;
-  W.TasksList.SetBounds(ScaleX(4), ScaleY(4), ScaleX(328), ScaleY(110));
+  W.TasksList.SetBounds(ScaleX(4), ScaleY(4), ScaleX(436), ScaleY(120));
   W.TasksList.Font.Name := 'Inter';
   W.TasksList.Font.Size := 10;
-  W.TasksList.MinItemHeight := ScaleY(30);
+  W.TasksList.MinItemHeight := ScaleY(40);
 
   Text(W.StatusLabel, 12, 8, 520, 22, 10, False, TextMain);
   W.FilenameLabel.Visible := False;
@@ -820,7 +921,8 @@ begin
   RingGap := Block(Ring, Bg);
 
   Strip := Block(W, Bg);
-  Strip.SetBounds(0, 0, W.Width, ScaleY(48));
+  Strip.SetBounds(0, 0, W.Width, ScaleY(44));
+  DragArea := Strip.Handle;
   MinBtn := TopButton(526, #$E921);
   MinBtn.OnClick := @MinClick;
   CloseBtn := TopButton(556, #$E8BB);
@@ -879,4 +981,169 @@ begin
   LinkResolve;
   for I := 0 to 2 do Wanted[I] := WizardIsTaskSelected(ToolTask[I]);
   InstallTools(WizardForm.StatusLabel);
+end;
+
+{ ---------- The uninstaller's own window: the installer's opposite ---------- }
+
+procedure UShow(Title, Body, Main, Other: String; Color, Hover: TColor);
+begin
+  UTitle.Caption := Title;
+  UBody.Caption := Body;
+  UMain.Caption := Main;
+  UMain.Visible := Main <> '';
+  UOther.Caption := Other;
+  if Main = '' then PlaceButton(UOther, 32, UMain.Top - 2, 108) else PlaceButton(UOther, 148, UMain.Top - 2, 108);
+  MainColor := Color; MainHover := Hover;
+  if Main = '' then AccentTarget := UOther else AccentTarget := UMain;
+  PaintFaces;
+  if UOther.Visible then Host.ActiveControl := UOther; { the safe choice }
+  FirstFocus := 0;
+end;
+
+procedure BuildUninstaller;
+var P: TPanel; F: TSetupForm; Pic: String;
+begin
+  Uninstalling := True;
+  { The panel's files are about to go: use copies, and keep the pictures in memory. }
+  if CopyFile(ExpandConstant('{app}\fonts\Inter.ttf'), ExpandConstant('{tmp}\Inter.ttf'), False) then
+    AddFontResourceEx(ExpandConstant('{tmp}\Inter.ttf'), $10, 0);
+  F := CreateCustomForm(ScaleX(440), ScaleY(412), False, False);
+  Host := F;
+  F.BorderStyle := bsNone;
+  F.Caption := 'Remove Stock Browser';
+  F.Color := Bg;
+  F.CenterOnShow := False;
+  F.Position := poDesigned;
+  F.SetBounds((GetSystemMetrics(0) - ScaleX(440)) / 2, (GetSystemMetrics(1) - ScaleY(412)) / 2, ScaleX(440), ScaleY(412));
+#ifdef Demo
+  if ExpandConstant('{param:show}') = '' then F.Left := -4000;
+#endif
+  SetWindowLongW(F.Handle, -20, GetWindowLongW(F.Handle, -20) or $40000); { on the taskbar }
+  Frame(F.Handle);
+  UImage := TBitmapImage.Create(F);
+  UImage.Parent := F;
+  UImage.Stretch := True;
+  UImage.SetBounds(0, 0, ScaleX(440), ScaleY(196));
+  Pic := ExpandConstant('{app}\img\remove.png');
+  if FileExists(Pic) then UImage.PngImage.LoadFromFile(Pic);
+  Pic := ExpandConstant('{app}\img\removed.png');
+  if FileExists(Pic) then begin
+    RemovedPng := TPngImage.Create;
+    RemovedPng.LoadFromFile(Pic);
+  end;
+  P := Block(F, Bg);
+  P.SetBounds(0, ScaleY(196), ScaleX(440), ScaleY(216));
+  UTitle := TNewStaticText.Create(F); UTitle.Parent := P;
+  Text(UTitle, 32, 8, 380, 36, 16, True, TextMain);
+  UBody := TNewStaticText.Create(F); UBody.Parent := P;
+  Text(UBody, 32, 46, 376, 108, 10, False, TextSoft);
+  UBody.ShowAccelChar := False;
+  Track := Block(P, Line);
+  Track.SetBounds(ScaleX(32), ScaleY(60), ScaleX(376), ScaleY(4));
+  Track.Visible := False;
+  Fill := Block(Track, Red);
+  Fill.SetBounds(0, 0, Track.Width, ScaleY(4));
+  UMain := TNewButton.Create(F); UMain.Parent := P; UMain.ModalResult := mrOk;
+  PlaceButton(UMain, 32, ScaleY(158), 108);
+  UOther := TNewButton.Create(F); UOther.Parent := P; UOther.ModalResult := mrCancel; UOther.Cancel := True;
+  PlaceButton(UOther, 148, ScaleY(158), 108);
+  AccentTarget := UMain;
+  AddFace(UMain); AddFace(UOther);
+  Ring := Block(F, Orange);
+  Ring.Visible := False;
+  RingGap := Block(Ring, Bg);
+  MinBtn := TopButton(370, #$E921);
+  MinBtn.OnClick := @MinClick;
+  CloseBtn := TopButton(400, #$E8BB);
+  CloseBtn.OnClick := @CloseClick;
+  DragArea := F.Handle;
+  Timer := SetTimer(0, 0, 60, CreateCallback(@MouseTimer));
+end;
+
+// A loaded file cannot be opened for writing: then the panel is still open and would stay half removed.
+function PanelOpen: Boolean;
+var F: TFileStream; Name: String;
+begin
+  Result := False;
+  Name := ExpandConstant('{app}\WorkflowIntegration.node');
+  if FileExists(Name) then
+    try
+      F := TFileStream.Create(Name, fmOpenReadWrite or fmShareExclusive);
+      F.Free;
+    except
+      Result := True;
+    end;
+#ifdef Demo
+  Result := Fake('open');
+#endif
+end;
+
+function InitializeUninstall: Boolean;
+var Code: Integer; More: String;
+begin
+  Result := True;
+  if ExpandConstant('{param:ui}') <> '1' then begin
+    if UninstallSilent then Exit;
+    { Windows' own question and progress window cannot be restyled, so the silent uninstaller runs behind ours. }
+#ifdef Demo
+    More := ' /state=' + ExpandConstant('{param:state}') + ' /fails=' + ExpandConstant('{param:fails}') + ' /show=' + ExpandConstant('{param:show}');
+#endif
+    Result := not Exec(ExpandConstant('{uninstallexe}'), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ui=1' + More, '', SW_SHOW, ewNoWait, Code);
+    Exit;
+  end;
+  BuildUninstaller;
+  UShow('Remove Stock Browser?', 'The panel leaves DaVinci Resolve.'#13#10#13#10'Your library, downloads, settings and API keys stay. So do ffmpeg, yt-dlp and Deno.', 'Remove', 'Keep it', Red, RedHover);
+  repeat
+    Result := Host.ShowModal = mrOk;
+    if not Result then Exit;
+    if not PanelOpen then Break;
+    UShow('Stock Browser is still open', 'Close its window in DaVinci Resolve, or close Resolve, then try again.'#13#10#13#10'Nothing has been removed yet.', 'Try again', 'Keep it', Orange, OrangeHover);
+  until False;
+  Busy := True;
+  UShow('Removing', '', '', '', Red, RedHover);
+  UOther.Visible := False;
+  PaintFaces;
+  UBody.Visible := False;
+  Track.Visible := True;
+  Host.Show;
+  Host.Update;
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  if Uninstalling and (Step = usPostUninstall) then Removed := True;
+end;
+
+procedure DeinitializeUninstall;
+var I, Code: Integer; App: String; Left: Boolean;
+begin
+  if not Uninstalling then Exit;
+  if Removed then begin
+    { The installer's bar fills up; this one runs empty. }
+    for I := 20 downto 0 do begin
+      SetBar(I * 5);
+      Host.Update;
+      Sleep(15);
+    end;
+    App := ExpandConstant('{app}');
+    Left := FileExists(App + '\main.js') or FileExists(App + '\WorkflowIntegration.node');
+#ifdef Demo
+    if Fake('left') then Left := True;
+#endif
+    Track.Visible := False;
+    UBody.Visible := True;
+    UOther.Visible := True;
+    Busy := False;
+    if Left then
+      UShow('Some files are left', 'Windows could not delete everything. Close DaVinci Resolve, then delete this folder:'#13#10 + App, 'Open folder', 'Close', Orange, OrangeHover)
+    else begin
+      if RemovedPng <> nil then UImage.PngImage := RemovedPng;
+      UShow('Stock Browser is removed', 'Your library, downloads and settings are still here.'#13#10#13#10'Install Stock Browser again and everything comes back.', '', 'Close', Orange, OrangeHover);
+    end;
+    Host.Hide;
+    if Host.ShowModal = mrOk then ShellExec('open', App, '', '', SW_SHOW, ewNoWait, Code);
+  end;
+  KillTimer(0, Timer);
+  RemoveFontResourceEx(ExpandConstant('{tmp}\Inter.ttf'), $10, 0);
+  Host.Free;
 end;

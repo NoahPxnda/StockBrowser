@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
         await run(`document.querySelector('#settingsBtn').click(); 0`);
         await until(shown, 'C:\\Users\\you\\AppData\\Roaming\\StockBrowser\\libraries\\0d1738b8ec86');
         if (shots) {
-            await run(`document.querySelector('[data-page="places"]')?.click(); document.querySelector('#indexPath').scrollIntoView({ block: 'center' }); 0`);
+            await run(`document.querySelector('[data-tab="places"]').click(); document.querySelector('#indexPath').scrollIntoView({ block: 'center' }); 0`);
             for (let i = 0; i < 2; i++) { await new Promise(done => setTimeout(done, 350)); fs.writeFileSync(path.join(shots, 'folders.png'), (await page.capturePage()).toPNG()); }
         }
 

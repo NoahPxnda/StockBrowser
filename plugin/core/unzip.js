@@ -140,7 +140,7 @@ function extractAll(zipPath, dir) {
     const written = [];
     let expandedTotal = 0;
     for (const e of entries(buf)) {
-        if (e.name.endsWith('/')) continue;
+        if (/[\\/]$/.test(e.name)) continue;
         const dest = path.resolve(root, e.name);
         if (!dest.startsWith(root + path.sep)) throw new Error(`Refusing a file outside the update folder: ${e.name}`);
         fs.mkdirSync(path.dirname(dest), { recursive: true });

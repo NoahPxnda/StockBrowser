@@ -47,7 +47,14 @@ if ($Repo) {
 # The update zip (same files as the installer).
 $zip = Join-Path $dist $zipName
 if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+# Files only, with forward slashes: Compress-Archive adds folders as "name\", which panels up to 1.4.1 cannot unpack.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+    Get-ChildItem $stage -Recurse -File | ForEach-Object {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $_.FullName.Substring($stage.Length + 1).Replace('\', '/'))
+    }
+} finally { $archive.Dispose() }
 $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 if ($Repo) {
     Write-Json ([ordered]@{

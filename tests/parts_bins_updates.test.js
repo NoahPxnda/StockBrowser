@@ -186,6 +186,12 @@ test('updates: a feed without a checksum or with a bad version is refused; a zip
     fs.writeFileSync(zipFile, zipOf({ '../evil.js': 'x' }));
     assert.throws(() => extractAll(zipFile, path.join(tempDir(), 'out')), /outside/);
 
+    // Windows PowerShell writes a folder without files of its own as "name\\": a folder, not an empty file.
+    fs.writeFileSync(zipFile, zipOf({ 'updates\\media\\': '', 'updates\\media\\v1\\a.png': 'p' }));
+    const unpacked = path.join(tempDir(), 'out');
+    extractAll(zipFile, unpacked);
+    assert.equal(fs.readFileSync(path.join(unpacked, 'updates/media/v1/a.png'), 'utf8'), 'p');
+
     // A copy that fails halfway puts the old files back.
     fs.writeFileSync(path.join(dir, 'a.js'), 'old-a');
     fs.mkdirSync(path.join(dir, 'b.js')); // a folder where a file must go: the copy of b.js fails

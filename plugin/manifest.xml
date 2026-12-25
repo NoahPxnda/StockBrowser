@@ -3,7 +3,7 @@
     <Plugin>
         <Id>com.noahp.stockbrowser</Id>
         <Name>Stock Browser</Name>
-        <Version>1.4.1</Version>
+        <Version>1.4.2</Version>
         <Description>Search, preview and add free stock media to your timeline: videos, images, textures, GIFs, sound effects and music from many free sites, YouTube and your own folders</Description>
         <FilePath>main.js</FilePath>
     </Plugin>

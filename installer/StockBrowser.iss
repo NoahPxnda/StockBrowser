@@ -108,13 +108,23 @@ const
   { The panel's colours (plugin\css\app.css), as $BBGGRR }
   Bg = $141212; Raised = $242020; Hovered = $2C2727; Line = $3C3434; LineStrong = $4C4444;
   TextMain = $EFECEC; TextSoft = $B9B0B0; TextFaint = $988E8E; Orange = $3F74E8; OrangeHover = $669AFF; Ink = $060D1A;
-  WM_SYSCOMMAND = $112; BM_CLICK = $F5;
+  WM_SYSCOMMAND = $112; WM_COMMAND = $111;
+
+type
+  TFace = record
+    Button: TNewButton;
+    Edge, Fill: TPanel;
+  end;
 
 var
-  Accent, Track, Fill, MinBtn, CloseBtn, Strip, Cover: TPanel;
+  Track, Fill, MinBtn, CloseBtn, Strip, Cover, Ring, RingGap: TPanel;
   CoverImage: TBitmapImage;
-  AccentTarget, Again, AskKeep: TNewButton;
+  AccentTarget, Again: TNewButton;
+  Faces: array of TFace;
+  Rows: array of TPanel;
   Marks: array of TBitmapImage;
+  FirstFocus: HWND;
+  Keyboard: Boolean;
   WasDown, Busy, Blocked, Linked, NoTools: Boolean;
   Timer: LongWord;
   ToolTask, ToolName, ToolId: array[0..2] of String;
@@ -132,6 +142,7 @@ function KillTimer(Wnd, Id: LongWord): BOOL; external 'KillTimer@user32.dll stdc
 function GetCursorPos(var P: TPoint): BOOL; external 'GetCursorPos@user32.dll stdcall';
 function WindowFromPoint(X, Y: Integer): HWND; external 'WindowFromPoint@user32.dll stdcall';
 function GetAsyncKeyState(Key: Integer): Word; external 'GetAsyncKeyState@user32.dll stdcall';
+function GetFocus: HWND; external 'GetFocus@user32.dll stdcall';
 function ReleaseCapture: BOOL; external 'ReleaseCapture@user32.dll stdcall';
 function PostMessageW(Wnd: HWND; Msg, W, L: LongWord): BOOL; external 'PostMessageW@user32.dll stdcall';
 function GetDCEx(Wnd: HWND; Rgn, Flags: LongWord): LongWord; external 'GetDCEx@user32.dll stdcall';
@@ -258,41 +269,131 @@ begin
   L.Font.Color := Color;
 end;
 
-procedure PlaceButton(B: TNewButton; X: Integer);
+// The real button is a little smaller than its face, so its Windows look (blue when focused) never shows at the corners.
+procedure PlaceButton(B: TNewButton; X, Y, W: Integer);
 begin
   B.Font.Name := 'Inter';
-  B.SetBounds(ScaleX(X), WizardForm.ClientHeight - ScaleY(50), ScaleX(92), ScaleY(30));
-  B.BringToFront;
+  B.SetBounds(ScaleX(X) + 2, Y + 2, ScaleX(W) - 4, ScaleY(30) - 4);
 end;
 
-// The orange face of a real button; the button stays underneath for the keyboard and screen readers.
-function OrangeFace(Parent: TWinControl; B: TNewButton): TPanel;
+// Mouse clicks do not move the keyboard focus, so the focus ring stays a keyboard thing.
+procedure Click(B: TNewButton);
 begin
-  Result := Block(Parent, Orange);
-  Result.SetBounds(B.Left, B.Top, B.Width, B.Height);
-  Result.Font.Name := 'Inter';
-  Result.Font.Color := Ink;
-  Result.Font.Style := [fsBold];
-  Result.Caption := B.Caption;
-  RoundCorners(Result);
+  if B.Enabled then PostMessageW(B.Parent.Handle, WM_COMMAND, 0, B.Handle);
 end;
 
-procedure AccentClick(Sender: TObject);
+procedure FaceClick(Sender: TObject);
 begin
-  PostMessageW(AccentTarget.Handle, BM_CLICK, 0, 0);
+  Click(Faces[TPanel(Sender).Tag].Button);
+end;
+
+// The visible face of a real button; the button stays underneath for the keyboard and screen readers.
+procedure AddFace(B: TNewButton);
+var I: Integer;
+begin
+  I := GetArrayLength(Faces);
+  SetArrayLength(Faces, I + 1);
+  Faces[I].Button := B;
+  Faces[I].Edge := Block(B.Parent, LineStrong);
+  Faces[I].Edge.Width := 0;
+  Faces[I].Fill := Block(Faces[I].Edge, Hovered);
+  Faces[I].Fill.Font.Name := 'Inter';
+  Faces[I].Fill.Tag := I;
+  Faces[I].Fill.OnClick := @FaceClick;
+end;
+
+// Orange for the main button, grey for the others. H = the window under the mouse.
+procedure PaintFace(I: Integer; H: HWND; Down: Boolean);
+var B: TNewButton; E, P: TPanel; S: String; Main, Over: Boolean;
+begin
+  B := Faces[I].Button; E := Faces[I].Edge; P := Faces[I].Fill;
+  S := B.Caption;
+  StringChangeEx(S, '&', '', True);
+  P.Caption := S;
+  Main := (B.Handle = AccentTarget.Handle) or (B.Default and (B.Parent.Handle <> WizardForm.Handle)); { or a question's own }
+  Over := B.Enabled and (H = P.Handle) and not Down;
+  if not B.Enabled then begin
+    E.Color := Line; P.Color := Raised; P.Font.Color := LineStrong;
+  end else if Main then begin
+    if Over then P.Color := OrangeHover else P.Color := Orange;
+    E.Color := P.Color; P.Font.Color := Ink;
+  end else begin
+    if Over then P.Color := Line else P.Color := Hovered;
+    E.Color := LineStrong; P.Font.Color := TextMain;
+  end;
+  if Main and B.Enabled then P.Font.Style := [fsBold] else P.Font.Style := [];
+  if (E.Left <> B.Left - 2) or (E.Top <> B.Top - 2) or (E.Width <> B.Width + 4) then begin
+    E.SetBounds(B.Left - 2, B.Top - 2, B.Width + 4, B.Height + 4);
+    P.SetBounds(1, 1, E.Width - 2, E.Height - 2);
+    RoundCorners(E);
+    RoundCorners(P);
+    E.BringToFront;
+  end;
+  E.Visible := B.Visible;
+end;
+
+procedure PaintFaces;
+var I: Integer;
+begin
+  for I := 0 to GetArrayLength(Faces) - 1 do PaintFace(I, 0, False);
 end;
 
 procedure SetAccent(B: TNewButton);
-var S: String;
 begin
   AccentTarget := B;
-  S := B.Caption;
-  StringChangeEx(S, '&', '', True);
-  Accent.Caption := S;
-  Accent.Left := B.Left;
-  Accent.Visible := B.Visible and B.Enabled;
-  Accent.BringToFront;
-  if Accent.Visible then WizardForm.ActiveControl := B;
+  PaintFaces;
+  if B.Visible and B.Enabled then WizardForm.ActiveControl := B;
+  FirstFocus := 0;
+end;
+
+procedure HideRing;
+begin
+  Ring.Visible := False;
+  Ring.Parent := WizardForm;
+end;
+
+// An orange ring with a small gap, as in the panel.
+procedure RingAround(P: TPanel);
+begin
+  if Ring.Visible and (Ring.Parent.Handle = P.Parent.Handle) and (Ring.Left = P.Left - 3) and (Ring.Top = P.Top - 3) and (Ring.Width = P.Width + 6) then Exit;
+  Ring.Parent := P.Parent;
+  Ring.SetBounds(P.Left - 3, P.Top - 3, P.Width + 6, P.Height + 6);
+  RingGap.SetBounds(2, 2, P.Width + 2, P.Height + 2);
+  RoundCorners(Ring);
+  RoundCorners(RingGap);
+  Ring.Visible := True;
+  Ring.BringToFront;
+  P.BringToFront;
+end;
+
+// The ring shows once the keyboard moves the focus, and goes away with a mouse click.
+procedure ShowFocus(Clicked: Boolean);
+var F: HWND; I, Item: Integer;
+begin
+  F := GetFocus;
+  if Clicked then begin
+    Keyboard := False;
+    FirstFocus := 0;
+  end else if (FirstFocus = 0) or (F = 0) then begin
+    if F <> 0 then FirstFocus := F;
+  end else if F <> FirstFocus then Keyboard := True;
+  if Keyboard and (F <> 0) then begin
+    for I := 0 to GetArrayLength(Faces) - 1 do
+      if (F = Faces[I].Button.Handle) and Faces[I].Button.Visible then begin
+        RingAround(Faces[I].Edge);
+        Exit;
+      end;
+    if (GetArrayLength(Rows) > 0) and (F = WizardForm.TasksList.Handle) then begin
+      Item := WizardForm.TasksList.ItemIndex;
+      if Item < 0 then begin
+        Item := 0;
+        WizardForm.TasksList.ItemIndex := 0;
+      end;
+      RingAround(Rows[Item]);
+      Exit;
+    end;
+  end;
+  if Ring.Visible then HideRing;
 end;
 
 procedure Art(Lit: Boolean);
@@ -361,15 +462,11 @@ begin
   end;
 end;
 
-procedure KeepClick(Sender: TObject);
-begin
-  PostMessageW(AskKeep.Handle, BM_CLICK, 0, 0);
-end;
-
 // True = go ahead; the orange button (also Enter and Esc) keeps going.
 function Ask(Title, Body, Yes, No: String): Boolean;
-var F: TSetupForm; T: TNewStaticText; B: TNewButton; P: TPanel;
+var F: TSetupForm; T: TNewStaticText; B: TNewButton; P: TPanel; N: Integer;
 begin
+  N := GetArrayLength(Faces);
   F := CreateCustomForm(ScaleX(400), ScaleY(176), False, False);
   try
     F.BorderStyle := bsNone;
@@ -387,18 +484,22 @@ begin
     T := TNewStaticText.Create(F); T.Parent := P; T.Caption := Body;
     Text(T, 24, 54, 352, 56, 10, False, TextSoft);
     B := TNewButton.Create(F); B.Parent := P; B.Caption := Yes; B.ModalResult := mrOk;
-    B.Font.Name := 'Inter';
-    B.SetBounds(ScaleX(126), ScaleY(124), ScaleX(122), ScaleY(30));
+    PlaceButton(B, 126, ScaleY(124), 122);
+    AddFace(B);
     B := TNewButton.Create(F); B.Parent := P; B.Caption := No; B.ModalResult := mrCancel; B.Default := True; B.Cancel := True;
-    B.Font.Name := 'Inter';
-    B.SetBounds(ScaleX(256), ScaleY(124), ScaleX(120), ScaleY(30));
+    PlaceButton(B, 256, ScaleY(124), 120);
+    AddFace(B);
     F.ActiveControl := B;
-    AskKeep := B;
-    OrangeFace(P, B).OnClick := @KeepClick;
+    HideRing;
     ShowCover;
+    PaintFaces;
+    FirstFocus := 0;
     Result := F.ShowModal = mrOk;
   finally
     Cover.Visible := False;
+    HideRing; { it must not go down with the question }
+    SetArrayLength(Faces, N);
+    FirstFocus := 0;
     F.Free;
   end;
 end;
@@ -433,13 +534,13 @@ end;
 
 procedure CloseClick(Sender: TObject);
 begin
-  if WizardForm.CurPageID = wpFinished then PostMessageW(WizardForm.NextButton.Handle, BM_CLICK, 0, 0)
-  else PostMessageW(WizardForm.CancelButton.Handle, BM_CLICK, 0, 0);
+  if WizardForm.CurPageID = wpFinished then Click(WizardForm.NextButton)
+  else Click(WizardForm.CancelButton);
 end;
 
 // Highlights, and dragging the window by its empty top strip: Pascal Script has no mouse events.
 procedure MouseTimer(Wnd, Msg, Id, Time: LongWord);
-var P: TPoint; H: HWND; Down: Boolean;
+var P: TPoint; H: HWND; Down: Boolean; I: Integer;
 begin
   GetCursorPos(P);
   H := WindowFromPoint(P.X, P.Y);
@@ -447,8 +548,15 @@ begin
   CloseBtn.Enabled := not Busy and (WizardForm.CancelButton.Enabled or (WizardForm.CurPageID = wpFinished));
   if CloseBtn.Enabled then CloseBtn.Font.Color := TextFaint else CloseBtn.Font.Color := LineStrong;
   if (H = CloseBtn.Handle) and CloseBtn.Enabled then CloseBtn.Color := Hovered else CloseBtn.Color := Bg;
-  if H = Accent.Handle then Accent.Color := OrangeHover else Accent.Color := Orange;
   Down := GetAsyncKeyState(1) >= $8000;
+  for I := 0 to GetArrayLength(Faces) - 1 do PaintFace(I, H, Down);
+  for I := 0 to GetArrayLength(Rows) - 1 do
+    if H <> Rows[I].Handle then Rows[I].Color := Bg
+    else if Rows[I].Color <> Hovered then begin
+      RoundCorners(Rows[I]); { showing the page drops the ones set before }
+      Rows[I].Color := Hovered;
+    end;
+  ShowFocus(Down and not WasDown);
   if Down and not WasDown and (H = Strip.Handle) then begin
     ReleaseCapture;
     PostMessageW(WizardForm.Handle, WM_SYSCOMMAND, $F012, 0);
@@ -456,7 +564,7 @@ begin
   WasDown := Down;
 end;
 
-{ ---------- The helper tools list: orange checkmarks over the real ones ---------- }
+{ ---------- The helper tools list: own rows over the real ones ---------- }
 
 procedure SyncMarks(Sender: TObject);
 var I: Integer; F: String;
@@ -467,28 +575,57 @@ begin
   end;
 end;
 
-procedure MarkClick(Sender: TObject);
-var I: Integer;
+procedure Toggle(I: Integer);
 begin
-  I := TBitmapImage(Sender).Tag;
   WizardForm.TasksList.Checked[I] := not WizardForm.TasksList.Checked[I];
   SyncMarks(nil);
 end;
 
-procedure AddMarks;
-var I: Integer; P: TPanel; L: TNewCheckListBox;
+procedure RowClick(Sender: TObject);
+begin
+  Toggle(TPanel(Sender).Tag);
+end;
+
+procedure MarkClick(Sender: TObject);
+begin
+  Toggle(TBitmapImage(Sender).Tag);
+end;
+
+procedure LabelClick(Sender: TObject);
+begin
+  Toggle(TLabel(Sender).Tag);
+end;
+
+procedure AddRows;
+var I: Integer; P: TPanel; L: TNewCheckListBox; T: TLabel;
 begin
   L := WizardForm.TasksList;
+  L.Top := ScaleY(4); { Setup moves it up; the focus ring needs the room }
   SetArrayLength(Marks, L.Items.Count);
+  SetArrayLength(Rows, L.Items.Count);
   for I := 0 to L.Items.Count - 1 do begin
     P := Block(L.Parent, Bg);
-    P.SetBounds(L.Left, L.Top + I * L.MinItemHeight, ScaleX(20), L.MinItemHeight);
+    P.SetBounds(L.Left, L.Top + I * L.MinItemHeight, L.Width, L.MinItemHeight - 2);
+    P.Tag := I;
+    P.OnClick := @RowClick;
+    P.BringToFront;
+    Rows[I] := P;
     Marks[I] := TBitmapImage.Create(WizardForm);
     Marks[I].Parent := P;
     Marks[I].Stretch := True;
     Marks[I].Tag := I;
-    Marks[I].SetBounds(0, (P.Height - ScaleY(16)) / 2, ScaleX(16), ScaleY(16));
+    Marks[I].SetBounds(ScaleX(8), (P.Height - ScaleY(16)) / 2, ScaleX(16), ScaleY(16));
     Marks[I].OnClick := @MarkClick;
+    T := TLabel.Create(WizardForm);
+    T.Parent := P;
+    T.Font.Name := 'Inter';
+    T.Font.Size := 10;
+    T.Font.Color := TextMain;
+    T.Caption := L.ItemCaption[I];
+    T.Left := ScaleX(31);
+    T.Top := (P.Height - T.Height) / 2;
+    T.Tag := I;
+    T.OnClick := @LabelClick;
   end;
   L.OnClickCheck := @SyncMarks;
   SyncMarks(nil);
@@ -548,7 +685,7 @@ end;
 procedure ShowResult;
 var I, N: Integer; Names, Lost, Title: String;
 begin
-  WizardForm.NextButton.Left := ScaleX(468); { no Cancel here: the button goes to the edge }
+  PlaceButton(WizardForm.NextButton, 468, WizardForm.CancelButton.Top - 2, 92); { no Cancel here: the button goes to the edge }
   WizardForm.NextButton.Enabled := True;
   WizardForm.NextButton.Caption := SetupMessage(msgButtonFinish);
   Again.Visible := False;
@@ -599,7 +736,7 @@ begin
   try
     Again.Visible := False;
     WizardForm.NextButton.Enabled := False;
-    Accent.Visible := False;
+    PaintFaces;
     Finished('app.png', 'Trying again', '');
     WizardForm.Update;
     if not Linked then LinkResolve;
@@ -619,7 +756,7 @@ begin
 end;
 
 procedure InitializeWizard;
-var W: TWizardForm;
+var W: TWizardForm; Y: Integer;
 begin
   ToolTask[0] := 'ffmpeg'; ToolName[0] := 'ffmpeg'; ToolId[0] := 'Gyan.FFmpeg';
   ToolTask[1] := 'ytdlp'; ToolName[1] := 'yt-dlp'; ToolId[1] := 'yt-dlp.yt-dlp';
@@ -648,35 +785,39 @@ begin
   Text(W.FinishedLabel, 36, 116, 530, 100, 10, False, TextSoft);
 
   W.WizardSmallBitmapImage.Visible := False;
-  W.MainPanel.Height := ScaleY(104);
+  W.MainPanel.Height := ScaleY(100);
   Text(W.PageNameLabel, 36, 26, 520, 36, 18, True, TextMain);
   Text(W.PageDescriptionLabel, 36, 64, 520, 24, 10, False, TextSoft);
-  W.InnerNotebook.SetBounds(ScaleX(36), ScaleY(104), ScaleX(520), ScaleY(130));
+  W.InnerNotebook.SetBounds(ScaleX(24), ScaleY(100), ScaleX(540), ScaleY(134)); { room for the focus ring }
   W.SelectTasksLabel.Visible := False;
-  W.TasksList.SetBounds(0, 0, ScaleX(520), ScaleY(110));
+  W.TasksList.SetBounds(ScaleX(4), ScaleY(4), ScaleX(328), ScaleY(110));
   W.TasksList.Font.Name := 'Inter';
   W.TasksList.Font.Size := 10;
   W.TasksList.MinItemHeight := ScaleY(30);
 
-  Text(W.StatusLabel, 0, 4, 520, 22, 10, False, TextMain);
+  Text(W.StatusLabel, 12, 8, 520, 22, 10, False, TextMain);
   W.FilenameLabel.Visible := False;
   W.ProgressGauge.Visible := False;
   Track := Block(W.InstallingPage, Line);
-  Track.SetBounds(0, ScaleY(34), ScaleX(520), ScaleY(4));
+  Track.SetBounds(ScaleX(12), ScaleY(38), ScaleX(520), ScaleY(4));
   Fill := Block(Track, Orange);
   Fill.SetBounds(0, 0, 0, ScaleY(4));
 
-  PlaceButton(W.BackButton, 268);
-  PlaceButton(W.NextButton, 368);
-  PlaceButton(W.CancelButton, 468);
+  Y := W.ClientHeight - ScaleY(50);
+  PlaceButton(W.BackButton, 268, Y, 92);
+  PlaceButton(W.NextButton, 368, Y, 92);
+  PlaceButton(W.CancelButton, 468, Y, 92);
   Again := TNewButton.Create(W);
   Again.Parent := W;
   Again.Caption := 'Try again';
   Again.OnClick := @AgainClick;
   Again.Visible := False;
-  PlaceButton(Again, 368);
-  Accent := OrangeFace(W, W.NextButton);
-  Accent.OnClick := @AccentClick;
+  PlaceButton(Again, 368, Y, 92);
+  AccentTarget := W.NextButton;
+  AddFace(W.BackButton); AddFace(W.NextButton); AddFace(W.CancelButton); AddFace(Again);
+  Ring := Block(W, Orange);
+  Ring.Visible := False;
+  RingGap := Block(Ring, Bg);
 
   Strip := Block(W, Bg);
   Strip.SetBounds(0, 0, W.Width, ScaleY(48));
@@ -718,7 +859,7 @@ begin
   WizardForm.CancelButton.Caption := SetupMessage(msgButtonCancel);
   if CurPageID = wpSelectTasks then begin
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
-    if GetArrayLength(Marks) = 0 then AddMarks;
+    if GetArrayLength(Rows) = 0 then AddRows;
   end;
   if CurPageID = wpFinished then ShowResult else SetAccent(WizardForm.NextButton);
 end;

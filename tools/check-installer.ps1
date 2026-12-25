@@ -141,7 +141,7 @@ try {
         Wait-Text 'Not connected to Resolve yet'; Shot 'not-connected'; Press 'Try again'; Wait-Text 'Ready to use'; Press 'Finish'; Wait-Exit
     }
     Check 'close early' '' 0 {
-        Wait-Text 'Free stock videos'; Press 'Cancel'
+        Wait-Text 'Free stock videos'; Start-Sleep -Milliseconds 500; Press 'Cancel' # painted first, or the blur has holes
         [void](Wait-For { Find-Window 'TSetupForm' } 'the question'); Shot 'close-question'
         # The window behind it is blurred and darker: the orange clip (430,372) is no longer full orange.
         $one = New-Object Drawing.Bitmap 596, 464; $q = [Drawing.Graphics]::FromImage($one); $dc = $q.GetHdc()

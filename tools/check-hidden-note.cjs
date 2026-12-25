@@ -56,8 +56,25 @@ app.whenReady().then(async () => {
         await toggle();
         assert.deepEqual(await cards(), before, `${what}: back as before`);
     };
+    const playerCount = async () => {
+        await run(`[...document.querySelectorAll('#grid .vcard[data-key]')].at(-1).click(); 0`);
+        await until(`!document.querySelector('#player').hidden`);
+        const [, at, of] = (await run(`document.querySelector('#pCount').textContent`)).match(/^(\d+) of ([\d,]+)$/);
+        await run(`document.querySelector('#pClose').click(); 0`);
+        return [Number(at), Number(of.replace(',', ''))];
+    };
     let failed = false;
     try {
+        // The Library's own counts, which the mock leaves out: 500 more files than page 1 holds. The panel wraps the API while it loads, so this goes in first.
+        await win.loadURL('about:blank'); // the debugger answers only once a page is there
+        page.debugger.attach();
+        await page.debugger.sendCommand('Page.enable');
+        await page.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'stockAPI', { configurable: true, get() {}, set(api) {
+            const search = api.search;
+            api.search = async p => { const r = await search(p), groups = r.items.filter(i => i.playlist).length; return p.site !== 'folders' ? r
+                : { ...r, hasMore: false, totals: { folders: 1234 }, counts: { n: r.items.length + 500, groups, ungrouped: r.items.length - groups + 500 } }; };
+            Object.defineProperty(window, 'stockAPI', { configurable: true, writable: true, value: api });
+        } });` });
         await win.loadFile(path.join(__dirname, '../plugin/index.html'));
         await until(`!!document.querySelector('#grid .card')`);
         await sleep(2500);
@@ -115,6 +132,14 @@ app.whenReady().then(async () => {
             fs.writeFileSync(path.join(shots, 'hidden-library.png'), (await page.capturePage()).toPNG());
             await toggle();
         }
+        // The player's "N of M": M is the Library's filtered count (its totals still count hidden files), plus the hidden ones once shown.
+        const own = (await cards()).length, extra = await count();
+        assert.ok(extra > 0);
+        assert.equal((await playerCount())[1], own + 500, 'the player leaves hidden files out of its total');
+        await toggle();
+        assert.deepEqual(await playerCount(), [own + extra, own + 500 + extra], 'and counts them once they are shown');
+        await toggle();
+
         await kind('image');
         await roundTrip('Library image');
 

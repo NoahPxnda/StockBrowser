@@ -20,7 +20,7 @@ function playerFacts(item) {
     const player = context.window.StockPlayer({
         $, h, state: { items: [item], playerIndex: 0, resolve: { connected: false }, busy: new Map() },
         SITE_LABEL: { folders: 'Folders', pexels: 'Pexels', freesound: 'Freesound' },
-        cardTitle: value => value.title, hasSound: () => false, canConvert: () => false,
+        playerTotal: () => 1, cardTitle: value => value.title, hasSound: () => false, canConvert: () => false,
     });
     player.paintPlayer();
     const children = $('#pFacts').children;

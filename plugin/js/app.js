@@ -82,7 +82,7 @@
         loading: false, reqId: 0, viewportFill: false,
         settings: {}, sources: [], resolve: { connected: false }, inResolve: false, swap: { state: 'none' },
         busy: new Map(),     // key -> fraction (null = unknown)
-        playerIndex: -1, playerItems: null,
+        playerIndex: -1, playerItems: null, resultTotal: 0,
         collections: [],     // [{ id, name, keys }]
         collection: '',      // the one open on the Collections tab
         collKind: '',        // optional type filter there ('' = every type)
@@ -1475,7 +1475,7 @@
         const req = ++state.reqId;
         if (reset) {
             state.filteredPages = 0;
-            state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+            state.page = 1; state.pageFailed = false; state.items = []; state.resultTotal = 0; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             if (state.site === 'collections') syncAddAll();
             state.dupeCount = 0; state.hiddenCount = 0;
             resetHidden();
@@ -1646,7 +1646,7 @@
         leavePlaylistView();
         inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false; resetGalleries();
         const req = ++state.reqId;
-        state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+        state.page = 1; state.items = []; state.resultTotal = 0; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
         resetHidden();
         stopHover();
@@ -1697,13 +1697,11 @@
     }
     function toggleHidden() {
         state.hiddenShown = !state.hiddenShown;
-        const counted = state.resultTotalFor === state.items;
         for (const i of state.items) if (i.byFilter && i.playlist && blockOf(i.key)) collapseInline(i.key);
         state.items = state.items.filter(i => !i.byFilter);
         if (state.hiddenShown) showHidden(stillHidden());
         else if (bandsOn() || galleriesOn()) paintLibView();
         else for (const c of $('#grid').querySelectorAll(':scope > .by-filter')) c.remove();
-        if (counted) state.resultTotalFor = state.items;
         // What the empty page said stays as it was, for when the hidden ones go again.
         $('#empty').hidden = !!state.items.length;
         layoutMasonry(); paintLegend(); paintHiddenNote();
@@ -1793,7 +1791,9 @@
         // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
         const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
         const shown = state.site !== 'collections' && found > n ? found.toLocaleString() : n;
-        state.resultTotal = shown; state.resultTotalFor = state.items; // the pop-up player's "N of M" uses the same count
+        // The Library's own total counts files the filters hide; its footer counts leave them out (and franchises, which all come with page 1).
+        const lib = state.site === 'folders' && state.libCounts;
+        state.resultTotal = state.site === 'collections' ? n : lib ? lib.groups + lib.ungrouped + state.items.filter(i => LV.isFranchise(i) && !i.inlineOf && !i.byFilter).length : Math.max(found, n);
         const txt = n ? `${shown} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         const bits = [];
         // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
@@ -1815,6 +1815,13 @@
         $('#resultInfo').replaceChildren(...bits.flatMap((b, i) => (i ? [' · ', b] : [b])));
         paintLegend();
         paintHiddenNote();
+    }
+
+    // The pop-up player's "of M": every result, loaded or not, plus what is shown on top of them (files of open groups, ones the filters hide).
+    function playerTotal() {
+        const list = state.playerItems || state.items;
+        if (state.playerItems || listView) return list.length;
+        return Math.max(list.length, state.resultTotal + list.filter(i => i.inlineOf || i.byFilter).length);
     }
 
     // The licence legend names only the dots on screen; sounds carry their licence in the line under them, and have no Credits link in the footer.
@@ -8390,7 +8397,7 @@
     });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ cardPart, paintSwap, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
+    const player = window.StockPlayer({ playerTotal, cardPart, paintSwap, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, markPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
     $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), currentPlayerItem); });

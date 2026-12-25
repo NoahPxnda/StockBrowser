@@ -206,9 +206,11 @@ test('a half that the clip does not have is refused', async () => {
     assert.equal(t.pieces().filter(p => p.type === 'audio' && p.file === 'C:/Lib/new.mp4').length, 0);
 });
 
+const MARKER = { color: 'Red', name: 'cut here', note: '', duration: 1, customData: '' };
+
 // Transitions on both edges, fades, markers and a clip without a color whose replacement has one.
 function dressed(options = {}) {
-    const t = scene({ old: { fades: { FadeIn: 12, FadeOut: 0 }, markers: { 3: { color: 'Red' } } }, fresh: { color: 'Orange' }, ...options });
+    const t = scene({ old: { fades: { FadeIn: 12, FadeOut: 0 }, markers: { 63: MARKER } }, fresh: { color: 'Orange' }, ...options });
     for (const type of ['video', 'audio']) { t.transition(type, 1, 108, 132); t.transition(type, 1, 228, 252); }
     return t;
 }
@@ -223,8 +225,36 @@ test('transitions and fades come back, and a clip without a color does not get o
         assert.deepEqual(at(t, type, 1, 120).fades, { FadeIn: 12, FadeOut: 0 });
         assert.equal(at(t, type, 1, 120).color, '');
     }
-    assert.deepEqual(at(t, 'video', 1, 120).markers, { 3: { color: 'Red' } });
+    assert.deepEqual(at(t, 'video', 1, 120).markers, { 63: MARKER });
     assert.deepEqual(r.notes, []);
+});
+
+// Resolve draws a clip marker at (its number - GetLeftOffset()), so the numbers have to move with the part.
+test('markers stay at the same place on the clip, wherever the new part starts in its file, and swap back restores them', async () => {
+    // The old clip starts 60 frames into its file: marker 90 shows 30 frames in, marker 3 is hidden before it.
+    const markers = { 3: MARKER, 90: MARKER };
+    const cases = {
+        'later part': [{}, { part: { start: 4, end: 6 } }, 270],
+        'earlier part': [{}, { part: { start: 0, end: 2 } }, 30],
+        picture: [{ fresh: { type: 'Still' } }, { kind: 'image', part: null }, 30],
+    };
+    for (const [name, [options, opts, number]] of Object.entries(cases)) {
+        const t = scene({ old: { markers }, ...options });
+        const before = t.pieces();
+        await t.swap(opts);
+        assert.deepEqual(at(t, 'video', 1, 120).markers, { [number]: MARKER }, name);
+        await t.bridge.swapBack();
+        assert.deepEqual(t.pieces(), before, name);
+    }
+});
+
+test('a swap and a swap back on the Cut page stay on the Cut page', async () => {
+    const t = scene();
+    t.state.page = 'cut';
+    await t.swap();
+    assert.equal(t.state.page, 'cut');
+    await t.bridge.swapBack();
+    assert.equal(t.state.page, 'cut');
 });
 
 test('a transition that cannot be put back is reported', async () => {

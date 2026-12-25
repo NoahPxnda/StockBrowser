@@ -52,7 +52,7 @@
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeMusic: 'off', normalizeSounds: 'off', normalizeVideo: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
         // Chunk 219 defaults.
-        textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, randomizerColorsOnly: true, showUngroupedBelow: true, autoLoadMore: true, showAppearancePage: false, pageColors: false,
+        textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, randomizerColorsOnly: true, showUngroupedBelow: true, autoLoadMore: true, showAppearancePage: false, pageColors: false, swapClip: mockParams.has('swap'),
     };
     if (mockSetup === 'fresh') settings.localFolders = [];
     // The welcome page only shows with ?fresh: a brand-new install with no keys and no ffmpeg.
@@ -528,10 +528,20 @@
         clipLengths: async keys => { await wait(60); return Object.fromEntries(keys.map((k, i) => [k, all.get(k)?.duration || 60 + i * 17 % 90])); },
         clipFrame: async () => null,
         addRandomClips: async ({ clips, newTimeline, name }) => { await wait(400); return { placed: clips.length, wanted: clips.length, timeline: newTimeline ? name : 'Timeline 1' }; },
-        // Swap clip has no sample data until its buttons exist: nothing is ever selected.
-        timelineSelection: async () => ({ state: 'none' }),
-        swapClip: async () => ({ cancelled: true }),
-        removeOldSound: async () => ({ removed: 0 }),
+        // Swap clip: ?swap=one|several|none|sound|blocked is what is selected on the sample timeline.
+        timelineSelection: async () => {
+            const one = { state: 'one', id: 'item1', name: 'Ocean waves', seconds: 4, picture: true, sound: true, fusion: false, projectId: 'P1', timelineId: 't1' };
+            return {
+                one, sound: { ...one, picture: false }, several: { state: 'several' },
+                blocked: { state: 'blocked', why: 'Open the Edit or Cut page to swap.' },
+            }[mockParams.get('swap')] || { state: 'none' };
+        },
+        swapClip: async (key, { what }) => {
+            const r = await fakeDownload(key);
+            inProject.add(key);
+            return { ...r, name: 'Ocean waves', from: 3.2, to: 7.2, empty: 0, keptSound: what === 'both', soundFailed: false, notes: [] };
+        },
+        removeOldSound: async () => ({ removed: 1 }),
         swapBack: async () => ({ notes: [] }),
         addToTimeline: async key => {
             const r = await fakeDownload(key);

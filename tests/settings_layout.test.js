@@ -57,7 +57,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         library: ['onlineCovers'],
         places: ['movePlayhead', 'creditsStyle', 'openWithResolve', 'quitWithResolve'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
-        developer: ['devMode', 'showAppearancePage', 'pageColors'],
+        developer: ['devMode', 'showAppearancePage', 'pageColors', 'swapClip'],
     };
     for (const [page, names] of Object.entries(expected)) for (const name of names) {
         assert.ok(pages[page].includes(`name="${name}"`), `${page}/${name}`);
@@ -79,7 +79,7 @@ test('Chunk 38: every setting name from before is still in the dialog', () => {
     const names = ['tagsOnCards', 'copySiteTags', 'albumTracks', 'cleanConverted',
         'convertAudio', 'convertSaveTo', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
         'imageQuality', 'keyReminder', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
-        'reuseAnyQuality', 'shortAudioSoundSeconds', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'skipSilence', 'openWithResolve', 'quitWithResolve', 'creditsStyle', 'showAppearancePage', 'pageColors', 'soundQuality',
+        'reuseAnyQuality', 'shortAudioSoundSeconds', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'skipSilence', 'openWithResolve', 'quitWithResolve', 'creditsStyle', 'showAppearancePage', 'pageColors', 'swapClip', 'soundQuality',
         'textureQuality', 'videoQuality', 'youtubeAudioFormat', 'youtubeMaxMinutes', 'youtubeMode', 'youtubePlaylists', 'ytdlpCookies', 'ytdlpPath'];
     const missing = names.filter(n => !dlg.includes(` name="${n}"`));
     assert.deepStrictEqual(missing, []);

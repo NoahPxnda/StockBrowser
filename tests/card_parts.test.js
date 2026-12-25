@@ -87,6 +87,16 @@ test('pointing at a card, or focusing anything in it, gives it working hover but
     }
 });
 
+test('with the Swap clip switch off a card holds only what it held before', () => {
+    const p = panel(), c = p.card({});
+    p.state.swap = { state: 'none' };
+    c.fire('mouseenter');
+    p.paintFlags(c, p.items.get('k'));
+    assert.equal(c.querySelector('[data-act=swap]'), null);
+    assert.deepEqual(c.querySelector('.hovacts').children.map(b => b.dataset.act), ['add', 'import']);
+    assert.ok(!c.querySelector('.badge.dur').names.has('short'));
+});
+
 test('hover buttons built while Resolve is away start disabled, and follow the connection afterwards', () => {
     const p = panel({ connected: false }), c = p.card({});
     c.fire('mouseenter');

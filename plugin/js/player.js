@@ -1,7 +1,7 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { cardPart, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
+    const { cardPart, paintSwap, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
@@ -541,7 +541,7 @@ window.StockPlayer = function createPlayer(ctx) {
     function paintMarks(item) {
         if (!item) return;
         const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
-        if (card) paintCardMark(card, item);
+        if (card) { paintCardMark(card, item); paintSwap(card, item); }
         if (current() === item) paintPlayerMarks(item);
     }
 
@@ -859,5 +859,5 @@ window.StockPlayer = function createPlayer(ctx) {
         else if (act === 'player.play' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
     });
 
-    return { openPlayer, closePlayer, pausePlayback, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
+    return { openPlayer, closePlayer, pausePlayback, marks, markFps, canMark, setMark, withPart, markPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
 };

@@ -9,7 +9,7 @@ function menuFor(item, inPanel = false) {
     const start = source.indexOf('    function openCardMenu(');
     let shown;
     const calls = [];
-    const context = { state: { site: 'all', resolve: { connected: false } }, mi: (label, run, opts = {}) => ({ label, run, ...opts }),
+    const context = { state: { site: 'all', settings: {}, resolve: { connected: false } }, mi: (label, run, opts = {}) => ({ label, run, ...opts }),
         h: () => ({ sep: true }), showMenu: (e, ...items) => { shown = items.filter(Boolean); }, doAction: (...args) => calls.push(args),
         collectionMenuItems: () => [] };
     vm.createContext(context);

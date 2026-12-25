@@ -97,9 +97,10 @@ async function transitionsOn(tl, type, track, start, end) {
 async function readPiece(tl, item) {
     const [type, track] = await item.GetTrackTypeAndIndex();
     const start = await item.GetStart(), end = await item.GetEnd();
+    const pool = await item.GetMediaPoolItem();
     return {
         item, id: await item.GetUniqueId(), type, track, start, end,
-        name: await item.GetName(), pool: await item.GetMediaPoolItem(),
+        name: await item.GetName(), pool, left: await markerBase(item, pool),
         from: await item.GetSourceStartFrame(), to: await item.GetSourceEndFrame(),
         speed: (await item.GetSpeed?.())?.Percentage ?? 100,
         fades: (await item.GetFades?.()) || {},
@@ -113,12 +114,33 @@ async function readPiece(tl, item) {
 
 const hasMarks = p => !!(p.color || p.flags.length || Object.keys(p.markers).length);
 
+// Resolve 21.2.2 draws a clip marker at (its number - GetLeftOffset()): the number belongs to the file,
+// not to the clip. A still is the exception: it counts from the clip start.
+async function markerBase(item, pool) {
+    return await pool?.GetClipProperty('Type') === 'Still' ? 0 : item.GetLeftOffset();
+}
+
+// Copied markers keep their numbers, so they would move or vanish with another part of another file.
+// length: take only the markers that showed on the old clip and fit in so many frames. 0 = take all.
+async function setMarkers(item, old, length) {
+    const markers = Object.entries(old.markers);
+    if (!markers.length) return true;
+    const base = await markerBase(item, await item.GetMediaPoolItem());
+    await item.DeleteMarkersByColor('All');
+    for (const [frame, m] of markers) {
+        const at = frame - old.left;
+        if (length && (at < 0 || at >= length)) continue;
+        if (!await item.AddMarker(at + base, m.color, m.name, m.note, m.duration, m.customData)) return false;
+    }
+    return true;
+}
+
 // Copies the look of `source` onto `item`, where `old` is what the clip looked like before.
-async function copyLook(source, item, old) {
+async function copyLook(source, item, old, length = 0) {
     const options = { [old.type === 'video' ? 'allVideoAttributes' : 'allAudioAttributes']: true, ...(hasMarks(old) ? { allClipAttributes: true } : {}) };
     if (!await source.CopyAttributes([item], options)) return false;
     if (!old.color && await item.GetClipColor()) await item.ClearClipColor();
-    return true;
+    return setMarkers(item, old, length);
 }
 
 async function setFades(item, fades, length) {
@@ -297,7 +319,7 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
 
         for (const [item, old, len] of [[newPicture, first, length], [newSound, oldSound, soundEnd - soundAt]]) {
             if (!item) continue;
-            if (!await copyLook(old.item, item, old)) fail('Resolve could not copy the look of the old clip.');
+            if (!await copyLook(old.item, item, old, len)) fail('Resolve could not copy the look of the old clip.');
             if (!await setFades(item, old.fades, len)) fail('Resolve could not set the fades.');
         }
 
@@ -478,4 +500,12 @@ async function swapBack(bridge) {
     return { notes: [...new Set(notes)] };
 }
 
-module.exports = { swapPart, timelineSelection, swapClip, removeOldSound, swapBack };
+// AppendToTimeline leaves the Cut page for the Edit page (Resolve 21.2.2): go back afterwards.
+const keepPage = job => async (bridge, ...args) => {
+    const resolve = await bridge.connect();
+    const page = await resolve?.GetCurrentPage();
+    try { return await job(bridge, ...args); }
+    finally { try { if (page === 'cut') await resolve.OpenPage('cut'); } catch { /* the swap is done */ } }
+};
+
+module.exports = { swapPart, timelineSelection, swapClip: keepPage(swapClip), removeOldSound, swapBack: keepPage(swapBack) };

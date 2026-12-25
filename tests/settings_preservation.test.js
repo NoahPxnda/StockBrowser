@@ -444,6 +444,11 @@ test('chunk 219 settings default, reject bad values and keep older files intact'
     assert.equal(s.get('pageColors'), true);
     s.update({ pageColors: 'yes' });
     assert.equal(s.get('pageColors'), false);
+    assert.equal(s.get('swapClip'), false);
+    s.update({ swapClip: true });
+    assert.equal(s.get('swapClip'), true);
+    s.update({ swapClip: 'yes' });
+    assert.equal(s.get('swapClip'), false);
 });
 
 test('246: markers count from the values at open time and reset restores them', async () => {

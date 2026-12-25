@@ -498,6 +498,10 @@ button.link:hover { text-decoration: underline; }
 
 .toast { display: flex; gap: 12px; align-items: center; }
 .toast .btn { font-size: 12px; flex: none; }
+/* Two buttons (Swap clip): the text gets its own line, the buttons sit under it. */
+.toast:has(.btn ~ .btn) { flex-wrap: wrap; row-gap: 6px; }
+.toast:has(.btn ~ .btn) > span { flex: 1 1 calc(100% - 30px); min-width: 0; } /* beside the status dot */
+.toast .btn:first-of-type:has(~ .btn) { margin-left: auto; }
 
 .card .media img.thumb.pending { opacity: 0; }
 .card .media img.thumb { transition: opacity .15s; }
@@ -1388,6 +1392,18 @@ body.editing #grid.bands .card.alb.vid { width: calc(var(--cover) * 1.6 + 12px);
 .strk .ha .hov-act { width: 20px; height: 20px; display: grid; place-items: center; border: 0; padding: 0; border-radius: 4px; background: rgba(0,0,0,.7); color: #fff; }
 .strk .ha .ico { width: 11px; height: 11px; }
 .strk .ha .hov-act[data-act="add"] { width: 36px; background: var(--accent); color: var(--accent-ink); }
+/* Swap clip: the button before the plus, its two-icon menu and the yellow "shorter than the spot" length. */
+.hov-act[data-act="swap"] { position: relative; }
+.hov-act[data-act="swap"]::after { content: ""; position: absolute; right: 2px; bottom: 2px; border-left: 4px solid transparent; border-bottom: 4px solid currentColor; }
+.hov-act[data-act="swap"][aria-disabled="true"], .hov-act[data-act="swap"][aria-disabled="true"]:hover { background: rgba(0,0,0,.66); color: #fff; opacity: .45; cursor: default; }
+.strk .ha .hov-act[data-act="swap"]:hover:not([aria-disabled="true"]) { background: var(--accent); color: var(--accent-ink); }
+.badge.dur.short, .vcard .badge.dur.short { color: #e8b84a; } /* on the dark badge in both themes */
+.strk .d.short { color: var(--warn); }
+#cardMenu.swap-menu:not([hidden]) { display: flex; gap: 2px; min-width: 0; }
+#cardMenu.swap-menu .mi { width: auto; justify-content: center; }
+#cardMenu.swap-menu .mi .ico { width: 16px; height: 16px; }
+#cardMenu.swap-menu .mi.dis { opacity: .45; }
+#swapSel { flex: 0 1 auto; }
 .strk .st .mark-band { position: absolute; top: 0; bottom: 0; background: rgba(232,116,63,.13); border-left: 1.5px solid rgba(232,116,63,.85); border-right: 1.5px solid rgba(232,116,63,.85); pointer-events: none; }
 .strk .st .playline { z-index: 2; }
 .card.strk:hover .st { background: var(--field); }

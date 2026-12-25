@@ -23,7 +23,7 @@
     let readyGen = 0;       // bumped by every change, so an older answer is not kept
     let readyTimer = 0;
     const WIPES_ALL = new Set(['saveSettings', 'resetToDefaults', 'importSetup', 'testKey', 'freesoundLogin', 'freesoundLogout']);
-    const DOWNLOADS = new Set(['download', 'downloadPlaylist', 'addToTimeline', 'importToPool', 'prepareDrag']);
+    const DOWNLOADS = new Set(['download', 'downloadPlaylist', 'addToTimeline', 'swapClip', 'importToPool', 'prepareDrag']);
     api = StockScopePages.watch(api, name => {
         readyGen += 1;
         if (WIPES_ALL.has(name)) readyPages.clear();
@@ -80,7 +80,7 @@
         hiddenItems: [], hiddenShown: false, // what the filters hid, and whether it is shown anyway
         page: 1, items: [], keys: new Set(), exhausted: [], mixCarry: new Map(), slash: {}, slashBad: [], hasMore: false,
         loading: false, reqId: 0, viewportFill: false,
-        settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
+        settings: {}, sources: [], resolve: { connected: false }, inResolve: false, swap: { state: 'none' },
         busy: new Map(),     // key -> fraction (null = unknown)
         playerIndex: -1, playerItems: null,
         collections: [],     // [{ id, name, keys }]
@@ -175,8 +175,9 @@
 
     let toastStack = null;
     function toast(msg, kind = '', action = null, ms = 0) {
+        const actions = [].concat(action || []); // one button, or several
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
-            action ? h('button', { class: 'btn ghost sm acc', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
+            ...actions.map(a => h('button', { class: 'btn ghost sm acc', text: a.label, onclick: () => { el.remove(); a.run(); } })));
         const stack = toastStack ||= $('#toasts');
         const modal = [...document.querySelectorAll('dialog[open]')].find(d => d.matches(':modal')); // a modal dialog makes the rest of the page inert: the stack moves inside it
         const host = modal || document.body;
@@ -185,10 +186,11 @@
             // Closed dialogs are removed: the stack must come back out, or every later toast (and the code after it) breaks.
             if (modal) modal.addEventListener('close', () => { if (stack.parentNode === modal) document.body.append(stack); }, { once: true });
         }
-        if (action?.label === 'Undo') dropToastUndo(stack);
+        if (actions.some(a => a.label === 'Undo')) dropToastUndo(stack);
         stack.append(el);
-        while (action && stack.children?.length > 3) stack.firstElementChild.remove();
-        setTimeout(() => el.remove(), ms || (action ? 12000 : kind === 'err' ? 7000 : 3800));
+        while (actions.length && stack.children?.length > 3) stack.firstElementChild.remove();
+        setTimeout(() => el.remove(), ms || (actions.length ? 12000 : kind === 'err' ? 7000 : 3800));
+        return el;
     }
     function dropToastUndo(stack = toastStack) {
         for (const button of stack?.querySelectorAll?.('.toast button') || []) if (button.textContent === 'Undo') button.remove();
@@ -2419,7 +2421,7 @@
             if (card.classList.contains('vcard')) media.append(h('span', { class: 'ear', title: `Already downloaded (${qualityText(item.downloaded)})` }));
             else flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
         }
-        paintAdd(card);
+        paintAdd(card, item);
         const busy = state.busy.has(item.key);
         card.classList.toggle('busy', busy);
         if (busy && card.classList.contains('vcard')) cardPart(card, 'cancel-dl');
@@ -2430,12 +2432,155 @@
         prog.firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '';
     }
 
-    function paintAdd(card) {
+    function paintAdd(card, item) {
         const add = card.querySelector('[data-act=add]');
-        if (!add) return;
-        add.disabled = !state.resolve.connected;
-        add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
+        if (add) {
+            add.disabled = !state.resolve.connected;
+            add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
+        }
+        paintSwap(card, item);
     }
+
+    // ---------- swap clip ----------
+    // Settings > Developer > Hidden features, off by default. state.swap is what Resolve says is selected
+    // on the timeline (core/swap.js). With the switch off it is never read and no card changes.
+    let swapPolling = false, swapping = 0, swapToast = null;
+
+    async function pollSwap() {
+        if (!state.settings.swapClip || !state.inResolve || document.hidden || swapPolling || swapping) return;
+        swapPolling = true;
+        try {
+            const next = await api.timelineSelection();
+            if (state.settings.swapClip && JSON.stringify(next) !== JSON.stringify(state.swap)) { state.swap = next; paintSwapAll(); }
+        } catch { /* keep the last answer */ } finally { swapPolling = false; }
+    }
+
+    // After a saved setting: off clears everything at once, on reads right away.
+    function paintSwapSwitch() {
+        if (state.settings.swapClip) pollSwap();
+        else if (state.swap.state !== 'none') { state.swap = { state: 'none' }; paintSwapAll(); }
+    }
+
+    function paintSwapAll() {
+        for (const card of document.querySelectorAll('.card[data-key]')) paintSwap(card);
+        const bar = $('#swapSel'), s = state.swap;
+        bar.hidden = s.state !== 'one';
+        bar.textContent = bar.hidden ? '' : `Selected in Resolve: ${s.name}, ${s.seconds.toFixed(1)} s`;
+    }
+
+    // Why this result cannot be swapped right now, or ''.
+    function swapWhy(item) {
+        const s = state.swap;
+        if (s.state === 'several') return 'Select one clip to swap';
+        if (s.state === 'blocked') return s.why;
+        if (s.state !== 'one') return 'Select a clip on the Resolve timeline first';
+        if (item.kind === 'audio' && !s.sound) return 'The timeline clip has no sound';
+        if ((item.kind === 'image' || item.gif) && !s.picture) return 'Only a sound is selected';
+        return '';
+    }
+
+    // The button in front of the plus, and a yellow length when the result is shorter than the spot.
+    function paintSwap(card, item = itemByKey(card.dataset.key)) {
+        const swap = state.swap;
+        if (!item || !swap) return;
+        const single = !item.playlist && !isFolderGroup(item);
+        const part = swap.state === 'one' && single && item.kind !== 'image' ? markPart(item) : null;
+        const length = part ? part.end - part.start : item.duration;
+        const short = swap.state === 'one' && single && item.kind !== 'image' && length > 0 && length < swap.seconds - 0.05;
+        const shown = card.querySelector('.badge.dur') || card.querySelector('.d');
+        if (shown && (short || shown.classList.contains('short'))) {
+            shown.classList.toggle('short', short);
+            shown.title = short ? 'Shorter than the selected clip' : '';
+        }
+        const add = card.querySelector('[data-act=add]');
+        let button = card.querySelector('[data-act=swap]');
+        if (!add || !add.classList.contains('hov-act') || swap.state === 'none' || !single) { button?.remove(); return; }
+        if (!button) {
+            button = h('button', { type: 'button', class: 'hov-act', 'data-act': 'swap', 'aria-haspopup': 'menu' }, icon('swap'));
+            button.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openSwapMenu(e, itemByKey(card.dataset.key)); });
+            add.before(button);
+        }
+        const why = swapWhy(item);
+        // aria-disabled, not disabled: a disabled button gets no pointer events, so its reason would never show.
+        button.setAttribute('aria-disabled', String(!!why));
+        button.title = why || 'Swap with the selected timeline clip (right-click for more)';
+        button.setAttribute('aria-label', button.title);
+    }
+
+    // Right-click on the swap button: only the sound, or only the picture.
+    function openSwapMenu(e, item) {
+        if (!item || swapWhy(item)) return;
+        const s = state.swap;
+        const choice = (name, label, what, why) => h('button', {
+            type: 'button', role: 'menuitem', class: why ? 'mi dis' : 'mi', 'aria-disabled': String(!!why), 'aria-label': why ? `${label}: ${why}` : label, title: why || label,
+            onclick: () => { if (!why) { closeCardMenu(); swapClip(item.key, what); } },
+        }, icon(name));
+        showMenu(e,
+            choice('volume', 'Swap only the sound', 'sound', item.kind === 'image' || item.gif ? 'This clip has no sound' : !s.sound ? 'The timeline clip has no sound' : ''),
+            choice('image', 'Swap only the picture', 'picture', item.kind === 'audio' ? 'This is a sound' : !s.picture ? 'Only a sound is selected' : ''));
+        $('#cardMenu').classList.add('swap-menu');
+    }
+
+    function swapMessage(item, what, r, marked, silent) {
+        const half = what === 'sound' ? 'the sound of ' : what === 'picture' ? 'the picture of ' : '';
+        const seconds = `${r.from?.toFixed(1)}–${r.to?.toFixed(1)} s of the file.`;
+        const stayed = r.soundFailed ? ' The new sound could not be placed, so the old sound stayed.' : r.keptSound ? ' The old sound stayed.' : '';
+        return `Swapped ${half}“${r.name}” for “${item.title}”.`
+            + (r.from == null ? '' : marked ? ` Uses ${seconds}` : ` Random part, ${seconds}`)
+            + (r.empty > 0.05 ? ` ${r.empty.toFixed(1)} s of the spot is empty.` : '')
+            + stayed + r.notes.map(n => ` ${n}`).join('') + (stayed ? '' : silent);
+    }
+
+    // Only the newest message may offer its buttons: "Swap back" in an older one would undo the newer swap.
+    function swapReport(message, actions, kind = 'ok') {
+        swapToast?.remove();
+        swapToast = toast(message, kind, actions, actions.length ? 12000 : 0);
+    }
+
+    const swapBackAction = () => ({ label: 'Swap back', run: async () => {
+        try {
+            const { notes } = await api.swapBack();
+            swapReport(['Swapped back.', ...notes].join(' '), [], notes.length ? 'err' : 'ok');
+        } catch (e) { errorToast(e); }
+        pollSwap();
+    } });
+
+    const removeSoundAction = () => ({ label: 'Remove old sound', run: async () => {
+        try {
+            await api.removeOldSound();
+            swapReport('Old sound removed.', [swapBackAction()]);
+        } catch (e) { errorToast(e); }
+        pollSwap();
+    } });
+
+    async function swapClip(key, what = 'both') {
+        const item = itemByKey(key);
+        if (!item || editMode || swapWhy(item) || state.busy.has(key)) return;
+        const { id, projectId, timelineId } = state.swap;
+        const opts = withPart(item, { id, what, destination: { projectId, timelineId } }, true);
+        if (opts === null) return;
+        swapping += 1;
+        state.busy.set(key, null); repaint(key);
+        try {
+            const r = await api.swapClip(key, opts);
+            if (r.quality) { item.downloaded = r.quality; item.ready = true; }
+            if (r.cancelled) swapReport('Swap cancelled.', [], '');
+            else {
+                item.inProject = true;
+                swapReport(swapMessage(item, what, r, !!opts.part, silentNote(r)), [...(r.keptSound ? [removeSoundAction()] : []), swapBackAction()]);
+            }
+        } catch (e) {
+            if (isCancel(e)) toast(`Cancelled “${item.title}”.`);
+            else errorToast(e);
+        } finally {
+            swapping -= 1;
+            state.busy.delete(key);
+            repaint(key);
+            if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
+            pollSwap();
+        }
+    }
+    // ---------- end of swap clip ----------
 
     function repaint(key) {
         const item = itemByKey(key);
@@ -2463,6 +2608,7 @@
         const chip = e.target.closest('.chip');
         if (chip && card.classList.contains('gal')) return pickChip(key, chip.dataset.chip);
         if (act === 'gal') return toggleGallery(key);
+        if (act === 'swap') return e.target.closest('[data-act]').getAttribute('aria-disabled') === 'true' ? undefined : swapClip(key);
         if (act === 'add') { if (e.detail) e.target.closest('[data-act]').blur(); const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
         if (act === 'import') return doAction('import', key);
         if (act === 'download') return doAction('download', key);
@@ -6527,6 +6673,7 @@
             h('span', { class: 'ha' },
                 h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
                 h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool'))));
+        paintSwap(card, item); // the row's buttons and length are new: cardFor painted the ones just replaced
         return card;
     }
     // Track lengths the background Details pass has not read yet: read each local file's header, four at a time.
@@ -7640,11 +7787,13 @@
         const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
         const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
         const inPanel = item.kind === 'audio' && !item.playlist && e.target?.closest?.('#albumPanel');
+        // Swap clip (only with its switch on): the grey reason shows as the tooltip.
+        const swap = state.settings.swapClip ? mi('Swap clip', () => swapClip(item.key), { disabled: !!swapWhy(item), title: swapWhy(item) || undefined }) : null;
         const download = item.source === 'folders' ? null : mi('Download only', () => doAction('download', item.key), { disabled: !!item.downloaded, title: item.downloaded ? 'Already in your library' : undefined });
-        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download,
+        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), swap, mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download,
             mi('Clear In and Out', () => setMark(item, null), { k: 'Alt+X' }), h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
-            : item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
-            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download, h('div', { class: 'msep' })];
+            : item.kind === 'audio' ? [swap, mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), swap, mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download, h('div', { class: 'msep' })];
         const tagItem = mi('Edit tags…', () => openTags(item));
         const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
         const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))
@@ -8220,7 +8369,7 @@
 
     // ---------- settings (plugin/js/settings.js) ----------
     const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials,
-        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
+        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ paintSwapSwitch, api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
 
     // ---------- first-run welcome page (plugin/js/welcomepage.js) ----------
     const welcomePage = window.createWelcomePage({ api, $, state, h, icon, siteOn, siteUsable, saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, flushCredentials,
@@ -8241,8 +8390,8 @@
     });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ cardPart, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
-    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
+    const player = window.StockPlayer({ cardPart, paintSwap, api, $, ui, SITE_LABEL, state, previewsOff, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
+    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, markPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
     $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), currentPlayerItem); });
     $('#pStage').addEventListener('dragstart', e => e.preventDefault());
@@ -8732,6 +8881,9 @@
         paintKeyReminder();
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);
+        // The timeline selection, every second while the Swap clip switch is on (one read takes about 10 ms).
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) pollSwap(); });
+        setInterval(pollSwap, 1000);
         setTimeout(readFrameRates, 10000);
         $('#q').focus();
         updateLog.showNews().catch(e => console.error('What is new:', e));

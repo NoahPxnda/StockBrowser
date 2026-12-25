@@ -127,6 +127,7 @@ const DEFAULTS = {
     musicCoverTitles: 'always', // always | hover: title and meta lines on music album covers
     showAppearancePage: false, // developer switch: brings the hidden Settings > Appearance page back
     pageColors: false, // developer switch: each Scope gets its own colors and a tinted header
+    swapClip: false, // developer switch: swap the clip selected on the Resolve timeline
     focusGlow: false,          // developer option: the accent border / ring on a focused search bar and settings field
 };
 
@@ -166,6 +167,7 @@ function choiceValues(patch) {
     for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];
     if ('showAppearancePage' in patch) out.showAppearancePage = patch.showAppearancePage === true;
     if ('pageColors' in patch) out.pageColors = patch.pageColors === true;
+    if ('swapClip' in patch) out.swapClip = patch.swapClip === true;
     if ('savedSearches' in patch) out.savedSearches = clean(patch.savedSearches);
     if ('recentSearches' in patch) out.recentSearches = cleanRecent(patch.recentSearches);
     return out;

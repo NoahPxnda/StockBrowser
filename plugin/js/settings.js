@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks).
 // app.js creates it once with the panel's helpers; it reads and changes the shared `state`.
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags } = ctx;
+    const { api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSwapSwitch } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');
@@ -149,6 +149,7 @@ window.StockSettings = function createSettings(ctx) {
         paintedVars = Object.keys(vars);
         root.classList.toggle('focus-glow', !!state.settings.focusGlow);
         root.classList.toggle('page-colors', !!state.settings.pageColors);
+        paintSwapSwitch?.();
         root.classList.toggle('no-motion', state.settings.animations === false);
         const light = state.settings.theme === 'light';
         if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;

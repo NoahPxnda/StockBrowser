@@ -71,6 +71,13 @@ function fakeTimeline({ fps = 60, version = [21, 2, 2], videoTracks = 2, audioTr
             ClearClipColor: async () => { note('ClearClipColor', item.uid); d.color = ''; return true; },
             GetFlagList: async () => [...d.flags],
             GetMarkers: async () => structuredClone(d.markers),
+            // Frames of the file before the clip. Resolve 21.2.2 answers 216000 (one hour) for a still.
+            GetLeftOffset: async () => d.rate ? Math.round(d.from / d.rate) : 216000,
+            DeleteMarkersByColor: async () => { d.markers = {}; return true; },
+            AddMarker: async (frame, color, name, text, duration, customData) => {
+                d.markers[frame] = { color, name, note: text, duration, customData };
+                return true;
+            },
             GetProperty: async () => ({ ...d.props, ...(d.type === 'audio' ? d.sound : {}) }),
             SetProperty: async (k, v) => { note('SetProperty', item.uid, k, v); d.sound[k] = v; return true; },
             GetFusionCompCount: async () => d.fusion.length,
@@ -235,6 +242,7 @@ function fakeTimeline({ fps = 60, version = [21, 2, 2], videoTracks = 2, audioTr
             }
             if (made.length === 2) { made[0].links.add(made[1]); made[1].links.add(made[0]); }
             state.playhead = 'moved';
+            state.page = 'edit'; // Resolve 21.2.2 leaves the Cut page on an append
             return [made[0] || null];
         },
     };
@@ -245,6 +253,7 @@ function fakeTimeline({ fps = 60, version = [21, 2, 2], videoTracks = 2, audioTr
     const resolve = {
         GetProjectManager: async () => ({ GetCurrentProject: async () => project }),
         GetCurrentPage: async () => state.page,
+        OpenPage: async page => { state.page = page; return true; },
         GetVersion: async () => state.version,
     };
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };

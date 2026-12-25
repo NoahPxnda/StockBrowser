@@ -31,7 +31,7 @@
     }
 
     // Calls after which a kept page may be wrong.
-    const CHANGES = ['download', 'downloadPlaylist', 'addToTimeline', 'importToPool', 'prepareDrag', 'setCategory', 'healthFix', 'dupApply', 'libraryRemove',
+    const CHANGES = ['download', 'downloadPlaylist', 'addToTimeline', 'swapClip', 'importToPool', 'prepareDrag', 'setCategory', 'healthFix', 'dupApply', 'libraryRemove',
         'setCover', 'ungroup', 'draftSave', 'draftDiscard', 'editGroups', 'importDropped', 'undoDrop', 'reapplyDrop', 'editSections', 'editSteps',
         'undoOrganization', 'redoOrganization', 'setDivider', 'setFranchiseTag', 'tagAdd', 'tagRemove', 'rescanFolders', 'chooseLibraryDir',
         'chooseSaveDir', 'addLocalFolder', 'addKnownFolder', 'addExcludeFolder', 'importSetup', 'resetToDefaults', 'testKey', 'freesoundLogin', 'freesoundLogout'];

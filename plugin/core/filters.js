@@ -40,13 +40,17 @@ function words(s) {
 }
 
 // filters: { hideAi, commercialOnly, hideShortForm, minQuality, minLength, maxLength (s), exclude: "words, to, drop",
-//            orientation: landscape | portrait | square (also for sites whose search can't do it) }
+//            orientation: landscape | portrait | square (also for sites whose search can't do it),
+//            fps: "24,60" (ticked frame rates; 60 = 59 and above) }
 // (Sound vs music is the panel's Sound / Music type, see search.js.)
 // Sizes and lengths that aren't known yet (NASA/Archive before their files are looked up) don't filter.
 function applyFilters(items, filters = {}) {
     const drop = words(filters.exclude);
     const minShort = MIN_SHORT_SIDE[filters.minQuality] || 0;
+    const rates = filters.fps ? filters.fps.split(',') : null;
     return items.filter(a => {
+        // 23.976 counts as 24, 29.97 as 30, 59.94 and up as 60+. A video of unknown rate goes.
+        if (rates && a.kind === 'video' && !rates.includes(String(Math.min(60, Math.round(a.fps || 0) >= 59 ? 60 : Math.round(a.fps || 0))))) return false;
         if (looksAiGenerated(a)) { if (filters.hideAi) return false; a.aiGenerated = true; } // marked for the AI tag in the details
         // Library, videos: franchise / series cards only, or only single videos.
         if (filters.libShow === 'shows' && !(a.playlist && a.playlist.folder === 'series')) return false;

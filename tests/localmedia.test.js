@@ -119,3 +119,57 @@ test('a second pass over more than 5,000 unchanged audio files reads no file dat
     try { pass(); } finally { Object.assign(fs, real); }
     assert.equal(reads, 0);
 });
+
+test('parseFps reads the video stream and restores the exact NTSC rate', () => {
+    const { parseFps } = require('../plugin/core/localmedia');
+    const video = rate => `Input #0, mov\n  Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 1920x1080, 8000 kb/s, ${rate} fps, ${rate} tbr, 30k tbn (default)\n`;
+    assert.equal(parseFps(video('23.98')), 24000 / 1001);
+    assert.equal(parseFps(video('25')), 25);
+    assert.equal(parseFps(video('59.94')), 60000 / 1001);
+    assert.equal(parseFps('  Stream #0:1: Video: mjpeg, yuvj420p, 600x600, 90k tbr (attached pic)\n' + video('30')), 30);
+    assert.equal(parseFps('  Stream #0:0: Video: png, 600x600, 90k tbr, 90k tbn (attached pic)'), 0);
+    assert.equal(parseFps('Input #0, mp3\n  Stream #0:0: Audio: mp3'), 0);
+});
+
+test('read frame rates are stored and survive a restart; an unfinished read is not stored', async () => {
+    const { EventEmitter } = require('node:events');
+    const { LocalMedia } = require('../plugin/core/localmedia');
+    const dir = tempDir();
+    const settings = { file: path.join(dir, 'settings.json'), get: () => '' };
+    const file = path.join(dir, 'a.mp4'), other = path.join(dir, 'b.mp4');
+    fs.writeFileSync(file, 'x'); fs.writeFileSync(other, 'y');
+    const ffmpeg = text => () => {
+        const p = new EventEmitter();
+        p.stderr = new EventEmitter(); p.kill = () => {};
+        setImmediate(() => { p.stderr.emit('data', Buffer.from(text)); p.emit('close', 1); });
+        return p;
+    };
+    const media = new LocalMedia(settings, async () => 'ffmpeg');
+    assert.equal(media.cachedFps(file), null);
+    assert.equal(await media.readFps(file, { spawnFn: ffmpeg('Input #0\n  Stream #0:0: Video: h264, 25 fps') }), 25);
+    assert.equal(await media.readFps(other, { spawnFn: ffmpeg('b.mp4: Permission denied') }), null);
+    media.flushFps();
+    const again = new LocalMedia(settings, async () => 'ffmpeg');
+    assert.deepEqual([again.cachedFps(file), again.cachedFps(other)], [25, null]);
+});
+
+test('a long reading pass saves the frame-rate index while it runs', async t => {
+    const { EventEmitter } = require('node:events');
+    const { LocalMedia } = require('../plugin/core/localmedia');
+    const dir = tempDir();
+    const settings = { file: path.join(dir, 'settings.json'), get: () => '' };
+    const media = new LocalMedia(settings, async () => 'ffmpeg');
+    const ffmpeg = () => {
+        const p = new EventEmitter();
+        p.stderr = new EventEmitter(); p.kill = () => {};
+        setImmediate(() => { p.stderr.emit('data', Buffer.from('Input #0\n  Stream #0:0: Video: h264, 25 fps')); p.emit('close', 1); });
+        return p;
+    };
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    for (const name of ['a.mp4', 'b.mp4', 'c.mp4']) {
+        fs.writeFileSync(path.join(dir, name), name);
+        await media.readFps(path.join(dir, name), { spawnFn: ffmpeg });
+        t.mock.timers.tick(1500);
+    }
+    assert.equal(fs.existsSync(path.join(media.cacheDir(), 'fps-index.json')), true);
+});

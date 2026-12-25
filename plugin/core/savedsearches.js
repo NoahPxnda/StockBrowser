@@ -16,7 +16,7 @@
     const same = (a, b) => ['q', 'site', 'kind', 'path'].every(k => a[k] === b[k]) && sorted(a.filters) === sorted(b.filters);
 
     const filterWords = f => [
-        QUALITY[f.minQuality], SHAPE[f.orientation], f.maxLength ? `up to ${f.maxLength} s` : '', f.tag,
+        QUALITY[f.minQuality], f.fps ? `${String(f.fps).replace('60', '60+').split(',').join(', ')} fps` : '', SHAPE[f.orientation], f.maxLength ? `up to ${f.maxLength} s` : '', f.tag,
         f.commercialOnly ? 'Commercial use' : '', f.cc0Only ? 'No credit' : '', f.exclude ? `not ${f.exclude}` : '',
         SHOW[f.libShow], f.gifType === 'stickers' ? 'Stickers' : '', f.hideShortForm ? 'Hide short-form' : '',
         f.hideAi === false ? 'With AI-generated' : '', f.sort === 'latest' ? 'Newest' : '',

@@ -460,6 +460,7 @@
             const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
             return { items: shown, hiddenItems: items.filter(it => !shown.includes(it)), hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
         },
+        readFps: async () => ({ left: 0, read: 0 }),
         disk: async ({ path: dir, kind, query = '' } = {}) => {
             const D = (path, name, count, kids = [], up = null) => ({ path, name, count, kids, up });
             const dirs = [D('C:\\Stock Library', 'Stock Library', 1900, ['Videos', 'Music', 'Sound Effects'].map(n => 'C:\\Stock Library\\' + n)),

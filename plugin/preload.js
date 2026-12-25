@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     cancelDownload: key => call('stock:cancel', key),
     openPlaylistFolder: key => call('stock:openPlaylistFolder', key),
     library: params => call('stock:library', params),
+    readFps: () => call('stock:readFps'),
     disk: params => call('stock:disk', params),
     randomItems: params => call('stock:random', params),
     projectList: () => call('stock:projectList'),

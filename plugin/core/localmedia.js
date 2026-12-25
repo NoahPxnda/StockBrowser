@@ -5,6 +5,7 @@ const fs = require('fs');
 const { writeFileAtomic, writeJsonAtomic } = require('./jsonfile');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const { spawn } = require('child_process');
 const Loudness = require('../js/loudness');
 const { peaksFromPng } = require('./pngwave');
@@ -114,6 +115,7 @@ class LocalMedia {
         this.tagMemo = new CappedMap(50000); // file signature -> tags read earlier (or null)
         this.audioHeaders = new CappedMap(); // measured input durations, keyed by the current file signature
         this.videoDurations = new CappedMap(); // any-stream durations (video), kept apart: they prove no audio stream
+        this.fpsMemo = new CappedMap(50000); // file signature -> frame rate (0: read, has none)
     }
 
     cacheDir() {
@@ -411,6 +413,57 @@ class LocalMedia {
         return t;
     }
 
+    // Frame rates, one file for all (fps-index.json), so each video is read once.
+    loadFpsIndex() {
+        if (this.fpsLoaded) return;
+        this.fpsLoaded = true;
+        try {
+            for (const [sig, fps] of Object.entries(JSON.parse(fs.readFileSync(path.join(this.cacheDir(), 'fps-index.json'), 'utf8')))) {
+                if (typeof fps === 'number') this.fpsMemo.set(sig, fps);
+            }
+        } catch { /* none yet, or unreadable: start empty */ }
+    }
+
+    // The stored rate (0 = read, has none), or null when not read yet.
+    cachedFps(file) {
+        let sig = this.sigMemo.get(file);
+        if (!sig) { try { sig = fileSig(file); } catch { return null; } this.sigMemo.set(file, sig); }
+        this.loadFpsIndex();
+        return this.fpsMemo.get(sig) ?? null;
+    }
+
+    // Asks ffmpeg for one file's rate and stores it; null (stored nothing) when it could not look.
+    async readFps(file, { spawnFn = spawn } = {}) {
+        let sig, ff;
+        try { sig = fileSig(file); ff = await this.ffmpegPath(); } catch { return null; }
+        const chunks = [];
+        let size = 0;
+        // No output file is given, so ffmpeg ends with code 1: it only prints what the file holds.
+        const p = track(spawnFn(ff, ['-hide_banner', '-nostdin', '-i', file], { windowsHide: true }));
+        try { os.setPriority(p.pid, os.constants.priority.PRIORITY_LOW); } catch { /* normal priority then */ }
+        p.stderr.on('data', d => { if (size < 65536) { chunks.push(d); size += d.length; } });
+        const r = await exited(p, 10000);
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (!r.ok || !/Input #0|Invalid data/.test(text)) return null;
+        const fps = parseFps(text);
+        this.loadFpsIndex();
+        this.sigMemo.set(file, sig);
+        this.fpsMemo.set(sig, fps);
+        this.fpsDirty = true;
+        // Not restarted by later reads: a long pass would otherwise never save.
+        this.fpsTimer ||= setTimeout(() => this.flushFps(), 2000);
+        this.fpsTimer.unref?.();
+        return fps;
+    }
+
+    flushFps() {
+        clearTimeout(this.fpsTimer);
+        this.fpsTimer = null;
+        if (!this.fpsDirty) return;
+        this.fpsDirty = false;
+        try { writeJsonAtomic(path.join(this.cacheDir(), 'fps-index.json'), Object.fromEntries(this.fpsMemo)); } catch { this.fpsDirty = true; }
+    }
+
     // The picture inside a music file (album cover) as a small JPEG, or null.
     async embeddedCover(file, { spawnFn = spawn } = {}) {
         const sig = fileSig(file);
@@ -430,6 +483,15 @@ class LocalMedia {
             return null;
         });
     }
+}
+
+// The frame rate in ffmpeg's listing of a file, or 0. ffmpeg rounds to two decimals and marks count
+// in frames, so NTSC rates get their exact value back (23.98 -> 24000/1001).
+function parseFps(text) {
+    const line = String(text).split('\n').find(l => /Stream #.*Video:/.test(l) && !l.includes('(attached pic)'));
+    const rate = Number(line?.match(/, ([\d.]+) fps\b/)?.[1]) || 0;
+    const ntsc = Math.round(rate) * 1000 / 1001;
+    return rate >= 23 && Math.abs(rate - ntsc) < 0.006 ? ntsc : rate;
 }
 
 // ffmpeg's ";FFMETADATA1" text: key=value lines, \ escapes "=", ";", "#", "\" and line ends.
@@ -475,4 +537,4 @@ function keepPart(part, out, r) {
     return false;
 }
 
-module.exports = { killAll, LocalMedia, waveMeter, parseMetadata, WAVE_BARS };
+module.exports = { killAll, LocalMedia, waveMeter, parseMetadata, parseFps, WAVE_BARS };

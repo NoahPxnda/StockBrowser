@@ -423,7 +423,7 @@ const countOf = g => (g.type === 'collection' ? g.children.length : g.type === '
 const groupStub = g => ({ kind: g.kind, title: g.title, tags: words(path.relative(path.dirname(g.top), g.dir)), author: g.artist || '',
     ...(g.type === 'album' || g.type === 'franchise' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
     playlist: { count: countOf(g), folder: g.type }, group: { ...franchiseOf(g), ...(g.stable ? { role: g.role } : {}), ...(g.hidden ? { hidden: true } : {}) } });
-const fileStub = f => (f.asset ? { ...f.asset } : { kind: f.kind, title: f.name, tags: words(path.dirname(f.rel)), author: path.basename(path.dirname(f.path)) });
+const fileStub = f => (f.asset ? { ...f.asset, path: f.path } : { path: f.path, kind: f.kind, title: f.name, tags: words(path.dirname(f.rel)), author: path.basename(path.dirname(f.path)) });
 function groupAsset(g) {
     const id = g.id || `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = countOf(g);
@@ -541,7 +541,7 @@ function divisionMap() {
 
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
 
-async function search({ query, kind, division, page, perPage, sample = 0, groups = false, groupsOnly = false, tag = '', keep = null }, { settings, tagsOf = null, readTags = null }) {
+async function search({ query, kind, division, page, perPage, sample = 0, groups = false, groupsOnly = false, tag = '', keep = null, filters = null }, { settings, tagsOf = null, readTags = null }) {
     if (noPaths(settings) && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = await libraryFiles(settings);
     const want = ['texture', 'illustration'].includes(kind) ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
@@ -565,12 +565,14 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
-        const shownGroups = g.groups.filter(x => listed(x) && !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind));
+        // A group card has no frame rate: with that filter on, list the files themselves.
+        const flat = !!filters?.fps;
+        const shownGroups = g.groups.filter(x => listed(x) && !q.length && !low && !flat && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind));
         list = shownGroups.map((x, n) => [x.role === 'umbrella' || x.type === 'franchise' ? 0 : 1, n, x]).sort((a, b) => a[0] - b[0] || (a[0] ? NATURAL.compare(a[2].title, b[2].title) : 0) || a[1] - b[1]) // franchises first (so page 1 holds them), then by name
             .map(([, , x]) => () => groupAsset(withoutEmpty(x)));
         // Downloads lie outside your folders (only the organization lists them), so they join the loose files here.
         const downloads = (g.files || []).filter(f => f.asset && f.asset.source !== NAME);
-        const loose = f => (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f);
+        const loose = f => (q.length || low || flat || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f);
         const rest = groupsOnly ? [] : [...downloads.filter(f => f.kind === want && eligible(f)), ...files.filter(fits)].filter(loose);
         list.push(...rest.map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
         if (page === 1 && !sample) stubs = [...shownGroups.map(x => groupStub(withoutEmpty(x))), ...rest.map(fileStub)];

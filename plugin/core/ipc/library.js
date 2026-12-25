@@ -3,7 +3,7 @@
 const { pageOf, ListCache } = require('../librarypage');
 const { countsOf } = require('../libraryview');
 
-function register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap }) {
+function register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap, knownFps = a => a.fps || 0 }) {
     // The open Resolve project ({ id, name }); with none open, "This project" matches nothing.
     const currentProject = async () => {
         const st = await bridge.status().catch(() => ({}));
@@ -30,7 +30,8 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         }
         let hidden = [];
         const files = await libraryStage('list', () => {
-            const all = library.list({ ...params, project, tagsOf: tagNames });
+            let all = library.list({ ...params, project, tagsOf: tagNames });
+            if (params.filters?.fps) all = all.map(a => ({ ...a, fps: knownFps(a) }));
             const kept = applyFilters(all, params.filters);
             const shown = new Set(kept);
             hidden = all.filter(a => !shown.has(a));

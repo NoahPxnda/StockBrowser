@@ -48,7 +48,7 @@
     const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '', fps: '',
     };
     const SD = window.StockSearchDefaults;
     const SS = window.StockSavedSearches;
@@ -1062,6 +1062,12 @@
             b.classList.toggle('y', on);
             b.setAttribute('aria-pressed', String(on));
         }
+        const rates = String(state.filters.fps || '').split(',');
+        for (const b of document.querySelectorAll('#filtersPanel .pill[data-fps]')) {
+            const on = rates.includes(b.dataset.fps);
+            b.classList.toggle('y', on);
+            b.setAttribute('aria-pressed', String(on));
+        }
         const n = activeFilterCount();
         $('#filtersCount').textContent = String(n);
         $('#filtersCount').hidden = !n;
@@ -1076,6 +1082,16 @@
     function fpill(key, value, label, { toggle = false, title, n } = {}) {
         const b = h('button', { type: 'button', class: 'pill', 'data-key': key, 'data-value': String(value), 'data-toggle': toggle, title }, label, n != null ? h('span', { class: 'n', text: String(n) }) : null);
         b.addEventListener('click', () => setFilter(key, toggle ? !state.filters[key] : key === 'tag' && pillOn(b) ? '' : key === 'maxLength' ? Number(value) : value));
+        return b;
+    }
+    // Frame rates are tick boxes: several can be on. The filter is one string, "24,60".
+    function fpsTick(rate) {
+        const b = h('button', { type: 'button', class: 'pill tick', 'data-fps': rate, text: rate === '60' ? '60+' : rate });
+        b.addEventListener('click', () => {
+            const set = new Set(String(state.filters.fps || '').split(',').filter(Boolean));
+            if (!set.delete(rate)) set.add(rate);
+            setFilter('fps', [...set].sort().join(','));
+        });
         return b;
     }
     const fchoices = (key, list) => h('div', { class: 'pr' }, ...list.map(([v, label]) => fpill(key, v, label)));
@@ -1130,6 +1146,7 @@
         }
         if (show.gif) groups.push(fgroup('Type', fchoices('gifType', [['gifs', 'GIFs'], ['stickers', 'Stickers']])));
         if (show.timed) groups.push(fgroup('Length', fchoices('maxLength', FILTER_LENGTHS)));
+        if (show.fps) groups.push(fgroup('Frame rate', h('div', { class: 'pr' }, ...['24', '25', '30', '50', '60'].map(fpsTick))));
         if (show.visual) {
             groups.push(fgroup('Shape', fchoices('orientation', FILTER_SHAPES)));
             groups.push(fgroup('Minimum quality', fchoices('minQuality', FILTER_QUALITIES)));
@@ -1295,6 +1312,7 @@
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
             libShow: site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
+            fps: site === 'folders' && state.kind === 'video' ? f.fps || '' : '',
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
             // Only where the Filters panel shows its button (core/filterpills.js).
@@ -1311,6 +1329,7 @@
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
             tag: ['library', 'folders'].includes(site) ? f.tag || '' : undefined,
             filters,
+            ...(filters.fps ? { perPage: 240 } : {}), // a page of 30 files can hold no match at all
             ...(state.editing ? { groupsOnly: true } : {}),
         };
     }
@@ -2198,7 +2217,6 @@
             const side = Math.min(item.width, item.height);
             bits.push(side >= 2160 ? '4K' : `${side}p`);
         }
-        if (item.kind === 'video' && item.fps) bits.push(`${Math.round(item.fps)} fps`);
         if (item.kind === 'audio') {
             if (item.format) bits.push(String(item.format).toUpperCase());
             const lic = /^CC/i.test(item.license || '') ? item.license : /pixabay|free|pexels/i.test(item.license || '') ? 'free' : '';
@@ -6805,9 +6823,10 @@
         };
     }
     let albumActivity = 0;
-    const albumPrep = albumPreparation(key => api.prepareAlbum(key),
-        () => state.loading || editMode || listView || albumPanel.key || state.playerIndex >= 0 || hover.audio || hover.video
-            || performance.now() - albumActivity < 400 || document.querySelector('dialog[open]'),
+    // Something on screen is at work: background reading waits.
+    const panelBusy = () => state.loading || editMode || listView || albumPanel.key || state.playerIndex >= 0 || hover.audio || hover.video
+        || performance.now() - albumActivity < 400 || document.querySelector('dialog[open]');
+    const albumPrep = albumPreparation(key => api.prepareAlbum(key), panelBusy,
         () => {
             const near = [], bounds = $('#scroller').getBoundingClientRect();
             for (const card of $('#grid').querySelectorAll('.card.alb')) {
@@ -6823,6 +6842,20 @@
             albumActivity = performance.now();
             if (event === 'scroll') albumPrep.moved();
         }, { capture: true, passive: true });
+    }
+
+    // Frame rates of your own videos, one file per call, never beside a preview, a download or an add to Resolve.
+    let fpsNew = 0;
+    async function readFrameRates() {
+        if (panelBusy() || state.busy.size) return setTimeout(readFrameRates, 1000);
+        const r = await api.readFps().catch(() => ({ left: 0, read: 0 }));
+        fpsNew += r.read;
+        // With the filter on, new matches show up as they are read.
+        if (fpsNew >= 50 || (fpsNew && !r.left)) {
+            fpsNew = 0;
+            if (state.filters.fps) recountLibrary();
+        }
+        setTimeout(readFrameRates, r.left ? 50 : 10 * 60000);
     }
 
     // The album side panel: audio groups open beside the grid, never full screen.
@@ -8700,6 +8733,7 @@
         paintKeyReminder();
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);
+        setTimeout(readFrameRates, 10000);
         $('#q').focus();
         updateLog.showNews().catch(e => console.error('What is new:', e));
     }

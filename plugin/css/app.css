@@ -1236,6 +1236,8 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 .fpanel .pill:hover { color: var(--text); background: var(--hover); border-color: var(--line-2); }
 .fpanel .pill.y { background: var(--accent-soft); border-color: var(--accent-line); color: #f3a27c; }
 .fpanel .pill .n { font-family: var(--mono); font-size: 11px; color: var(--text-3); }
+.fpanel .pill.tick::before { content: ""; width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--text-3); flex: none; }
+.fpanel .pill.tick.y::before { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E") center/10px no-repeat; }
 .fpanel .mini-search { height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 8px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text-3); font-size: 12px; }
 .fpanel .mini-search input { flex: 1; min-width: 0; height: auto; padding: 0; background: none; border: 0; color: var(--text); font: inherit; outline: 0; }
 .fpanel .fgroup[data-group=Tag] .mini-search { margin-bottom: 6px; }

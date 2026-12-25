@@ -971,3 +971,14 @@ test('Library counts on page 1 are the totals of every page', async () => {
         folders.setOrganization(null);
     }
 });
+
+test('with a frame rate ticked the Library lists files without groups, so a video inside a series is found', async t => {
+    const f = fixture();
+    f.refresh();
+    folders.setOrganization(f.org);
+    t.after(() => folders.setOrganization(null));
+    const run = filters => folders.search({ query: '', kind: 'video', division: 'video', page: 1, perPage: 100, groups: true, filters }, { settings: f.settings });
+    const keys = f.videos.map(v => folders.fileKey(v));
+    assert.ok(!(await run({})).items.some(i => keys.includes(i.key)));
+    assert.deepEqual((await run({ fps: '25' })).items.map(i => i.key).sort(), keys.sort());
+});

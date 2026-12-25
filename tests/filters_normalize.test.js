@@ -172,3 +172,14 @@ test('a sound already used in a project keeps its file when a normalized copy is
     assert.equal(fs.existsSync(made.path), true);
     assert.equal(lib.status([asset.key])[asset.key].path, base.path);
 });
+
+test('the frame-rate filter keeps the ticked rates, and drops videos of unknown rate', () => {
+    const { applyFilters } = require('../plugin/core/filters');
+    const items = [23.976, 24, 25, 29.97, 59.94, 60, 120, 0, undefined].map(fps => ({ kind: 'video', fps }));
+    const rates = f => applyFilters(items, { fps: f }).map(a => a.fps);
+    assert.deepStrictEqual(rates('24'), [23.976, 24]);
+    assert.deepStrictEqual(rates('30'), [29.97]);
+    assert.deepStrictEqual(rates('60'), [59.94, 60, 120]);
+    assert.deepStrictEqual(rates('24,60'), [23.976, 24, 59.94, 60, 120]);
+    assert.strictEqual(rates('').length, items.length);
+});

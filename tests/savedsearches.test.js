@@ -57,3 +57,8 @@ test('clean and cleanRecent take anything from a file', () => {
     assert.equal(S.clean(Array.from({ length: 250 }, (_, i) => entry({ id: String(i) }))).length, 200);
     assert.deepEqual(S.cleanRecent([1, ' ', 'a', 'A', 'x'.repeat(600)]), ['a', 'x'.repeat(500)]);
 });
+
+test('a saved search names its frame rates', () => {
+    assert.equal(S.autoName(entry({ q: '', filters: { minQuality: '4k', fps: '60' } })), 'Video · 4K · 60+ fps');
+    assert.equal(S.autoName(entry({ q: '', filters: { fps: '24,60' } })), 'Video · 24, 60+ fps');
+});

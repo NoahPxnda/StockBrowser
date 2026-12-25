@@ -710,6 +710,8 @@ window.StockPlayer = function createPlayer(ctx) {
 
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
         const file = fileFact(item);
+        const rate = item.kind === 'video' && item.fps ? `${Number(Number(item.fps).toFixed(3))} fps` : '';
+        const picture = [size, rate].filter(Boolean).join(' · ');
         // License: the dot and words say what the card's dot says; the title is the license itself.
         // Folders supplies placeholder terms for files without license metadata.
         const unknownLocalTerms = item.source === 'folders' && (!item.license || item.license === 'Your file');
@@ -719,8 +721,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const status = [inLibrary ? h('span', { class: 'chip ok', text: 'In library' }) : null, item.inProject && state.resolve.connected && !item.playlist ? h('span', { class: 'chip', text: 'In this project' }) : null].filter(Boolean);
         const rows = [
             item.kind === 'audio' && item.duration ? ['Length', h('span', { class: 'mono', text: fmtDuration(item.duration, 'audio') })] : null,
-            size ? ['Size', h('span', { class: 'mono', text: size })] : null,
-            item.kind === 'video' && item.fps ? ['Rate', h('span', { class: 'mono', text: `${item.fps} fps` })] : null,
+            picture ? ['Size', h('span', { class: 'mono', text: picture })] : null,
             file ? ['File', h('span', { class: 'mono', text: file })] : null,
             ['License', h('span', { title: item.license || '' }, h('span', { class: 'lic', style: `background: ${lic[0]}` }), lic[1])],
             ['Credit', h('span', { text: credit })],

@@ -179,7 +179,9 @@ class Searcher {
         const ask = ASK[kind] || { kind };
         const shortSeconds = this.settings.get('shortAudioSoundSeconds');
         // Folders totals its whole list, not only the page, with the same rules the page goes through below.
-        const keep = a => fitsType(a, kind, shortSeconds) && applyFilters([{ ...a }], { ...filters, orientation: params.orientation }).length > 0;
+        // Frame rates of your own files are looked up only while that filter is on (never read here).
+        const withFps = a => (filters.fps && this.knownFps ? { ...a, fps: this.knownFps(a) } : a);
+        const keep = a => fitsType(a, kind, shortSeconds) && applyFilters([{ ...withFps(a) }], { ...filters, orientation: params.orientation }).length > 0;
         // Playlists only on YouTube's own tab (they cost a second search there).
         const lists = site === 'youtube' && !forAll && this.settings.get('youtubePlaylists') !== false;
         const context = defaultsContext ? JSON.parse(JSON.stringify(defaultsContext)) : null;
@@ -201,7 +203,7 @@ class Searcher {
         const fixes = this.categoryOverrides ? this.categoryOverrides() : {};
         const fixed = r => r.items.map(a => (fixes[a.key] ? { ...a, category: fixes[a.key] } : a));
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".
-        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind, shortSeconds, this.knownDuration ? this.knownDuration(a) : a.duration)));
+        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind, shortSeconds, this.knownDuration ? this.knownDuration(a) : a.duration)).map(withFps));
         // The shape is filtered here too: many sites' searches ignore it (NASA, Wikimedia, The Met, GIFs, folders...).
         const kept = typed.map((list, i) => {
             const request = effective[settled[i].name];

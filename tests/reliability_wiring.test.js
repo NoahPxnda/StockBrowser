@@ -20,7 +20,7 @@ test('restart runs the quit cleanup exactly once', async () => {
     const context = {
         setImmediate, askBeforeLeaving: () => false, app: { relaunch: note('relaunch'), exit: note('exit') },
         devlog: { info() {}, close: note('log') }, memoryMonitor: null, ytdlp: { killAll: note('ytdlp') },
-        previewCache: { clear: note('previews') }, localMedia: { flushTags: note('tags') }, library: { flushTouches: note('touches') },
+        previewCache: { clear: note('previews') }, localMedia: { flushTags: note('tags'), flushFps: note('fps') }, library: { flushTouches: note('touches') },
         require: () => ({ killAll: note('kill'), flush: note('index') }), WorkflowIntegration: null, bridge: {},
         ...require('../plugin/core/restart'), process: { argv: [] }, // not opened by Resolve
     };
@@ -28,7 +28,7 @@ test('restart runs the quit cleanup exactly once', async () => {
     await tick();
     await tick();
     context.quit(); // will-quit after it: nothing runs twice
-    assert.deepEqual(calls, ['relaunch', 'kill', 'kill', 'ytdlp', 'previews', 'tags', 'touches', 'index', 'log', 'exit']);
+    assert.deepEqual(calls, ['relaunch', 'kill', 'kill', 'ytdlp', 'previews', 'tags', 'fps', 'touches', 'index', 'log', 'exit']);
     // Not before-quit: a window that cancels the close (unsaved Edit library changes) would leave the panel half shut down.
     assert.match(main, /app\.on\('will-quit', cleanup\)/);
     assert.doesNotMatch(main, /'before-quit'/);

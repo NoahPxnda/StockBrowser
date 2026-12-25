@@ -66,3 +66,10 @@ test('Library has no Sort: its files keep their own order, so the menu would do 
     assert.strictEqual(vg('folders', 'video').search, false);
     assert.strictEqual(vg('all', 'video').search, true);
 });
+
+test('frame rate shows in the Library for videos only', () => {
+    assert.strictEqual(vg('folders', 'video').fps, true);
+    for (const [site, kind] of [['folders', 'image'], ['all', 'video'], ['disk', 'video'], ['collections', 'video']]) assert.strictEqual(vg(site, kind).fps, false, site + kind);
+    assert.deepStrictEqual(P.activeKeys({ ...D, fps: '24' }, vg('folders', 'video')).includes('fps'), true);
+    assert.strictEqual(P.clearAll({ ...D, fps: '24' }, ['fps']).fps, '');
+});

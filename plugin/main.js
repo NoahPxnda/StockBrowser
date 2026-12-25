@@ -165,6 +165,9 @@ const traceStage = area => (event, fields) => {
 folderSource.setTrace(traceStage('folders'));
 organization.setTrace(traceStage('organization'));
 searcher.readTags = f => localMedia.tags(f);
+// What is already read about a file's frame rate; nothing is read here (see stock:readFps).
+const knownFps = a => a.fps || localMedia.cachedFps(a.localFile || a.path || '') || 0;
+searcher.knownFps = knownFps;
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
 const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
@@ -304,8 +307,10 @@ async function decorate(items, { sidebar = false } = {}) {
     return Promise.all(items.map(async (a, i) => {
         a = org().asset(a);
         const s = status[a.key];
+        const file = a.localFile || a.path || (s && !/@\d/.test(s.quality) && s.usePath);
+        const fps = a.kind === 'video' && file ? knownFps({ fps: a.fps, localFile: file }) : 0;
         return {
-            ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
+            ...a, ...(fps ? { fps } : {}), downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
             // The first cards only: a folder can hold thousands, and each picture is a disk check.
             ...(i < 60 ? await savedPicture(a) : null),
@@ -670,6 +675,7 @@ function cleanup() {
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
         previewCache.clear(); // previews don't outlive the panel
         localMedia.flushTags();
+        localMedia.flushFps();
         library.flushTouches();
         require('./core/sources/folders').flush();
         if (WorkflowIntegration && bridge.resolve) {
@@ -1022,7 +1028,32 @@ function registerHandlers() {
         return { ...result, items: items.slice(0, result.items.length), hiddenItems: items.slice(result.items.length) };
     }));
 
-    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization: orgView, remember, wrap });
+    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization: orgView, remember, wrap, knownFps });
+
+    // Frame rates of your own videos, read in the background: one file per call (the panel calls while idle).
+    let fpsQueue = [], fpsBuilt = 0, fpsReading = false;
+    ipcMain.handle('stock:readFps', wrap(async () => {
+        if (fpsReading) return { left: fpsQueue.length, read: 0 };
+        fpsReading = true;
+        try {
+            if (!fpsQueue.length && Date.now() - fpsBuilt > 10 * 60000) {
+                fpsBuilt = Date.now();
+                const own = (await folderSource.libraryFiles(settings)).filter(f => f.kind === 'video').map(f => f.path);
+                const downloads = library.list({ kind: 'video' }).map(a => a.localFile);
+                // Network shares are left alone: reading them can stall.
+                fpsQueue = [...new Set([...own, ...downloads])].filter(f => f && !/^\\\\/.test(f));
+            }
+            const end = Date.now() + 20; // files already read cost a look-up each
+            let read = 0;
+            while (fpsQueue.length && Date.now() < end) {
+                const file = fpsQueue.pop();
+                if (localMedia.cachedFps(file) !== null) continue;
+                if (await localMedia.readFps(file) !== null) read = 1;
+                break;
+            }
+            return { left: fpsQueue.length, read };
+        } finally { fpsReading = false; }
+    }));
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));

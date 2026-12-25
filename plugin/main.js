@@ -1014,9 +1014,12 @@ function registerHandlers() {
         }
         const result = await searcher.search({ ...params, signal });
         if (result.cancelled) return { items: [], errors: [], hasMore: false, cancelled: true };
-        if (params.site === 'folders') result.items = await folderCards(result.items);
-        remember(result.items);
-        return { ...result, items: await decorate(result.items) };
+        // Shown and hidden results get the same treatment as one list.
+        let items = [...result.items, ...(result.hiddenItems || [])];
+        if (params.site === 'folders') items = await folderCards(items);
+        remember(items);
+        items = await decorate(items);
+        return { ...result, items: items.slice(0, result.items.length), hiddenItems: items.slice(result.items.length) };
     }));
 
     const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization: orgView, remember, wrap });
@@ -1030,12 +1033,17 @@ function registerHandlers() {
             const paths = new Map((await folderSource.allFiles(settings).catch(() => [])).map(f => [f.asset.key, f.asset.localFile]));
             all = all.map(i => (i.source === 'folders' && paths.has(i.key) ? { ...i, localFile: paths.get(i.key) } : i));
         }
-        return applyFilters(kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all, filters);
+        const typed = kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all;
+        const items = applyFilters(typed, filters);
+        const shown = new Set(items);
+        return { items, hidden: typed.filter(i => !shown.has(i)) };
     };
     ipcMain.handle('stock:collectionItems', wrap(async params => {
-        const items = await collectionAll(params);
-        remember(items);
-        return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
+        const { items, hidden } = await collectionAll(params);
+        const joined = [...items, ...hidden];
+        remember(joined);
+        const out = await decorate(joined);
+        return { items: out.slice(0, items.length), hiddenItems: out.slice(items.length), hidden: hidden.length, errors: [], hasMore: false, exhausted: [] };
     }));
     // Action palette: N random single items from what a local section would show (never album or series cards).
     ipcMain.handle('stock:random', wrap(async ({ site, kind, query = '', filters = {}, tag = '', project = 'current', collection, count }) => {
@@ -1046,8 +1054,8 @@ function registerHandlers() {
             const r = await searcher.search({ site: 'folders', kind, query, filters, tag, forAll: true, sample: n });
             pool = r.items; total = r.totals.folders || 0;
         }
-        else if (site === 'library') { pool = await libraryItems({ query, kind, filters, tag, project }); total = pool.length; }
-        else if (site === 'collections' && collection) { pool = await collectionAll({ id: collection, query, kind, filters }); total = pool.length; }
+        else if (site === 'library') { ({ items: pool } = await libraryItems({ query, kind, filters, tag, project })); total = pool.length; }
+        else if (site === 'collections' && collection) { ({ items: pool } = await collectionAll({ id: collection, query, kind, filters })); total = pool.length; }
         const items = Actions.sample(pool.filter(i => !i.playlist), Actions.clampCount(count));
         remember(items);
         return { items: await decorate(items), total };

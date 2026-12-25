@@ -255,6 +255,13 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .vol .rng::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.5); border: 0; }
 .vol .menu-panel { right: auto; left: -10px; top: calc(100% + 10px); width: 230px; }
 .result-info .hidden-note { color: var(--warn); }
+.hid-note[hidden] { display: none; }
+.hid-note { display: flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 7px 12px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); color: var(--text-2); font-size: 12.5px; }
+.hid-note button { border: 0; background: none; padding: 0; color: var(--accent-fg); font: inherit; font-weight: 500; cursor: pointer; }
+.hid-note button:hover { text-decoration: underline; }
+/* Shown although the filters hid it. */
+.card.by-filter { opacity: .35; }
+.card.by-filter:hover, .card.by-filter:focus-visible { opacity: 1; }
 .result-info .pending-note { color: var(--muted); }
 .filters select, .settings select {
     height: 28px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl);

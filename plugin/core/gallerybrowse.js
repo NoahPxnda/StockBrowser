@@ -8,7 +8,7 @@
     // section when one is set). -> [{ key, role: 'closed' | 'head' | 'member' | 'image', of? }]
     function flow(items, { open, chip, members }) {
         const out = [];
-        const base = items.filter(i => !i.inlineOf);
+        const base = items.filter(i => !i.inlineOf && !i.byFilter);
         for (const g of base.filter(i => i.playlist)) {
             if (!open.has(g.key)) { out.push({ key: g.key, role: 'closed' }); continue; }
             out.push({ key: g.key, role: 'head', of: g.key });
@@ -16,6 +16,8 @@
             for (const m of members.get(g.key) || []) if (!want || m.sectionId === want) out.push({ key: m.key, role: 'member', of: g.key });
         }
         for (const i of base.filter(x => !x.playlist)) out.push({ key: i.key, role: 'image' });
+        // Shown despite the filters: last, and a hidden gallery stays closed.
+        for (const i of items.filter(x => x.byFilter && !x.inlineOf)) out.push({ key: i.key, role: i.playlist ? 'closed' : 'image' });
         return out;
     }
 

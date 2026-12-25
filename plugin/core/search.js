@@ -151,8 +151,10 @@ class Searcher {
                 if (!run.exhausted.includes(name)) paging.add(name);
             }
         }
+        const items = interleave(lists);
         return { ...ok[0],
-            items: interleave(lists),
+            items,
+            hiddenItems: hiddenOnly(ok.map(r => r.hiddenItems || []), items),
             hidden: ok.reduce((n, r) => n + (r.hidden || 0), 0),
             duplicates: ok.reduce((n, r) => n + (r.duplicates || 0), 0) + lists.reduce((n, l, i) => n + ok[i].items.length - l.length, 0),
             missingKeys: [...new Set(ok.flatMap(r => r.missingKeys || []))],
@@ -206,8 +208,10 @@ class Searcher {
             return tooLongForSound(applyFilters(list, request ? request.filters : { ...filters, orientation: params.orientation }), kind, this.settings.get('youtubeMaxMinutes'));
         });
         const { items, dupes } = dedupe(settled.map(r => r.name), kept);
+        const shown = kept.map(list => new Set(list));
         return {
             items,
+            hiddenItems: hiddenOnly(typed.map((list, i) => list.filter(a => !shown[i].has(a))), items),
             hidden: typed.reduce((n, list, i) => n + list.length - kept[i].length, 0),
             duplicates: dupes,
             missingKeys: missingKeys.map(n => SOURCES[n].label),
@@ -239,6 +243,12 @@ function dedupe(names, lists) {
         return true;
     }));
     return { items: interleave(unique), dupes };
+}
+
+// What the filters dropped, mixed like the results: each key once, and none that another site or kind shows.
+function hiddenOnly(lists, shown) {
+    const seen = new Set(shown.map(a => a.key));
+    return interleave(lists).filter(a => !seen.has(a.key) && seen.add(a.key));
 }
 
 function kindLabel(kind) {

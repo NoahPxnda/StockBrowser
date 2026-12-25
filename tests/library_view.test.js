@@ -137,3 +137,11 @@ test('Chunk 282: insertMembersMany gives the same list as inserting group by gro
     assert.deepStrictEqual(out.map(i => [i.key, i.inlineOf]), seq.map(i => [i.key, i.inlineOf]));
     assert.strictEqual(items.length, 4, 'the input array is not mutated');
 });
+
+test('bandLayout puts results shown despite the filters last, even with ungrouped files hidden', () => {
+    const fr = { key: 'fr', byFilter: true, group: { role: 'umbrella' }, playlist: { count: 2 } };
+    const items = [fr, { key: 'h', byFilter: true }, { key: 'file' }];
+    const out = LV.bandLayout(items);
+    assert.deepStrictEqual([out.franchises, out.ungrouped.map(i => i.key)], [[], ['file', 'fr', 'h']]);
+    assert.deepStrictEqual(LV.bandLayout(items, { showUngroupedBelow: false }).ungrouped.map(i => i.key), ['fr', 'h']);
+});

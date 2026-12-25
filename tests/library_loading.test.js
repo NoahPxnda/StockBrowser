@@ -209,3 +209,19 @@ test('Warm listings reuse resolved paths and match a fresh Library after every c
     await new Promise(r => setTimeout(r, 600)); // past the directory freshness window
     same('files changed');
 });
+
+test('stock:library returns what the filters hid with page 1 only', async t => {
+    const { library, settings } = fixture(t, 130);
+    const handlers = new Map();
+    const { register } = require('../plugin/core/ipc/library');
+    register({ handle: (name, fn) => handlers.set(name, fn) }, { library, settings, organization: { groupItems: items => items },
+        folderSource: { groupList: async () => [] }, bridge: { status: async () => ({}), poolMap: async () => null },
+        applyFilters: (items, f) => (f ? items.slice(f.drop) : items), tagNames: () => [], remember() {}, decorate: async items => items,
+        wrap: fn => fn, devlog: fakeDevlog() });
+    const all = library.list().map(i => i.key);
+    const one = await handlers.get('stock:library')({ project: 'all', filters: { drop: 5 } });
+    assert.deepEqual(one.hiddenItems.map(i => i.key), all.slice(0, 5));
+    assert.equal(one.hidden, 5);
+    const two = await handlers.get('stock:library')({ project: 'all', filters: { drop: 5 }, page: 2 });
+    assert.deepEqual([two.hiddenItems, two.hidden], [[], 0]);
+});

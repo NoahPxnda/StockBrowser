@@ -47,14 +47,15 @@
     // A franchise is a stable umbrella group or a folder-scan franchise (its members are albums).
     const isFranchise = i => !!i && (i.group?.role === 'umbrella' || i.playlist?.folder === 'franchise');
     function bandLayout(items, { showUngroupedBelow = true } = {}) {
-        const franchises = [], loose = [], ungrouped = [];
+        const franchises = [], loose = [], ungrouped = [], byFilter = []; // byFilter: shown on request, always last
         for (const i of items) {
             if (i.inlineOf) continue;
-            if (isFranchise(i)) franchises.push(i);
+            if (i.byFilter) byFilter.push(i);
+            else if (isFranchise(i)) franchises.push(i);
             else if (i.playlist) loose.push(i);
             else ungrouped.push(i);
         }
-        return { franchises, loose, ungrouped: showUngroupedBelow === false ? [] : ungrouped };
+        return { franchises, loose, ungrouped: [...(showUngroupedBelow === false ? [] : ungrouped), ...byFilter] };
     }
 
     // Load more: the ungrouped items to append to the last paint, or null when anything else changed (repaint everything).

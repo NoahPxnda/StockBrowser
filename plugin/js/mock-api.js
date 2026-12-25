@@ -458,7 +458,7 @@
             for (const it of items) all.set(it.key, it);
             // Every 7th result pretends to be tagged AI-generated, to see the filter work.
             const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
-            return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
+            return { items: shown, hiddenItems: items.filter(it => !shown.includes(it)), hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
         },
         disk: async ({ path: dir, kind, query = '' } = {}) => {
             const D = (path, name, count, kids = [], up = null) => ({ path, name, count, kids, up });

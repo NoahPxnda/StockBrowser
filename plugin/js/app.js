@@ -77,6 +77,7 @@
         filters: { ...DEFAULT_FILTERS },
         filteredPages: 0,    // pages in a row where the filters hid everything
         hiddenCount: 0,
+        hiddenItems: [], hiddenShown: false, // what the filters hid, and whether it is shown anyway
         page: 1, items: [], keys: new Set(), exhausted: [], mixCarry: new Map(), slash: {}, slashBad: [], hasMore: false,
         loading: false, reqId: 0, viewportFill: false,
         settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
@@ -1381,7 +1382,7 @@
         });
         await warmPics(items, n);
     }
-    const pageSig = responses => JSON.stringify(responses.map(r => [(r.items || r.files).map(i => i.key), r.counts, r.subs, r.total]));
+    const pageSig = responses => JSON.stringify(responses.map(r => [(r.items || r.files).map(i => i.key), (r.hiddenItems || []).map(i => i.key), r.counts, r.subs, r.total]));
     // Files can change outside the panel: a local page just shown from memory is read again, quietly.
     async function revalidate(scope, was, req) {
         const gen = readyGen;
@@ -1457,6 +1458,7 @@
             state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             if (state.site === 'collections') syncAddAll();
             state.dupeCount = 0; state.hiddenCount = 0;
+            resetHidden();
             const view = libViewKey();
             if (view !== state.libView) { state.libView = view; state.libCounts = null; }
             stopHover();
@@ -1507,8 +1509,17 @@
             // Same key from two sites (or two pages) = same clip: shown once.
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
-            state.items.push(...fresh);
-            if (!bandsOn()) $('#grid').append(...fresh.map(cardFor));
+            // A clip that turns up unfiltered after all leaves the dimmed ones.
+            const again = new Set(state.hiddenShown ? fresh.map(i => i.key) : []);
+            if (again.size) state.items = state.items.filter(i => !(i.byFilter && again.has(i.key)));
+            // New results go before the ones shown despite the filters.
+            const at = state.items.findIndex(i => i.byFilter);
+            if (at < 0) state.items.push(...fresh); else state.items.splice(at, 0, ...fresh);
+            if (!bandsOn()) {
+                if (again.size) for (const c of $('#grid').querySelectorAll(':scope > .by-filter')) if (again.has(c.dataset.key)) c.remove();
+                const first = at < 0 ? null : $('#grid').querySelector(':scope > .by-filter');
+                if (first) first.before(...fresh.map(cardFor)); else $('#grid').append(...fresh.map(cardFor));
+            }
             if (fresh.length) startupMark('firstResults');
             fetchAllAhead(fresh);
             agg.fresh = (agg.fresh || 0) + fresh.length;
@@ -1528,6 +1539,7 @@
             if (req !== state.reqId) return;
             if (r.counts && state.page === 1) state.libCounts = r.counts;
             buffered.push({ name: c.name, items: r.items });
+            addHidden(r.hiddenItems);
             agg.errors.push(...(r.errors || []));
             agg.hidden += r.hidden || 0;
             agg.hasMore = agg.hasMore || !!r.hasMore;
@@ -1585,13 +1597,13 @@
                 showEmpty(state.query ? 'No results' : `No ${KIND_LABEL[state.kind]} in your Library yet`, state.query
                     ? `Nothing in your Library matches “${state.query}”.`
                     : `${cap(KIND_LABEL[state.kind])} you download, and those in the folders you add in Settings → Library, show up here.`);
+            } else if (state.hiddenCount) {
+                showEmpty('Everything was filtered out', `The filters hid ${state.hiddenCount} results.`,
+                    h('button', { class: 'btn', text: 'Open filters', onclick: () => setFiltersOpen(true) }));
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
                 showEmpty('Nothing here yet', state.query ? `No ${KIND_LABEL[state.kind]} in this view match “${state.query}”.` : (state.filters.project || 'current') === 'current' ? `${cap(KIND_LABEL[state.kind])} you add to this project show up here. The Project filter above the results can show other projects.` : `No ${KIND_LABEL[state.kind]} used in that project yet.`);
-            } else if (state.hiddenCount) {
-                showEmpty('Everything was filtered out', `The filters hid ${state.hiddenCount} results.`,
-                    h('button', { class: 'btn', text: 'Open filters', onclick: () => setFiltersOpen(true) }));
             } else if (!agg.errors.length) {
                 showEmpty('No results', state.query ? `Nothing for “${state.query}”. Try a simpler word.` : '');
             } else {
@@ -1616,6 +1628,7 @@
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
+        resetHidden();
         stopHover();
         releaseCardObservers();
         $('#grid').replaceChildren(h('div', { class: 'skeleton' }));
@@ -1639,6 +1652,47 @@
         } finally {
             if (req === state.reqId) state.loading = false;
         }
+    }
+
+    // ---------- what the filters hid ----------
+    // One line above the results. The hidden ones wait in state.hiddenItems, never in state.keys.
+    const stillHidden = () => state.hiddenItems.filter(i => !state.keys.has(i.key));
+    function resetHidden() {
+        state.hiddenItems = []; state.hiddenShown = false;
+        paintHiddenNote();
+    }
+    function addHidden(list) {
+        if (!list?.length) return;
+        const have = new Set(state.hiddenItems.map(i => i.key));
+        const added = browseVisible(list).filter(i => !have.has(i.key) && have.add(i.key));
+        for (const i of added) i.byFilter = true;
+        state.hiddenItems.push(...added);
+        if (state.hiddenShown) showHidden(added.filter(i => !state.keys.has(i.key)));
+    }
+    function showHidden(items) {
+        state.items.push(...items);
+        if (bandsOn() || galleriesOn()) paintLibView();
+        else $('#grid').append(...items.map(cardFor));
+        fetchAllAhead(items);
+    }
+    function toggleHidden() {
+        state.hiddenShown = !state.hiddenShown;
+        const counted = state.resultTotalFor === state.items;
+        for (const i of state.items) if (i.byFilter && i.playlist && blockOf(i.key)) collapseInline(i.key);
+        state.items = state.items.filter(i => !i.byFilter);
+        if (state.hiddenShown) showHidden(stillHidden());
+        else if (bandsOn() || galleriesOn()) paintLibView();
+        else for (const c of $('#grid').querySelectorAll(':scope > .by-filter')) c.remove();
+        if (counted) state.resultTotalFor = state.items;
+        // What the empty page said stays as it was, for when the hidden ones go again.
+        $('#empty').hidden = !!state.items.length;
+        layoutMasonry(); paintLegend(); paintHiddenNote();
+    }
+    function paintHiddenNote() {
+        const box = $('#hiddenNote'), n = stillHidden().length;
+        box.hidden = !n || editMode || !!listView;
+        box.replaceChildren(h('span', { text: `${n} hidden by your filters ·` }),
+            h('button', { type: 'button', text: state.hiddenShown ? 'Hide them again' : 'Show them', onclick: toggleHidden }));
     }
 
     function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
@@ -1715,7 +1769,7 @@
 
     function updateResultInfo(result) {
         if (state.site === 'collections') syncAddAll();
-        const n = state.items.filter(i => !i.inlineOf).length;
+        const n = state.items.filter(i => !i.inlineOf && !i.byFilter).length;
         // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
         const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
         const shown = state.site !== 'collections' && found > n ? found.toLocaleString() : n;
@@ -1735,11 +1789,12 @@
             bits.push(count);
         }
         if (state.dupeCount) bits.push(h('span', { title: 'The same clip found on two sites is shown once', text: `${state.dupeCount} duplicate${state.dupeCount === 1 ? '' : 's'} merged` }));
-        if (state.hiddenCount) bits.push(h('span', { class: 'hidden-note', text: `${state.hiddenCount} hidden by filters` }));
+        if (state.hiddenCount && editMode) bits.push(h('span', { class: 'hidden-note', text: `${state.hiddenCount} hidden by filters` }));
         const wait = StockSearchWait.pendingNote({ site: state.site, pending: [...(result.pending || [])], elapsedMs: performance.now() - (result.started || 0), labels: SITE_LABEL });
         if (wait) bits.push(h('span', { class: 'pending-note', text: wait }));
         $('#resultInfo').replaceChildren(...bits.flatMap((b, i) => (i ? [' · ', b] : [b])));
         paintLegend();
+        paintHiddenNote();
     }
 
     // The licence legend names only the dots on screen; sounds carry their licence in the line under them, and have no Credits link in the footer.
@@ -2319,6 +2374,7 @@
         if (item.group?.hidden && editMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
+        if (item.byFilter) card.classList.add('by-filter');
         card.addEventListener('keydown', e => {
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
@@ -5946,13 +6002,14 @@
         if (!listView) {
             listView = { saved: {
                 items: state.items, keys: state.keys, hasMore: state.hasMore, page: StockLoadMore.resumePage(state), exhausted: state.exhausted, mixCarry: state.mixCarry,
-                dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, scroll: $('#scroller').scrollTop,
+                dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, hiddenItems: state.hiddenItems, hiddenShown: state.hiddenShown, scroll: $('#scroller').scrollTop,
                 nodes: [...$('#grid').children], info: [...$('#resultInfo').childNodes], empty: !$('#empty').hidden,
                 audio: $('#grid').classList.contains('audio'),
             } };
         }
         Object.assign(listView, { item, title: item.title, count: item.playlist.count || 0, loading: true });
         state.items = []; state.keys = new Set(); state.hasMore = false; state.loading = true;
+        resetHidden();
         $('#moreBtn').hidden = true;
         $('#empty').hidden = true;
         $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
@@ -6446,7 +6503,7 @@
     // A track or an ungrouped file: its name on its own faint waveform; hovering swaps the name for the preview waveform.
     function strkNode(item, no = '') {
         const card = cardFor(item);
-        card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
+        card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '') + (item.byFilter ? ' by-filter' : '');
         card.replaceChildren(h('span', { class: 'no', text: String(no), title: no ? 'Open the full preview' : undefined }),
             h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' })),
             h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }),
@@ -6692,7 +6749,7 @@
         const q = $('#q'); if (!q.dataset.ph) q.dataset.ph = q.placeholder;
         q.placeholder = state.site === 'disk' ? 'Search · / filters' : inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
         if (!inLib) return;
-        const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
+        const top = state.items.filter(i => !i.inlineOf && !i.byFilter), albums = state.items.filter(i => !i.byFilter && i.playlist && !LV.isFranchise(i));
         // Exact totals of the whole list from main; Edit library counts what is loaded (it shows hidden groups too).
         const exact = editMode ? null : state.libCounts;
         const loose = top.filter(i => !i.playlist).length, more = !exact && state.hasMore && !state.loading;
@@ -7011,8 +7068,9 @@
         stopHover();
         Object.assign(state, {
             items: saved.items, keys: saved.keys, hasMore: saved.hasMore, page: saved.page, exhausted: saved.exhausted, mixCarry: saved.mixCarry || new Map(),
-            dupeCount: saved.dupeCount, hiddenCount: saved.hiddenCount, loading: false,
+            dupeCount: saved.dupeCount, hiddenCount: saved.hiddenCount, hiddenItems: saved.hiddenItems, hiddenShown: saved.hiddenShown, loading: false,
         });
+        paintHiddenNote();
         $('#grid').replaceChildren(...saved.nodes);
         $('#grid').classList.toggle('audio', saved.audio);
         $('#grid').classList.remove('tracklist');
@@ -8270,7 +8328,7 @@
     }
 
     let addAllRunning = false;
-    const collectionClip = item => !item.playlist;
+    const collectionClip = item => !item.playlist && !item.byFilter; // Add all leaves out what the filters hid
 
     function syncAddAll() {
         const button = $('#collActions .primary');

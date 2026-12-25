@@ -32,7 +32,7 @@ async function search({ from = 0, whileLoading = () => {} }) {
         bandShown: { body: {} }, bandCache: new Map([['old', { node: {} }]]),
         asksYoutube: () => false, mixSeed: () => 1,
     };
-    for (const name of ['closeAlbumPanel', 'leavePlaylistView', 'clearGroupSel', 'resetGalleries', 'releaseCardObservers', 'stopHover', 'fetchAllAhead', 'clearSearchNotices', 'updateResultInfo', 'paintLibView', 'startupMark', 'showNotices', 'refreshEditActions', 'showEmpty', 'queueViewportFill', 'prepareScopes', 'watchMore', 'paintStar']) ctx[name] = nothing;
+    for (const name of ['closeAlbumPanel', 'leavePlaylistView', 'clearGroupSel', 'resetGalleries', 'releaseCardObservers', 'stopHover', 'fetchAllAhead', 'clearSearchNotices', 'updateResultInfo', 'paintLibView', 'startupMark', 'showNotices', 'refreshEditActions', 'showEmpty', 'queueViewportFill', 'prepareScopes', 'watchMore', 'paintStar', 'resetHidden', 'addHidden']) ctx[name] = nothing;
     const done = vm.runInNewContext(`${source}\nrunSearch(true)`, ctx);
     whileLoading(box, ctx);
     answer({ items: [{ key: 'a' }] });

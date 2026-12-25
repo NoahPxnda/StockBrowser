@@ -28,8 +28,15 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
             project = (current || {}).id || '-none-';
             if (current) await libraryStage('reconcile', () => reconcileProject(current));
         }
-        const files = await libraryStage('list', () => applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters));
-        return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files, { ...params, project })) : files;
+        let hidden = [];
+        const files = await libraryStage('list', () => {
+            const all = library.list({ ...params, project, tagsOf: tagNames });
+            const kept = applyFilters(all, params.filters);
+            const shown = new Set(kept);
+            hidden = all.filter(a => !shown.has(a));
+            return kept;
+        });
+        return { items: !params.query && !params.tag ? await libraryStage('groups', () => organization.groupItems(files, { ...params, project })) : files, hidden };
     };
     const libraryList = new ListCache(30000);
     ipcMain.handle('stock:library', wrap(async params => {
@@ -37,9 +44,12 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         // Page 1 always recomputes (the library may have changed); later pages reuse that list.
         if (page === 1) libraryList.key = null;
         const all = await libraryList.getAsync(JSON.stringify(rest), () => libraryItems(rest), Date.now(), page > 1);
-        const { items, hasMore } = pageOf(all, page);
-        remember(items);
-        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [], ...(page === 1 ? { counts: countsOf(all) } : {}) };
+        const { items, hasMore } = pageOf(all.items, page);
+        const hidden = page === 1 ? all.hidden : [];
+        const joined = [...items, ...hidden];
+        remember(joined);
+        const out = await libraryStage('decorate', () => decorate(joined));
+        return { items: out.slice(0, items.length), hiddenItems: out.slice(items.length), hidden: hidden.length, errors: [], hasMore, exhausted: [], ...(page === 1 ? { counts: countsOf(all.items) } : {}) };
     }));
 
     // Folders scope: one folder of the disk, read-only (chunk 218).

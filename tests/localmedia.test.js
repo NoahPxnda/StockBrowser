@@ -151,6 +151,14 @@ test('read frame rates are stored and survive a restart; an unfinished read is n
     media.flushFps();
     const again = new LocalMedia(settings, async () => 'ffmpeg');
     assert.deepEqual([again.cachedFps(file), again.cachedFps(other)], [25, null]);
+    fs.writeFileSync(file, 'a replacement at the same path');
+    assert.equal(media.cachedFps(file), null);
+    assert.equal(again.cachedFps(file), null);
+    assert.equal(await media.readFps(file, { spawnFn: ffmpeg('Input #0\n  Stream #0:0: Video: h264, 60 fps') }), 60);
+    assert.equal(media.cachedFps(file), 60);
+    fs.unlinkSync(file);
+    assert.equal(media.cachedFps(file), null);
+    media.flushFps();
 });
 
 test('a long reading pass saves the frame-rate index while it runs', async t => {

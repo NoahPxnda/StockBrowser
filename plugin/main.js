@@ -166,7 +166,7 @@ folderSource.setTrace(traceStage('folders'));
 organization.setTrace(traceStage('organization'));
 searcher.readTags = f => localMedia.tags(f);
 // What is already read about a file's frame rate; nothing is read here (see stock:readFps).
-const knownFps = a => a.fps || localMedia.cachedFps(a.localFile || a.path || '') || 0;
+const knownFps = a => a.fps || localMedia.cachedFps(a.localFile || a.path || '', true) || 0;
 searcher.knownFps = knownFps;
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
@@ -1031,7 +1031,7 @@ function registerHandlers() {
     // Frame rates of your own videos, read in the background: one file per call (the panel calls while idle).
     let fpsQueue = [], fpsBuilt = 0, fpsReading = false;
     ipcMain.handle('stock:readFps', wrap(async () => {
-        if (fpsReading) return { left: fpsQueue.length, read: 0 };
+        if (fpsReading) return { left: fpsQueue.length || 1, read: 0 };
         fpsReading = true;
         try {
             if (!fpsQueue.length && Date.now() - fpsBuilt > 10 * 60000) {
@@ -1593,7 +1593,15 @@ function registerHandlers() {
         return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(async () => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); return folderSource.folderCounts(settings); }));
+    ipcMain.handle('stock:rescanFolders', wrap(async () => {
+        folderSource.rescan();
+        localMedia.sigMemo.clear();
+        fpsQueue = [];
+        fpsBuilt = 0;
+        youtube.rescanExisting();
+        freesound.rescanExisting();
+        return folderSource.folderCounts(settings);
+    }));
     ipcMain.handle('stock:folderCounts', wrap(() => folderSource.folderCounts(settings)));
 
 

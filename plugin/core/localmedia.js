@@ -425,9 +425,14 @@ class LocalMedia {
     }
 
     // The stored rate (0 = read, has none), or null when not read yet.
-    cachedFps(file) {
-        let sig = this.sigMemo.get(file);
-        if (!sig) { try { sig = fileSig(file); } catch { return null; } this.sigMemo.set(file, sig); }
+    cachedFps(file, useMemo = false) {
+        // Only bulk rendering reuses signatures. Each background pass checks for replacements.
+        let sig = useMemo && this.sigMemo.get(file);
+        if (!sig) {
+            try { sig = fileSig(file); }
+            catch { this.sigMemo.delete(file); return null; }
+            this.sigMemo.set(file, sig);
+        }
         this.loadFpsIndex();
         return this.fpsMemo.get(sig) ?? null;
     }
@@ -446,6 +451,7 @@ class LocalMedia {
         const text = Buffer.concat(chunks).toString('utf8');
         if (!r.ok || !/Input #0|Invalid data/.test(text)) return null;
         const fps = parseFps(text);
+        try { if (fileSig(file) !== sig) return null; } catch { return null; }
         this.loadFpsIndex();
         this.sigMemo.set(file, sig);
         this.fpsMemo.set(sig, fps);

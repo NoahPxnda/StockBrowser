@@ -7005,17 +7005,23 @@
     }
 
     // Frame rates of your own videos, one file per call, never beside a preview, a download or an add to Resolve.
-    let fpsNew = 0;
+    let fpsNew = 0, fpsTimer;
+    function scheduleFrameRates(delay) {
+        clearTimeout(fpsTimer);
+        fpsTimer = setTimeout(readFrameRates, delay);
+    }
     async function readFrameRates() {
-        if (panelBusy() || state.busy.size) return setTimeout(readFrameRates, 1000);
+        if (panelBusy() || state.busy.size) return scheduleFrameRates(1000);
+        const timer = fpsTimer;
         const r = await api.readFps().catch(() => ({ left: 0, read: 0 }));
+        if (timer !== fpsTimer) return; // a manual rescan restarted the queue
         fpsNew += r.read;
         // With the filter on, new matches show up as they are read.
         if (fpsNew >= 50 || (fpsNew && !r.left)) {
             fpsNew = 0;
             if (state.filters.fps) recountLibrary();
         }
-        setTimeout(readFrameRates, r.left ? 50 : 10 * 60000);
+        scheduleFrameRates(r.left ? 50 : 10 * 60000);
     }
 
     // The album side panel: audio groups open beside the grid, never full screen.
@@ -8383,7 +8389,7 @@
 
     // ---------- settings (plugin/js/settings.js) ----------
     const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials,
-        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ paintSwapSwitch, api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
+        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ scheduleFrameRates, paintSwapSwitch, api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
 
     // ---------- first-run welcome page (plugin/js/welcomepage.js) ----------
     const welcomePage = window.createWelcomePage({ api, $, state, h, icon, siteOn, siteUsable, saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, flushCredentials,
@@ -8898,7 +8904,7 @@
         // The timeline selection, every second while the Swap clip switch is on (one read takes about 10 ms).
         document.addEventListener('visibilitychange', () => { if (!document.hidden) pollSwap(); });
         setInterval(pollSwap, 1000);
-        setTimeout(readFrameRates, 10000);
+        scheduleFrameRates(10000);
         $('#q').focus();
         updateLog.showNews().catch(e => console.error('What is new:', e));
     }

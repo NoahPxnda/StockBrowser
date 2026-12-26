@@ -1236,6 +1236,7 @@ window.StockSettings = function createSettings(ctx) {
         btn.disabled = true;
         try {
             const c = await api.rescanFolders();
+            ctx.scheduleFrameRates(1000);
             if (c && typeof c === 'object') { folderCounts = c; paintFolders(); }
             const n = Object.values(folderCounts).reduce((a, x) => a + x.shown + x.skipped, 0);
             toast(`Found ${n.toLocaleString()} files in ${Object.keys(folderCounts).length} folders.`, 'ok');

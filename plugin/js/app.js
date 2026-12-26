@@ -5951,8 +5951,11 @@
                 setBasket(Sel.empty());
                 $('#basketList').hidden = true;
                 runSearch(true);
-                const done = `${trash ? 'Moved' : 'Removed'} ${plural(r.removed, 'item')}${trash ? ' to the Recycle Bin' : ' from the Library'}.`;
-                toast(r.failed.length ? `${done} ${plural(r.failed.length, 'item')} could not be ${trash ? 'deleted' : 'removed'}: ${r.failed[0].error}` : done, r.failed.length ? 'err' : 'ok');
+                const retained = r.retainedFiles?.length || 0;
+                const done = `${trash && !retained ? 'Moved' : 'Removed'} ${plural(r.removed, 'item')}${trash && !retained ? ' to the Recycle Bin' : ' from the Library'}.`;
+                const failed = r.failed.length ? ` ${plural(r.failed.length, 'item')} could not be ${trash ? 'deleted' : 'removed'}: ${r.failed[0].error}` : '';
+                const leftover = retained ? ` ${plural(retained, 'file')} could not be moved to the Recycle Bin: ${r.retainedFiles[0].error}` : '';
+                toast(done + failed + leftover, failed || leftover ? 'err' : 'ok');
             },
         });
         f.show(f.dlg.querySelector('.dlg-f button[type="button"]'));

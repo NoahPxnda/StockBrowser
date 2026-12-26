@@ -17,7 +17,7 @@ const { pickVideoVariant, QUALITY_ORDER, isMusic, siteHeaders } = require('./sou
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
 const { readJson, replaceFileSync, writeJsonAtomic, sleepSync } = require('./jsonfile');
-const { usageText, sidecarPath, writeSidecar } = require('./usage');
+const { usageText, sidecarPath, ownsSidecar, writeSidecar } = require('./usage');
 const { recordAsset, termsDiffer, writeRecords } = require('./licenses');
 const appdirs = require('./appdirs');
 
@@ -798,33 +798,107 @@ class Library {
     removeEntries(keys) { this.mutate(idx => { for (const k of keys) delete idx.items[k]; }); }
     removeEntry(key) { this.removeEntries([key]); }
 
-    // Library pick bar: Remove forgets entries (files stay on disk); trash: true (Delete) first moves each
-    // entry's files, converted copies, usage note and thumb to the Recycle Bin. A file that cannot be trashed keeps its entry.
-    async discard(keys, { trash = false, trashItem } = {}) {
-        const done = [];
+    // Library pick bar: Remove forgets entries. Delete moves their files to the Recycle Bin.
+    async discard(keys, options = {}) {
+        if (this.discarding) throw new Error('Another Library removal is in progress. Try again.');
+        this.discarding = true;
+        try {
+            return await this.discardItems(keys, options);
+        } finally {
+            this.discarding = false;
+        }
+    }
+
+    /**
+     * @param {string[]} keys
+     * @param {{ trash?: boolean, trashItem?: (file: string) => Promise<void>, scanned?: Map<string, {path: string}> }} options
+     */
+    async discardItems(keys, { trash = false, trashItem, scanned = new Map() }) {
+        const index = this.readIndex();
+        const picked = [...new Set(keys)].filter(key => Object.hasOwn(index.items, key) || (trash && scanned.has(key)));
+        if (this.indexBroken) throw new Error('Library index could not be read. Nothing was changed.');
+        const canonical = file => path.resolve(file).toLowerCase();
+        const indexedPaths = entry => {
+            const originals = Object.values(entry?.files || {}).map(f => this.abs(f.file));
+            const derived = Object.values(entry?.derived || {}).map(f => this.abs(f.file));
+            return { files: [...originals, ...derived, ...(entry?.thumb ? [this.abs(entry.thumb)] : [])], originals };
+        };
+        const pathsOf = (key, entry) => {
+            const { files, originals } = indexedPaths(entry);
+            const local = scanned.get(key)?.path;
+            if (local) { files.push(local); originals.push(local); }
+            return { files, originals };
+        };
+        /** @type {Map<string, {file: string, note: boolean, assets: object[], owners: Set<string>}>} */
+        const candidates = new Map();
+        const add = (file, key, note, asset) => {
+            const id = canonical(file);
+            if (!candidates.has(id)) candidates.set(id, { file, note, assets: [], owners: new Set() });
+            const candidate = candidates.get(id);
+            candidate.owners.add(key);
+            candidate.note &&= note;
+            if (note && asset) candidate.assets.push(asset);
+            return id;
+        };
+        const byPick = new Map();
+        if (trash) {
+            for (const key of picked) {
+                const entry = index.items[key];
+                const { files, originals } = pathsOf(key, entry);
+                byPick.set(key, new Set([
+                    ...files.map(file => add(file, key, false)),
+                    ...originals.map(file => add(sidecarPath(file), key, true, entry?.asset)),
+                ]));
+            }
+            const pickedSet = new Set(picked);
+            for (const key of new Set([...Object.keys(index.items), ...scanned.keys()])) {
+                if (pickedSet.has(key)) continue;
+                const { files, originals } = pathsOf(key, index.items[key]);
+                for (const file of [...files, ...originals.map(sidecarPath)]) candidates.get(canonical(file))?.owners.add(key);
+            }
+        }
+        let done = [];
         const failed = [];
-        const batch = new Set(keys);
-        for (const key of batch) {
-            const entry = this.readIndex().items[key];
-            if (!entry) continue;
+        for (const key of picked) {
             try {
-                if (trash) {
-                    const own = list => Object.values(list || {}).map(f => this.abs(f.file));
-                    const files = own(entry.files);
-                    const elsewhere = new Set(Object.entries(this.readIndex().items).filter(([k]) => !batch.has(k))
-                        .flatMap(([, e]) => [...own(e.files), ...own(e.derived)]).map(f => f.toLowerCase()));
-                    const paths = [...new Set([...files, ...own(entry.derived), ...files.map(sidecarPath), ...(entry.thumb ? [this.abs(entry.thumb)] : [])])]
-                        .filter(f => !elsewhere.has(f.toLowerCase()));
-                    for (const f of paths) if (fs.existsSync(f)) await trashItem(f);
+                for (const id of byPick.get(key) || []) {
+                    const { file, note, owners } = candidates.get(id);
+                    if (!note && owners.size === 1 && fs.existsSync(file)) await trashItem(file);
                 }
                 done.push(key);
             } catch (error) { failed.push({ key, error: error.message }); }
         }
-        // One index write for the whole batch; a failed file above keeps only its own entry.
-        if (done.length) {
-            try { this.removeEntries(done); } catch (error) { return { removed: 0, failed: [...failed, ...done.map(key => ({ key, error: error.message }))] }; }
+        const indexed = done.filter(key => Object.hasOwn(index.items, key));
+        if (indexed.length) {
+            try { this.removeEntries(indexed); } catch (error) {
+                const retained = new Set(indexed);
+                done = done.filter(key => !retained.has(key));
+                for (const key of indexed) failed.push({ key, error: error.message });
+            }
         }
-        return { removed: done.length, failed };
+
+        // Defer shared files until every referencing item has been removed. Failed items still own
+        // their shared files. Credit notes come last so an unlisted same-stem file can keep its note.
+        const removed = new Set(done);
+        const cleanup = [...candidates.values()].filter(c => (c.note || c.owners.size > 1) && [...c.owners].every(key => removed.has(key)));
+        const retainedFiles = [];
+        const siblingNotes = new Map();
+        for (const { file, note, assets } of cleanup.sort((a, b) => Number(a.note) - Number(b.note))) {
+            try {
+                if (!fs.existsSync(file)) continue;
+                if (note) {
+                    if (!ownsSidecar(file, assets)) continue;
+                    const dir = path.dirname(file);
+                    if (!siblingNotes.has(dir)) {
+                        const names = fs.readdirSync(dir).filter(name => !/\.txt$/i.test(name));
+                        siblingNotes.set(dir, new Set(names.map(name => sidecarPath(name).toLowerCase())));
+                    }
+                    if (siblingNotes.get(dir).has(path.basename(file).toLowerCase())) continue;
+                }
+                await trashItem(file);
+            } catch (error) { retainedFiles.push({ file, error: error.message }); }
+        }
+        return { removed: done.length, failed, ...(retainedFiles.length ? { retainedFiles } : {}) };
     }
 
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops

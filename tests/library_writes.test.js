@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const { Library } = require('../plugin/core/library');
-const { tempSettings } = require('./helpers');
+const { tempDir, tempSettings } = require('./helpers');
 
 const add = key => idx => { idx.items[key] = { asset: { key, kind: 'video' }, files: {} }; };
 
@@ -72,14 +72,18 @@ test('setCategory on many keys inside a batch is one index write, and the catego
     for (const key of keys) assert.equal(idx.items[key].asset.category, 'sfx');
 });
 
-test('discard: Remove forgets entries and keeps files; Delete trashes files, note and thumb first', async () => {
+test('discard: Remove keeps files; Delete trashes files, verified notes and thumbnails', async () => {
     const path = require('path');
     const lib = new Library(tempSettings());
     fs.mkdirSync(lib.root, { recursive: true });
     const put = name => { const f = path.join(lib.root, name); fs.writeFileSync(f, 'x'); return f; };
-    const clip = put('a.mp4'), note = put('a.txt'), thumb = put('a.jpg'), kept = put('b.mp4');
+    const clip = put('a.mp4'), thumb = put('a_thumb.jpg'), kept = put('b.mp4');
+    const asset = { key: 'a:video:1', kind: 'video', source: 'pexels', author: 'A' };
+    const usage = require('../plugin/core/usage');
+    const note = usage.sidecarPath(clip);
+    fs.writeFileSync(note, usage.sidecarText(asset, usage.usageText(asset)));
     lib.mutate(idx => {
-        idx.items['a:video:1'] = { asset: { key: 'a:video:1', kind: 'video' }, thumb: 'a.jpg', files: { hd: { file: 'a.mp4' } } };
+        idx.items['a:video:1'] = { asset, thumb: 'a_thumb.jpg', files: { hd: { file: 'a.mp4' } } };
         idx.items['a:video:2'] = { asset: { key: 'a:video:2', kind: 'video' }, files: { hd: { file: 'b.mp4' } } };
     });
     const trashed = [];
@@ -95,6 +99,54 @@ test('discard: Remove forgets entries and keeps files; Delete trashes files, not
     assert.equal(r.removed, 0);
     assert.equal(r.failed[0].key, 'a:video:3');
     assert.ok(lib.readIndex().items['a:video:3']);
+});
+
+test('Delete preserves a picked failure’s shared file and an unpicked item’s shared note', async () => {
+    const path = require('node:path');
+    const { writeSidecar } = require('../plugin/core/usage');
+    const lib = new Library(tempSettings());
+    const folder = tempDir();
+    const put = name => { const f = path.join(folder, name); fs.writeFileSync(f, 'x'); return f; };
+    const video = put('clip.mp4'), alternate = put('clip.webm'), shared = put('copy.mp4'), locked = put('locked.mp4');
+    const text = put('locked.txt');
+    const asset = { source: 'pexels', author: 'A', kind: 'video' };
+    const note = writeSidecar(video, asset);
+    lib.mutate(idx => {
+        idx.items.video = { asset, files: { hd: { file: video } }, derived: { compat: { file: shared } } };
+        idx.items.locked = { asset, files: { hd: { file: locked }, sd: { file: shared } } };
+        idx.items.alternate = { asset, files: { hd: { file: alternate } } };
+    });
+    const trashItem = async f => {
+        if (f === locked) throw new Error('locked');
+        fs.unlinkSync(f);
+    };
+    assert.deepEqual(await lib.discard(['video', 'locked'], { trash: true, trashItem }), {
+        removed: 1, failed: [{ key: 'locked', error: 'locked' }],
+    });
+    assert.deepEqual(Object.keys(lib.readIndex().items), ['locked', 'alternate']);
+    for (const f of [shared, locked, alternate, note, text]) assert.ok(fs.existsSync(f), f);
+    assert.ok(!fs.existsSync(video));
+
+    await lib.discard(['locked', 'alternate'], { trash: true, trashItem: async f => fs.unlinkSync(f) });
+    assert.ok(!fs.existsSync(shared));
+    assert.ok(!fs.existsSync(note));
+    assert.ok(fs.existsSync(text));
+});
+
+test('Delete reports a locked shared file separately once all of its items are removed', async () => {
+    const path = require('node:path');
+    const file = path.join(tempDir(), 'shared.mp4');
+    fs.writeFileSync(file, 'media');
+    const lib = new Library(tempSettings());
+    lib.mutate(idx => {
+        for (const key of ['a', 'b']) idx.items[key] = { asset: { key }, files: { hd: { file } } };
+    });
+    const trashItem = async () => { throw new Error('locked'); };
+    assert.deepEqual(await lib.discard(['a', 'b'], { trash: true, trashItem }), {
+        removed: 2, failed: [], retainedFiles: [{ file, error: 'locked' }],
+    });
+    assert.deepEqual(Object.keys(lib.readIndex().items), []);
+    assert.ok(fs.existsSync(file));
 });
 
 test('a malformed index structure blocks writes and preserves recoverable data', () => {

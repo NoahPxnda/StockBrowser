@@ -503,11 +503,16 @@ async function readLinks(paths) {
 // Every file the Library lists from your disk: Your folders plus the linked paths, newest first.
 // One file, one entry: the most specific one (longest top) wins.
 let merged = { own: null, linked: null, loose: null, skip: '', files: EMPTY };
-async function libraryFiles(settings) {
+async function libraryFiles(settings, { ownOnly = false, listedOnly = false } = {}) {
+    if (listedOnly) {
+        const files = await libraryFiles(settings, { ownOnly });
+        const twins = organization?.twins?.();
+        return twins?.size ? files.filter(f => !twins.has(fileKey(f))) : files;
+    }
     const libraryDir = settings.get('libraryDir'), exclude = settings.get('scanExclude');
     const own = visible(await index.get(listOf(settings, 'localFolders'), libraryDir, exclude));
     const paths = listOf(settings, 'linkedPaths');
-    if (!paths.length) return own;
+    if (ownOnly || !paths.length) return own;
     const { folders, loose: links } = await readLinks(paths);
     const loose = visible(links);
     const linked = folders.length ? visible(await linkIndex.get(folders, libraryDir, exclude)) : EMPTY;

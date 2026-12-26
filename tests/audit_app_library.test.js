@@ -39,6 +39,75 @@ test('Delete trashes converted copies too, never a file another entry uses', asy
     assert.ok(fs.existsSync(shared));
 });
 
+function libraryRemove(settings) {
+    const folderSource = require('../plugin/core/sources/folders');
+    const library = new Library(settings);
+    let remove;
+    vm.runInNewContext(cut("ipcMain.handle('stock:libraryRemove'", "ipcMain.handle('stock:downloadPlaylist'"), {
+        ipcMain: { handle: (_, fn) => { remove = fn; } },
+        wrap: fn => fn,
+        folderSource, settings, library, fs, path,
+        shell: { trashItem: async file => fs.unlinkSync(file) },
+        devlog: { info() {} },
+    });
+    folderSource.rescan();
+    return { remove, library, files: () => folderSource.libraryFiles(settings), key: folderSource.fileKey };
+}
+
+test('Remove refuses a linked child still listed from Your folders', async () => {
+    const own = tempDir(), linked = path.join(own, 'subfolder');
+    const clip = path.join(linked, 'clip.mp4');
+    fs.mkdirSync(linked);
+    fs.writeFileSync(clip, 'media');
+    const settings = tempSettings({ localFolders: [own], linkedPaths: [linked] });
+    const { remove, files, key } = libraryRemove(settings);
+    const [item] = await files();
+    const result = await remove({ keys: [key(item)] });
+    assert.equal(result.removed, 0);
+    assert.match(result.failed[0].error, /Your folders/);
+    assert.equal(key((await files())[0]), key(item));
+    assert.deepEqual(settings.get('linkSkip'), []);
+});
+
+test('a hidden scan of the same download does not block Delete', async () => {
+    const folders = require('../plugin/core/sources/folders');
+    const own = tempDir(), clip = path.join(own, 'download.mp4');
+    fs.writeFileSync(clip, 'media');
+    const { library, remove, files, key } = libraryRemove(tempSettings({ localFolders: [own] }));
+    const [item] = await files();
+    library.mutate(index => { index.items.download = { asset: { key: 'download' }, files: { hd: { file: clip } } }; });
+    folders.setOrganization({ twins: () => new Set([key(item)]) });
+    try {
+        const result = await remove({ keys: ['download'], trash: true });
+        assert.equal(result.removed, 1);
+        assert.ok(!fs.existsSync(clip));
+    } finally { folders.setOrganization(null); }
+});
+
+test('Delete only trashes verified scanned notes without another media file', async () => {
+    const { writeSidecar, sidecarText, usageText } = require('../plugin/core/usage');
+    const own = tempDir();
+    const put = name => { const f = path.join(own, name); fs.writeFileSync(f, 'media'); return f; };
+    const verified = put('verified.mp4'), clean = put('clean.mp4'), shared = put('shared.mp4');
+    const unlisted = put('shared.webm'), legacy = put('legacy.mp4'), edited = put('edited.mp4');
+    const asset = { source: 'pexels', author: 'A', kind: 'video' };
+    const verifiedNote = writeSidecar(verified, asset), sharedNote = writeSidecar(shared, asset);
+    const editedNote = writeSidecar(edited, asset);
+    const generated = fs.readFileSync(editedNote, 'utf8');
+    fs.writeFileSync(editedNote, 'My notes\r\n' + generated);
+    const userNote = put('clean.txt'), legacyNote = put('legacy.txt');
+    fs.writeFileSync(legacyNote, sidecarText(asset, usageText(asset)));
+    const settings = tempSettings({ linkedPaths: [own], linkSkip: [unlisted.toLowerCase()] });
+    const { remove, files, key } = libraryRemove(settings);
+    const items = await files();
+    assert.equal(items.length, 5);
+    const result = await remove({ keys: items.map(key), trash: true });
+    assert.equal(result.removed, 5);
+    assert.equal(result.failed.length, 0);
+    for (const f of [verified, clean, shared, legacy, edited, verifiedNote]) assert.ok(!fs.existsSync(f), f);
+    for (const f of [userNote, legacyNote, editedNote, sharedNote, unlisted]) assert.ok(fs.existsSync(f), f);
+});
+
 test('a damaged settings file is reported with the name it was kept as', () => {
     const file = path.join(tempDir(), 'settings.json');
     fs.writeFileSync(file, '{ not json');

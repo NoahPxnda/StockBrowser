@@ -28,6 +28,20 @@ async function env(t, roots, rels = {}) {
     return { base, inbox, settings, org, drop, importDropped, visibleKeys, localFolders, listLib };
 }
 
+test('undo after adding another media type to a linked folder restores the previous exclusions', async t => {
+    const e = await env(t, {});
+    make(e.inbox, ['clip.mp4', 'still.png', 'other.wav']);
+    const deps = { settings: e.settings, organization: e.org, folderSource: folders, dev: false };
+    const drop = choose => dropImport.importDrop({ paths: [e.inbox] }, { ...deps, choose: async () => [choose] });
+    const shown = async () => (await folders.libraryFiles(e.settings)).map(f => f.name).sort();
+    await drop('video');
+    assert.deepEqual(await shown(), ['clip.mp4']);
+    const { revision } = await drop('image');
+    assert.deepEqual(await shown(), ['clip.mp4', 'still.png']);
+    dropImport.undoDrop(revision, deps);
+    assert.deepEqual(await shown(), ['clip.mp4']);
+});
+
 test('A: video into a music group is refused cleanly', async t => {
     const e = await env(t, { Music: 'music' }, { Music: ['Alb/01.mp3', 'Alb/02.mp3'] });
     groupByFolder(e.org, e.localFolders[0]);

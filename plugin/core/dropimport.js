@@ -231,16 +231,16 @@ function refusalFor(target, state) {
     return found ? '' : CHANGED;
 }
 
-// Removes exactly the links one drop added; links from before it stay.
-function unlink({ links, skips }, { settings, folderSource }) {
-    if (!links.length && !skips.length) return;
+// Reverses one drop's links and exclusions, leaving other links in place.
+function unlink({ links, skips, restoredSkips = [] }, { settings, folderSource }) {
+    if (!links.length && !skips.length && !restoredSkips.length) return;
     const gone = new Set(links.map(norm)), skipped = new Set(skips);
     const folderTypes = { ...settings.get('folderTypes') };
     for (const link of links) delete folderTypes[link];
     settings.update({
         linkedPaths: (settings.get('linkedPaths') || []).filter(p => !gone.has(norm(p))),
         folderTypes,
-        linkSkip: (settings.get('linkSkip') || []).filter(s => !skipped.has(s)),
+        linkSkip: [...new Set([...(settings.get('linkSkip') || []).filter(s => !skipped.has(s)), ...restoredSkips])],
     });
     folderSource.rescan('links');
 }
@@ -339,7 +339,7 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
     }
 
     // Read and written with no await in between, so two drops cannot lose each other's links.
-    const drop = { id: randomUUID(), links: [], skips: [] };
+    const drop = { id: randomUUID(), links: [], skips: [], restoredSkips: [] };
     if (walk.link.length) {
         const old = settings.get('linkedPaths') || [];
         const have = new Set([...old, ...(settings.get('localFolders') || [])].map(norm));
@@ -347,7 +347,9 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
         const folderTypes = { ...settings.get('folderTypes') };
         for (const l of added) { if (l.type === 'auto') delete folderTypes[l.path]; else folderTypes[l.path] = l.type; }
         const wanted = new Set(walk.link.flatMap(l => l.files).map(norm));
-        const linkSkip = new Set((settings.get('linkSkip') || []).filter(s => !wanted.has(s)));
+        const oldSkips = settings.get('linkSkip') || [];
+        drop.restoredSkips = oldSkips.filter(s => wanted.has(s));
+        const linkSkip = new Set(oldSkips.filter(s => !wanted.has(s)));
         for (const s of walk.link.flatMap(l => l.skip)) if (!linkSkip.has(s)) { linkSkip.add(s); drop.skips.push(s); }
         drop.links = added.map(l => l.path);
         settings.update({ linkedPaths: [...old, ...drop.links], folderTypes, linkSkip: [...linkSkip] });

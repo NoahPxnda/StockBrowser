@@ -311,7 +311,7 @@ test('player: a site with previews off shows its picture and can still be marked
         const $ = s => nodes[s] ||= { classList: { toggle() {} }, replaceChildren(...c) { this.children = c; } };
         require('node:vm').runInNewContext(
             src.slice(src.indexOf('function buildStage'), src.indexOf("// ---------- the player's transport")) + '\nbuildStage()',
-            { $, ui: { playerSession: {} }, current: () => item, previewsOff: () => off, canMark: () => true, playerMedia: null, playerRaf: 0, shuttleRate: 0, cancelAnimationFrame() {}, paintYtRow() {}, paintPlayerMarks() {},
+            { $, state: { settings: { noPreview: off ? ['youtube'] : [] } }, ui: { playerSession: {} }, current: () => item, previewsOff: () => off, canMark: () => true, playerMedia: null, playerRaf: 0, shuttleRate: 0, cancelAnimationFrame() {}, paintYtRow() {}, paintPlayerMarks() {},
               buildTransport: (i, media) => { transports.push(media); return ['line']; },
               h: (tag, attrs) => ({ tag, ...attrs }), videoStream: i => { asked.push(i.key); return new Promise(() => {}); }, quickly: p => p });
         return { asked, transports, children: nodes['#pStage'].children };

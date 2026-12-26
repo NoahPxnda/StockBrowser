@@ -58,3 +58,36 @@ test('pasted yt-dlp pages can request video streams, playlists cannot', async ()
     assert.equal(await stream(page, 'video'), page.ytdlpUrl);
     assert.equal(await stream({ ...page, playlist: {} }, 'video'), null);
 });
+
+test('Player skips lazy preview requests for disabled sites and plays fresh full downloads locally', async () => {
+    const src = source('js/player.js');
+    const requests = [], videos = [];
+    const el = { addEventListener() {}, classList: { toggle() {} }, replaceChildren() {}, focus() {} };
+    const item = { key: 'v', kind: 'video', source: 'nasa', lazy: true, preview: 'https://example.invalid/preview' };
+    const state = { items: [item], settings: { noPreview: ['nasa'] } };
+    const ctx = {
+        state, ui: {}, items: () => state.items, current: () => item, $: () => el,
+        stopHover() {}, showPlayer() {}, paintPlayer() {}, paintYtRow() {}, paintPlayerMarks() {},
+        playerMedia: null, playerRaf: 0, cancelAnimationFrame() {}, canMark: () => false,
+        h(tag, props) { if (tag === 'video') videos.push(props.src); return el; },
+        trackPreview: node => node, playPlain() {}, togglePlay() {}, levelLocalVideo() {}, buildTransport: () => [],
+        fileUrl: file => 'file:///' + file, unloadMedia() {},
+        async lookUpFiles() { requests.push('remote'); return false; },
+        api: { async previewFile(key, which) { requests.push(which); return 'disk.mp4'; } },
+    };
+    const app = source('js/app.js');
+    vm.runInNewContext(app.slice(app.indexOf('    function previewsOff('), app.indexOf('    // Play on hover off, or this site')) +
+        src.slice(src.indexOf('    function openPlayer('), src.indexOf('    function closePlayer(')) +
+        src.slice(src.indexOf('    function buildStage('), src.indexOf("    // ---------- the player's transport")), ctx);
+    ctx.openPlayer('v');
+    assert.deepEqual(requests, []);
+    Object.assign(item, { ready: true, downloaded: '1080p' });
+    ctx.openPlayer('v');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, ['local']);
+    assert.deepEqual(videos, ['file:///disk.mp4']);
+    ctx.api.previewFile = async () => null;
+    ctx.openPlayer('v');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(videos.length, 1, 'a missing download never falls back to streaming');
+});

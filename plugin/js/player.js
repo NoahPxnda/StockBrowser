@@ -48,7 +48,7 @@ window.StockPlayer = function createPlayer(ctx) {
 
     async function refreshLazyStage() {
         const item = current();
-        if (!item || !item.lazy || item.localFile) return;
+        if (!item || !item.lazy || item.localFile || (item.kind !== 'image' && state.settings.noPreview?.includes(item.source))) return;
         if (await lookUpFiles(item) && current() === item) { buildStage(); paintPlayer(); }
     }
 
@@ -95,11 +95,25 @@ window.StockPlayer = function createPlayer(ctx) {
         if (playerMedia) unloadMedia(playerMedia);
         const item = current();
         const stage = $('#pStage');
-        const local = item.localFile ? fileUrl(item.localFile) : '';
+        const session = ui.playerSession;
+        const file = item.localFile || session?.resolvedFile;
+        const local = file ? fileUrl(file) : '';
         // YouTube videos play in the panel's own player from their small MP4 (like hovering), so in / out
         // can be marked; YouTube's player only when that link can't be had.
         const ytVideo = item.kind === 'video' && item.source === 'youtube' && !item.playlist;
-        const session = ui.playerSession;
+        // A fresh download gets its path on the next search. Until then resolve it locally
+        // before considering an embed or a stream, even if the file has since disappeared.
+        const localOnly = item.kind !== 'image' && !local && state.settings.noPreview?.includes(item.source);
+        if (localOnly && !previewsOff(item) && session.resolvedFile === undefined) {
+            playerMedia = null;
+            stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '');
+            api.previewFile(item.key, 'local').catch(() => null).then(path => {
+                if (session !== ui.playerSession || current() !== item) return;
+                session.resolvedFile = path || null;
+                buildStage();
+            });
+            return;
+        }
         const direct = !!session?.linkFocus;
         const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
@@ -117,7 +131,7 @@ window.StockPlayer = function createPlayer(ctx) {
         }
         stage.className = 'stage' + (item.kind === 'audio' && !embedded ? ' audio' : '');
         // This site's previews are off: only its picture. In / out still work, from the length the site gives.
-        if (item.kind !== 'image' && !local && previewsOff(item)) {
+        if (item.kind !== 'image' && !local && (localOnly || previewsOff(item))) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '',
                 ...(canMark(item) && item.duration ? buildTransport(item, null, false) : []));

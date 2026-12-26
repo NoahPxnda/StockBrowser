@@ -646,37 +646,32 @@ class ResolveBridge {
             let tl = target.tl;
             const made = !!newTimeline || !tl;
             if (made) {
-                await check();
                 const name = newTimeline || fallbackName;
                 tl = null;
                 // Resolve refuses a name the project already has.
-                for (let n = 1; !tl && n <= 50; n++) tl = await pool.CreateEmptyTimeline(n > 1 ? `${name} ${n}` : name);
-                if (!tl) throw new Error('Resolve could not create a new timeline.');
-                await project.SetCurrentTimeline(tl);
+                for (let n = 1; !tl && n <= 50; n++) {
+                    await check();
+                    tl = await pool.CreateEmptyTimeline(n > 1 ? `${name} ${n}` : name);
+                }
+                if (!tl) {
+                    await check();
+                    throw new Error('Resolve could not create a new timeline.');
+                }
+                const id = await timelineId(tl);
+                if (!id) throw new Error('Cannot verify the new Resolve timeline.');
+                const current = await this.checkTarget(null, manager);
+                if (current.projectId !== target.projectId || ![target.timelineId, id].includes(current.timelineId)) {
+                    throw new DestinationChanged(await describeTarget(current));
+                }
+                if (current.timelineId !== id) await project.SetCurrentTimeline(tl);
                 target.tl = tl;
-                target.timelineId = await timelineId(tl);
+                target.timelineId = id;
             }
             const fps = await frameRate(tl, project);
             const timecode = made ? null : await tl.GetCurrentTimecode();
             const first = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
-            const build = async items => {
-                const facts = new Map();
-                for (const item of new Set(items.values())) facts.set(item, { fps: Number(await item.GetClipProperty('FPS')) || fps, frames: Number(await item.GetClipProperty('Frames')) || Infinity });
-                let at = first, seconds = 0;
-                const infos = clips.map(c => {
-                    const item = items.get(c.path), src = facts.get(item);
-                    const want = Math.max(1, Math.round((seconds + c.length) * fps) - (at - first));
-                    seconds += c.length;
-                    // Resolve rounds a part's length on the timeline down, so the source part rounds up: no gaps.
-                    const frames = Math.min(src.frames, Math.max(1, Math.ceil(want * src.fps / fps - 1e-6)));
-                    const startFrame = Math.max(0, Math.min(Math.round(c.start * src.fps), src.frames - frames));
-                    const info = { mediaPoolItem: item, startFrame, endFrame: startFrame + frames, recordFrame: at };
-                    at += Math.max(1, Math.floor(frames * fps / src.fps + 1e-6));
-                    return info;
-                });
-                return { infos, at };
-            };
-            const { infos, at } = await build(items);
+            const { infos, indices, at } = await randomClipInfos(clips, items, first, fps);
+            if (!infos.length) throw new Error('The selected clips do not have enough source frames to place.');
             const track = audio ? await pairTrack(tl, first, at, null, check) : await clipTrack(tl, 'video', first, at, null, check);
             const destination = await describeTarget(target);
             await check();
@@ -688,7 +683,7 @@ class ResolveBridge {
                 if (!item) continue;
                 let linked = [];
                 try { if (audio) linked = (await item.GetLinkedItems?.()) || []; } catch { /* linked sound unknown */ }
-                for (const part of [item, ...linked]) await colorClip(part, clips[i].color);
+                for (const part of [item, ...linked]) await colorClip(part, clips[indices[i]].color);
                 sounds.push(...linked);
             }
             if (normalize) {
@@ -703,6 +698,48 @@ class ResolveBridge {
             return { placed: placed.length, wanted: clips.length, made, track, timeline: destination.timeline, destination };
         }).catch(reportDestinationChange);
     }
+}
+
+/** @param {{ path: string, start: number, length: number }[]} clips */
+async function randomClipInfos(clips, items, first, fps) {
+    const sources = new Map();
+    for (const item of new Set(items.values())) {
+        sources.set(item, { fps: Number(await item.GetClipProperty('FPS')) || fps, frames: Number(await item.GetClipProperty('Frames')) || Infinity, cuts: [] });
+    }
+    const timelineLength = (frames, sourceFps) => Math.max(1, Math.floor(frames * fps / sourceFps + 1e-6));
+    let seconds = 0, planned = 0;
+    const parts = clips.map(c => {
+        const item = items.get(c.path), source = sources.get(item);
+        seconds += c.length;
+        const want = Math.max(1, Math.round(seconds * fps) - planned);
+        // Resolve rounds a source range's length down to whole timeline frames.
+        const frames = Math.max(1, Math.ceil(want * source.fps / fps - 1e-6));
+        planned += timelineLength(frames, source.fps);
+        const part = { item, fps: source.fps, startFrame: Math.round(c.start * source.fps), frames };
+        source.cuts.push(part);
+        return part;
+    });
+    for (const { frames, cuts } of sources.values()) {
+        cuts.sort((a, b) => a.startFrame - b.startFrame);
+        let nextFrame = 0, remaining = cuts.reduce((sum, cut) => sum + cut.frames, 0);
+        for (const [i, cut] of cuts.entries()) {
+            // Shift rounded starts when neighboring cuts would share a frame. Reserve footage for later cuts.
+            const latestStart = frames - remaining;
+            remaining -= cut.frames;
+            cut.startFrame = Math.max(nextFrame, Math.min(cut.startFrame, latestStart));
+            cut.frames = Math.min(cut.frames, Math.max(0, frames - cut.startFrame - (cuts.length - i - 1)));
+            nextFrame = cut.startFrame + cut.frames;
+        }
+    }
+    const infos = [], indices = [];
+    let at = first;
+    for (const [i, { item, fps: sourceFps, startFrame, frames }] of parts.entries()) {
+        if (!frames) continue;
+        infos.push({ mediaPoolItem: item, startFrame, endFrame: startFrame + frames, recordFrame: at });
+        indices.push(i);
+        at += timelineLength(frames, sourceFps);
+    }
+    return { infos, indices, at };
 }
 
 // Every read of a clip deleted from the Media Pool throws "Item does not exist".

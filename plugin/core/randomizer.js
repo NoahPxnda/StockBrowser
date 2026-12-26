@@ -8,15 +8,19 @@
         return p.reduce((a, x) => a * 60 + x, 0);
     }
     const whole = (a, b, random) => a + Math.floor(random() * (b - a + 1));
-    // A random start for `len` frames in a video of `total` frames, clear of the used [start, end) ranges; null when none is left.
-    function freeSpot(used, total, len, random) {
+    function freeGaps(used, total, min) {
         const gaps = [];
         let at = 0;
         for (const [a, b] of [...used].sort((x, y) => x[0] - y[0])) {
-            if (a - at >= len) gaps.push([at, a]);
+            if (a - at >= min) gaps.push([at, a]);
             at = Math.max(at, b);
         }
-        if (total - at >= len) gaps.push([at, total]);
+        if (total - at >= min) gaps.push([at, total]);
+        return gaps;
+    }
+    // A random start for `len` frames in a video of `total` frames, clear of the used [start, end) ranges; null when none is left.
+    function freeSpot(used, total, len, random) {
+        const gaps = freeGaps(used, total, len);
         let pick = random() * gaps.reduce((sum, [a, b]) => sum + b - a - len + 1, 0);
         for (const [a, b] of gaps) {
             pick -= b - a - len + 1;
@@ -37,20 +41,36 @@
         return null;
     }
     const take = (used, s) => { if (used.has(s.file)) used.get(s.file).push([s.start, s.start + s.len]); else used.set(s.file, [[s.start, s.start + s.len]]); };
+    function clipLength(left, min, max, available, random) {
+        const upper = Math.min(left, max, available);
+        const target = Math.min(left, upper + (Math.floor(left / min) - 1) * max);
+        const len = target <= upper ? target : whole(min, upper, random);
+        const tail = target - len;
+        if (Math.ceil(tail / max) <= Math.floor(tail / min)) return len;
+        // Fit the remainder into whole clips even when the requested total is unattainable.
+        const count = Math.ceil((target - upper) / max);
+        return Math.max(target - count * max, Math.min(len, target - count * min));
+    }
     // Clips of min to max frames until `total` frames are filled or no footage is left.
     function makeMix(files, { min, max, total }, random = Math.random) {
         const list = [], used = new Map();
         let at = 0;
-        while (at < total && list.length < MAX_CLIPS) {
+        while (total - at >= min && list.length < MAX_CLIPS) {
             const left = total - at;
-            let len = left <= max ? left : whole(min, max, random);
-            // Leave room for a full last clip instead of ending on a sliver.
-            if (left > max && left - len < min && left - min >= min) len = left - min;
-            const s = pick(files, used, len, random);
+            const len = clipLength(left, min, max, max, random);
+            let s = pick(files, used, len, random);
+            if (!s) {
+                let available = 0;
+                for (const file of files) {
+                    for (const [a, b] of freeGaps(used.get(file) || [], file.frames, min)) available = Math.max(available, b - a);
+                }
+                if (available < min) break;
+                s = pick(files, used, clipLength(left, min, max, available, random), random);
+            }
             if (!s) break;
             take(used, s);
             list.push(s);
-            at += len;
+            at += s.len;
         }
         return { list, len: at };
     }

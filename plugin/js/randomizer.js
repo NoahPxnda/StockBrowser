@@ -29,6 +29,7 @@ window.StockRandomizer = function createRandomizer({ api, h, icon, toast, fileUr
         function check() {
             const q = { min: P.secs(o.min), max: P.secs(o.max), total: P.secs(o.total) };
             const bad = [q.min, q.max, q.total].some(x => !(x > 0)) ? 'Use seconds or minutes:seconds, above zero.' : q.min > q.max ? 'The shortest clip is longer than the longest.'
+                : q.total < q.min ? 'The total is shorter than the shortest clip.'
                 : q.total > 43200 ? 'The total can be 12 hours at most.' : !files().length ? 'Tick at least one source.' : '';
             return { q, bad };
         }
@@ -42,7 +43,10 @@ window.StockRandomizer = function createRandomizer({ api, h, icon, toast, fileUr
             if (bad) return ['err', bad];
             if (loading && (!mix.list.length || mix.short)) return ['', 'Reading video lengths…'];
             if (!mix.list.length) return ['err', 'No video is long enough. Use shorter clips.'];
-            if (mix.short) return ['warn', `Only ${clock(mix.len / FPS)} fits without repeating footage.`];
+            if (mix.short) {
+                const length = mix.len % FPS === 0 ? clock(mix.len / FPS) : `${(mix.len / FPS).toFixed(2)} s`;
+                return ['warn', `Only ${length} fits with the selected clip lengths and sources.`];
+            }
             return ['', `${plural(mix.list.length, 'clip')} from ${plural(new Set(mix.list.map(s => s.file)).size, 'video')}`];
         }
         // Typing repaints everything except the text boxes, so the cursor stays put.
@@ -205,7 +209,7 @@ window.StockRandomizer = function createRandomizer({ api, h, icon, toast, fileUr
                 if (r.cancelled) return;
                 dlg.close();
                 const where = `“${r.timeline}”`;
-                if (r.placed < r.wanted) toast(`Added ${r.placed} of ${plural(r.wanted, 'clip')} to ${where}. Resolve refused the rest.`, 'err');
+                if (r.placed < r.wanted) toast(`Only ${r.placed} of ${plural(r.wanted, 'clip')} could be added to ${where}.`, 'err');
                 else toast(`Added ${plural(r.placed, 'random clip')} to ${where}.`, 'ok');
             } catch (err) { toast(err.message, 'err'); } finally { adding = false; paint(); }
         }
@@ -241,8 +245,7 @@ window.StockRandomizer = function createRandomizer({ api, h, icon, toast, fileUr
             for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
             while (queue.length && dlg.open) {
                 const batch = queue.splice(0, LENGTHS_AT_ONCE), got = await api.clipLengths(batch.map(f => f.key)).catch(() => ({}));
-                // The last tenth of a second may hold no picture.
-                for (const f of batch) { f.seconds = got[f.key] || 0; f.frames = Math.max(0, Math.floor((f.seconds - 0.1) * FPS)); }
+                for (const f of batch) { f.seconds = got[f.key] || 0; f.frames = Math.max(0, Math.floor(f.seconds * FPS)); }
                 loading = queue.length > 0;
                 if (!dlg.open) return;
                 if (!mix || !mix.list.length || mix.short) refresh(); else paint();

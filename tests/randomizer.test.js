@@ -30,6 +30,16 @@ test('a mix stops when the footage runs out, and a swap needs unused footage', (
     assert.deepEqual(makeMix(files, { min: 200, max: 200, total: 400 }), { list: [], len: 0 });
 });
 
+test('a mix tries shorter available cuts and never adds a tail below the minimum', () => {
+    const short = makeMix([{ frames: 48 }, { frames: 48 }], { min: 48, max: 96, total: 96 }, () => 0);
+    assert.deepEqual(short.list.map(s => s.len), [48, 48]);
+    assert.equal(short.len, 96);
+    const fixed = makeMix([{ frames: 600 }], { min: 48, max: 48, total: 120 }, () => 0);
+    assert.deepEqual(fixed.list.map(s => s.len), [48, 48]);
+    assert.equal(fixed.len, 96);
+    assert.deepEqual(makeMix([{ frames: 600 }], { min: 48, max: 96, total: 24 }), { list: [], len: 0 });
+});
+
 const { ResolveBridge } = require('../plugin/core/resolve');
 const { fakeResolve } = require('./fake_resolve');
 const clip = (path, start, length) => ({ path, bin: 'Videos', start, length });
@@ -65,4 +75,47 @@ test('a new timeline gets a free name, and sound comes linked with the picture',
     assert.equal(r.made, true);
     assert.equal(calls[0][0].recordFrame, 86400);
     assert.ok(!('mediaType' in calls[0][0]));
+});
+
+test('mixed-rate cuts use disjoint source frames and preserve timeline lengths when they fit', async () => {
+    const path = 'C:/v/a.mp4';
+    const fake = fakeResolve({ clips: [path], clipFps: 25 });
+    const calls = recordAppends(fake), length = 51 / 24;
+    await new ResolveBridge(fake.wi, 'x').addClips([clip(path, length, length), clip(path, 0, length)]);
+    const [later, earlier] = calls[0];
+    assert.ok(earlier.endFrame <= later.startFrame);
+    assert.equal(earlier.recordFrame - later.recordFrame, 51);
+    for (const info of [earlier, later]) assert.equal(Math.floor((info.endFrame - info.startFrame) * 24 / 25), 51);
+});
+
+test('mixed-rate cuts shorten at the source boundary and still append without gaps', async () => {
+    const path = 'C:/v/a.mp4';
+    const fake = fakeResolve({ clips: [path], clipFps: 25 });
+    const [item] = fake.root.clips, get = item.GetClipProperty;
+    item.GetClipProperty = async property => property === 'Frames' ? '107' : get(property);
+    const calls = recordAppends(fake), length = 51 / 24;
+    await new ResolveBridge(fake.wi, 'x').addClips([clip(path, 0, length), clip(path, length, length)]);
+    const [a, b] = calls[0];
+    assert.deepEqual([a.startFrame, a.endFrame, b.startFrame, b.endFrame], [0, 54, 54, 107]);
+    assert.equal(b.recordFrame, a.recordFrame + 51);
+});
+
+test('timeline creation pauses if the user switches timelines before it returns', async () => {
+    const path = 'C:/v/a.mp4';
+    for (const creationSucceeds of [true, false]) {
+        const fake = fakeResolve({ clips: [path] }), calls = recordAppends(fake);
+        const resolve = await fake.wi.GetResolve(), manager = await resolve.GetProjectManager(), project = await manager.GetCurrentProject();
+        const created = { ...fake.tl, GetUniqueId: async () => 'created' };
+        const switched = { ...fake.tl, GetName: async () => 'Timeline 2', GetUniqueId: async () => 'switched' };
+        let current = fake.tl, creations = 0;
+        project.GetCurrentTimeline = async () => current;
+        project.SetCurrentTimeline = async tl => { current = tl; return true; };
+        fake.pool.CreateEmptyTimeline = async () => { creations++; current = switched; return creationSucceeds ? created : null; };
+        const bridge = new ResolveBridge(fake.wi, 'x'), status = await bridge.status();
+        const result = await bridge.addClips([clip(path, 0, 2)], { status, newTimeline: 'Random clips' });
+        assert.equal(result.destinationChanged?.timeline, 'Timeline 2');
+        assert.equal(current, switched);
+        assert.equal(creations, 1);
+        assert.equal(calls.length, 0);
+    }
 });

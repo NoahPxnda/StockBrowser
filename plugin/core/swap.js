@@ -164,6 +164,23 @@ async function assertUnlocked(tl, pieces) {
     }
 }
 
+/** @param {{ id: string, type: string, track: number, start: number, end: number }} piece */
+async function itemAtPosition(tl, piece) {
+    const item = (await tl.GetItemsByUniqueIds([piece.id]))?.[0];
+    if (!item) return null;
+    const [type, track] = await item.GetTrackTypeAndIndex();
+    return type === piece.type && track === piece.track
+        && await item.GetStart() === piece.start && await item.GetEnd() === piece.end ? item : null;
+}
+
+async function hasUnexpectedOverlap(tl, piece, allowedIds) {
+    for (const item of (await tl.GetItemListInTrack(piece.type, piece.track)) || []) {
+        if (await item.GetType() === 'transition' || allowedIds.has(await item.GetUniqueId())) continue;
+        if (await item.GetStart() < piece.end && await item.GetEnd() > piece.start) return true;
+    }
+    return false;
+}
+
 async function freeTrack(tl, types) {
     let count = Infinity;
     for (const type of types) count = Math.min(count, await tl.GetTrackCount(type));
@@ -183,12 +200,20 @@ async function appendPastEnd(tl, pool, fps, info) {
     try { return await item.GetStart() === recordFrame ? item : null; } catch { return null; }
 }
 
-// What lies on a replaced piece's track inside its old range and is not new: the rest of the old clip.
+// Only the original source can leave a tail. A new edit may already occupy the gap.
 async function leftovers(tl, piece, keepIds) {
     const out = [];
     for (const item of (await tl.GetItemListInTrack(piece.type, piece.track)) || []) {
         if (await item.GetType() === 'transition' || keepIds.has(await item.GetUniqueId())) continue;
-        if (await item.GetStart() >= piece.start && await item.GetEnd() <= piece.end) out.push(item);
+        const start = await item.GetStart(), end = await item.GetEnd();
+        if (start < piece.start || end > piece.end) continue;
+        if (start !== piece.start && end !== piece.end) throw new Error(CHANGED);
+        const pool = await item.GetMediaPoolItem();
+        if (pool !== piece.pool) {
+            const id = await piece.pool?.GetUniqueId?.();
+            if (!id || id !== await pool?.GetUniqueId?.()) throw new Error(CHANGED);
+        }
+        out.push(item);
     }
     return out;
 }
@@ -351,10 +376,8 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
         }
 
         await check();
-        for (const old of [...(newPicture ? [first] : []), ...(newSound ? [oldSound] : [])]) {
-            const now = (await tl.GetItemsByUniqueIds([old.id]))?.[0];
-            const [, onTrack] = now ? await now.GetTrackTypeAndIndex() : [];
-            if (!now || await now.GetStart() !== old.start || await now.GetEnd() !== old.end || onTrack !== old.track) fail('The timeline clip changed meanwhile.');
+        for (const old of [...(newPicture ? [first] : []), ...(newSound ? sounds : [])]) {
+            if (!await itemAtPosition(tl, old)) fail('The timeline clip changed meanwhile.');
         }
 
         const lead = newPicture || newSound, leadOld = newPicture ? first : oldSound;
@@ -364,7 +387,10 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
         // From here on the new clip is in place.
         if (!together) {
             let moved = false;
-            try { moved = await newSound.SetPosition({ trackIndex: oldSound.track, startFrame: soundAt }, false); } catch { /* the old sound stays */ }
+            try {
+                await check();
+                if (await itemAtPosition(tl, oldSound)) moved = await newSound.SetPosition({ trackIndex: oldSound.track, startFrame: soundAt }, false);
+            } catch { /* the old sound stays */ }
             if (!moved) {
                 await tl.DeleteClips([newSound]);
                 newSound = null;
@@ -384,6 +410,7 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
     const replaced = [...(newPicture ? [first] : []), ...(newSound ? sounds : [])];
     const kept = newSound ? [] : sounds;
 
+    let soundChanged = false;
     await attempt(notes, 'A rest of the old clip could not be removed.', async () => {
         const keep = new Set();
         for (const item of newItems) keep.add(await item.GetUniqueId());
@@ -392,11 +419,13 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
         for (const piece of [newPicture && first, newSound && oldSound]) if (piece) rest.push(...await leftovers(tl, piece, keep));
         if (newSound) {
             for (const other of sounds.slice(1)) {
-                const now = (await tl.GetItemsByUniqueIds([other.id]))?.[0];
+                const now = await itemAtPosition(tl, other);
                 if (now) rest.push(now);
+                else soundChanged = true;
             }
         }
-        return !rest.length || tl.DeleteClips(rest);
+        const cleaned = !rest.length || await tl.DeleteClips(rest);
+        return cleaned && !soundChanged;
     });
     const link = newPicture ? [newPicture, ...(newSound ? [] : kept.map(k => k.item))] : [oldPicture, newSound].filter(Boolean);
     if (!(newPicture && newSound) && link.length > 1) await attempt(notes, 'Picture and sound could not be linked.', () => tl.SetClipsLinked(link, true));
@@ -406,6 +435,7 @@ async function swapClip(bridge, filePath, kind, { status, id, what = 'both', par
 
     bridge.lastSwap = null;
     await attempt(notes, 'Swap back is not available. Use Ctrl+Z in Resolve.', async () => {
+        if (soundChanged) return false;
         const placed = [];
         for (const item of newItems) {
             const [type, at] = await item.GetTrackTypeAndIndex();
@@ -438,10 +468,16 @@ async function lastSwapHere(bridge, gone) {
 
 async function removeOldSound(bridge) {
     const none = 'There is no old sound to remove.';
-    const { swap, tl } = await lastSwapHere(bridge, none);
-    const items = swap.kept.length ? (await tl.GetItemsByUniqueIds(swap.kept.map(k => k.id))).filter(Boolean) : [];
-    if (!items.length) throw new Error(none);
+    const { swap, target, tl } = await lastSwapHere(bridge, none);
+    if (!swap.kept.length) throw new Error(none);
     await assertUnlocked(tl, swap.kept);
+    await bridge.checkTarget(target);
+    const items = [];
+    for (const piece of swap.kept) {
+        const item = await itemAtPosition(tl, piece);
+        if (!item) throw new Error(CHANGED);
+        items.push(item);
+    }
     if (!await tl.DeleteClips(items)) throw new Error('Resolve could not remove the old sound.');
     swap.old.push(...swap.kept);
     swap.kept = [];
@@ -452,17 +488,16 @@ async function swapBack(bridge) {
     const { swap, target, tl } = await lastSwapHere(bridge, CHANGED);
     const newIds = new Set(swap.placed.map(p => p.id));
     const changed = () => new Error(CHANGED);
-    for (const p of swap.placed) {
-        const item = (await tl.GetItemsByUniqueIds([p.id]))?.[0];
-        if (!item || await item.GetStart() !== p.start || await item.GetEnd() !== p.end || (await item.GetTrackTypeAndIndex())[1] !== p.track) throw changed();
-    }
-    for (const old of swap.old) {
-        for (const item of (await tl.GetItemListInTrack(old.type, old.track)) || []) {
-            if (await item.GetType() === 'transition' || newIds.has(await item.GetUniqueId())) continue;
-            if (await item.GetStart() < old.end && await item.GetEnd() > old.start) throw changed();
+    const checkRestore = async () => {
+        for (const piece of swap.placed) {
+            if (!await itemAtPosition(tl, piece)) throw changed();
         }
-    }
-    await assertUnlocked(tl, swap.old);
+        for (const old of swap.old) {
+            if (await hasUnexpectedOverlap(tl, old, newIds)) throw changed();
+        }
+        await assertUnlocked(tl, swap.old);
+    };
+    await checkRestore();
 
     const fps = await frameRate(tl, target.project);
     const pool = await target.project.GetMediaPool();
@@ -484,6 +519,8 @@ async function swapBack(bridge) {
             const source = swap.placed.find(p => p.type === old.type);
             if (source && !await copyLook((await tl.GetItemsByUniqueIds([source.id]))[0], item, old)) throw changed();
         }
+        await bridge.checkTarget(target);
+        await checkRestore();
         const lead = back[0];
         if (!await lead.item.SetPosition({ trackIndex: lead.old.track, startFrame: lead.old.start }, false)) throw changed();
     } catch {
@@ -496,7 +533,13 @@ async function swapBack(bridge) {
     const failed = [];
     for (const b of back.slice(1)) {
         let moved = false;
-        try { moved = await b.item.SetPosition({ trackIndex: b.old.track, startFrame: b.old.start }, false); } catch { /* reported below */ }
+        try {
+            await bridge.checkTarget(target);
+            const placed = swap.placed.find(p => p.type === b.old.type && p.track === b.old.track);
+            if (!await hasUnexpectedOverlap(tl, b.old, newIds) && (!placed || await itemAtPosition(tl, placed))) {
+                moved = await b.item.SetPosition({ trackIndex: b.old.track, startFrame: b.old.start }, false);
+            }
+        } catch { /* reported below */ }
         if (!moved) failed.push(b);
     }
     // A piece that could not move: the new clip in its place stays, the copy past the end goes.
@@ -510,6 +553,7 @@ async function swapBack(bridge) {
         for (const p of swap.placed) {
             if (failed.some(b => b.old.type === p.type)) continue;
             const item = (await tl.GetItemsByUniqueIds([p.id]))?.[0];
+            if (item && !await itemAtPosition(tl, p)) return false;
             if (item) rest.push(item);
         }
         return !rest.length || tl.DeleteClips(rest);

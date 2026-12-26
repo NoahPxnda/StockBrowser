@@ -175,6 +175,62 @@ test('a second sound of the same picture is removed with the first', async () =>
     assert.equal(t.pieces().filter(p => p.file === 'C:/Lib/old.wav').length, 0);
 });
 
+test('swap leaves the timeline alone when secondary sound moves during preparation', async () => {
+    const t = scene();
+    const extra = t.clip('C:/Lib/old.wav', { type: 'Audio', seconds: 30 });
+    const second = t.place(extra, { soundTrack: 2, start: 120, end: 240 }).audio;
+    second.links.add(t.target.video);
+    t.target.video.links.add(second);
+    const copy = t.target.video.CopyAttributes;
+    t.target.video.CopyAttributes = async (...args) => {
+        assert(await second.SetPosition({ trackIndex: 2, startFrame: 500 }, false));
+        return copy(...args);
+    };
+    const ids = t.ids();
+
+    await assert.rejects(t.swap(), /changed.*Nothing was swapped/);
+    assert.deepEqual(t.ids(), ids);
+    assert.equal(at(t, 'audio', 2, 500).file, 'C:/Lib/old.wav');
+});
+
+test('swap cleanup preserves secondary sound moved after the replacement', async () => {
+    const t = scene();
+    const extra = t.clip('C:/Lib/old.wav', { type: 'Audio', seconds: 30 });
+    const second = t.place(extra, { soundTrack: 2, start: 120, end: 240 }).audio;
+    second.links.add(t.target.video);
+    t.target.video.links.add(second);
+    const list = t.tl.GetItemListInTrack;
+    let moved = false;
+    t.tl.GetItemListInTrack = async (...args) => {
+        if (!moved && ops(t).includes('SetPosition')) {
+            moved = true;
+            assert(await second.SetPosition({ trackIndex: 2, startFrame: 500 }, false));
+        }
+        return list(...args);
+    };
+
+    await t.swap();
+    assert.equal(at(t, 'audio', 2, 500).file, 'C:/Lib/old.wav');
+    await assert.rejects(t.bridge.swapBack(), /timeline changed since the swap/);
+});
+
+test('short swap cleanup never deletes a different clip inserted into the tail', async () => {
+    const t = scene();
+    const insert = t.place(t.clip('other.mp4', { frames: 40 }), { track: 2, start: 5, end: 25, only: 'picture' }).video;
+    const list = t.tl.GetItemListInTrack;
+    let moved = false;
+    t.tl.GetItemListInTrack = async (...args) => {
+        if (!moved && ops(t).includes('SetPosition')) {
+            moved = true;
+            assert(await insert.SetPosition({ trackIndex: 1, startFrame: 200 }, false));
+        }
+        return list(...args);
+    };
+    await t.swap({ part: { start: 0, end: 1 } });
+    assert(moved);
+    assert.equal(at(t, 'video', 1, 200)?.file, 'other.mp4');
+});
+
 test('sound only and picture only replace one half and link it to the other', async () => {
     let t = scene();
     await t.swap({ what: 'sound' });
@@ -339,6 +395,45 @@ test('the old sound can be removed, and swap back brings it back', async () => {
     assert.deepEqual(t.pieces(), before);
 });
 
+test('remove old sound leaves all retained sound alone if one clip has moved', async () => {
+    const t = scene({ fresh: { audio: false } });
+    const extra = t.clip('C:/Lib/old.wav', { type: 'Audio', seconds: 30 });
+    const second = t.place(extra, { soundTrack: 2, start: 120, end: 240 }).audio;
+    second.links.add(t.target.video);
+    t.target.video.links.add(second);
+    assert((await t.swap()).keptSound);
+    assert(await t.target.audio.SetPosition({ trackIndex: 2, startFrame: 500 }, false));
+    const before = t.pieces();
+    t.state.log.length = 0;
+
+    await assert.rejects(t.bridge.removeOldSound(), /timeline changed since the swap/);
+    assert.deepEqual(t.pieces(), before);
+    assert.deepEqual(t.state.log, []);
+});
+
+test('swap back leaves a new edit in the spot untouched if it arrives during preparation', async () => {
+    for (const kind of ['picture', 'sound']) {
+        const t = scene();
+        await t.swap({ part: { start: 0, end: 1 } });
+        const insert = t.clip('C:/Lib/insert.mp4', { frames: 600 });
+        const current = t.state.tracks.video[0].find(i => i.d.start === 120);
+        const copy = current.CopyAttributes;
+        const before = t.ids();
+        let inserted;
+        current.CopyAttributes = (...args) => {
+            const placed = t.place(insert, { start: 190, end: 210, only: kind });
+            inserted = placed.video || placed.audio;
+            return copy(...args);
+        };
+        t.state.log.length = 0;
+
+        await assert.rejects(t.bridge.swapBack(), /timeline changed since the swap/, kind);
+        assert(inserted);
+        assert.deepEqual(t.ids().sort(), [...before, inserted.uid].sort(), kind);
+        assert(!ops(t).includes('SetPosition'), kind);
+    }
+});
+
 test('swap back is refused when the timeline changed, and fails without touching the new clip', async () => {
     const gap = scene();
     await gap.swap({ part: { start: 1, end: 1.5 } });
@@ -366,6 +461,25 @@ test('swap back is refused when the timeline changed, and fails without touching
         assert.deepEqual(t.pieces(), before, failAt);
         assert.deepEqual(t.ids(), ids, failAt);
     }
+});
+
+test('Swap back keeps audio moved after the picture was restored', async () => {
+    const t = scene();
+    await t.swap();
+    const sound = t.bridge.lastSwap.placed.find(p => p.type === 'audio').item;
+    const list = t.tl.GetItemListInTrack;
+    let moved = false;
+    t.tl.GetItemListInTrack = async (...args) => {
+        if (!moved && at(t, 'video', 1, 120)?.file === 'C:/Lib/old.mp4') {
+            moved = true;
+            assert(await sound.SetPosition({ trackIndex: 2, startFrame: 500 }, false));
+        }
+        return list(...args);
+    };
+    const result = await t.bridge.swapBack();
+    assert(moved);
+    assert.equal(at(t, 'audio', 2, 500)?.file, 'C:/Lib/new.mp4');
+    assert.ok(result.notes.length);
 });
 
 test('timelineSelection says what is selected', async () => {

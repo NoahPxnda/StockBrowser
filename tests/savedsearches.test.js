@@ -5,6 +5,20 @@ const S = require('../plugin/core/savedsearches');
 const D = { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '' };
 const entry = (over = {}) => ({ id: 'a', name: 'n', q: 'drone', site: 'all', kind: 'video', path: '', filters: {}, ...over });
 
+test('saving past capacity warns without starring or dropping another search', () => {
+    const app = require('node:fs').readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const full = Array.from({ length: 200 }, (_, id) => entry({ id: String(id) }));
+    const warnings = [], writes = [], state = { settings: { savedSearches: full } };
+    const ctx = { SS: S, state, toast: msg => warnings.push(msg), api: { saveSettings: async p => writes.push(p) } };
+    require('node:vm').runInNewContext(app.slice(app.indexOf('    function storeList('), app.indexOf('    const savedUi')), ctx);
+    ctx.storeList('savedSearches', [...full, entry()]);
+    assert.equal(state.settings.savedSearches, full);
+    assert.match(warnings[0], /200/);
+    assert.equal(writes.length, 0);
+    ctx.storeList('savedSearches', [...full.slice(1), entry()]);
+    assert.equal(writes[0].savedSearches.at(-1).id, 'a');
+});
+
 test('onlySet keeps changed filters, never project', () => {
     assert.deepEqual(S.onlySet({ ...D, minQuality: '4k', project: 'all', hideAi: false }, D), { minQuality: '4k', hideAi: false });
 });

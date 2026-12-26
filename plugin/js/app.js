@@ -714,6 +714,10 @@
     const savedList = () => state.settings.savedSearches || [];
     const recentList = () => state.settings.recentSearches || [];
     function storeList(key, list) {
+        if (key === 'savedSearches' && list.length > SS.MAX_SAVED) {
+            toast(`You have ${SS.MAX_SAVED} saved searches. Remove one before saving another.`, 'err');
+            return;
+        }
         state.settings[key] = list;
         api.saveSettings({ [key]: list }).catch(e => toast(e.message, 'err'));
     }

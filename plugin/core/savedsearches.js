@@ -61,5 +61,5 @@
         return list.filter(q => typeof q === 'string' && q.trim()).reduceRight((out, q) => remember(out, q.slice(0, MAX_QUERY)), []);
     }
 
-    return { onlySet, same, filterWords, autoName, whereText, narrow, reorder, remember, clean, cleanRecent };
+    return { MAX_SAVED, onlySet, same, filterWords, autoName, whereText, narrow, reorder, remember, clean, cleanRecent };
 });

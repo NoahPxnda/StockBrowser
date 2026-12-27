@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { replaceFileSync } = require('./jsonfile');
-const { staleError, checkState, validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
+const { staleError, checkState, validateState, enforceOrigin, clone, sameJson, TYPED_DIVISIONS } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./groupnames');
 
@@ -115,11 +115,24 @@ function reconcileState(previous, fresh, ids, newIds, soundKeys) {
 
 function validateDocument(doc) {
     if (!doc || doc.schemaVersion !== 1 || !Number.isSafeInteger(doc.revision) || doc.revision < 0) throw new Error('Unsupported organization document');
-    validateState(doc.state);
-    if (doc.undo !== null) validateState(doc.undo);
-    if (doc.redo) validateState(doc.redo);
+    checkState(doc.state);
+    if (doc.undo !== null) checkState(doc.undo);
+    if (doc.redo) checkState(doc.redo);
     if (!doc.migration || doc.migration.version !== 1 || !doc.migration.original || !doc.migration.groupIds) throw new Error('Invalid organization migration');
-    return clone(doc);
+    return doc;
+}
+
+// The same state with every row that did not change taken from `before`.
+const ROW = { groups: g => g.id, sections: s => s.id, assets: a => a.key, placements: p => p.assetKey };
+function shareRows(before, state) {
+    const out = {};
+    for (const [name, value] of Object.entries(state)) {
+        const key = ROW[name];
+        if (!key || !Array.isArray(before[name])) { out[name] = sameJson(before[name], value) ? before[name] : clone(value); continue; }
+        const old = new Map(before[name].map(x => [key(x), x]));
+        out[name] = value.map(x => { const o = old.get(key(x)); return o && sameJson(o, x) ? o : clone(x); });
+    }
+    return out;
 }
 
 class OrganizationStore {
@@ -138,6 +151,8 @@ class OrganizationStore {
         try { raw = fs.readFileSync(this.file, 'utf8'); }
         catch (error) { if (error.code === 'ENOENT') { this.cache = null; return null; } throw error; }
         const doc = validateDocument(JSON.parse(raw));
+        if (doc.undo) doc.undo = shareRows(doc.state, doc.undo);
+        if (doc.redo) doc.redo = shareRows(doc.state, doc.redo);
         if (doc.pendingTags) return this.withLock(() => this.recoverTags(validateDocument(JSON.parse(fs.readFileSync(this.file, 'utf8')))));
         this.cache = { mtimeMs: stat.mtimeMs, size: stat.size, doc };
         return doc;
@@ -172,7 +187,7 @@ class OrganizationStore {
                 }
                 this.tags.write(data);
             }
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
+            this.write(next); return next;
         });
     }
 
@@ -267,7 +282,7 @@ class OrganizationStore {
             if (!current) {
                 fresh.migration.evidenceVersion = 2;
                 const initial = validateDocument({ schemaVersion: 1, revision: 0, ...fresh, undo: null });
-                return JSON.parse(this.write(initial)); // the text just written: no second stringify
+                this.write(initial); return initial;
             }
             const migration = clone(current.migration);
             migration.evidenceVersion = 2;
@@ -290,7 +305,7 @@ class OrganizationStore {
             const next = validateDocument({ ...current, state, undo, ...(redo ? { redo } : {}), migration });
             if (JSON.stringify(next) === JSON.stringify(current)) return current;
             next.revision++;
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
+            this.write(next); return next;
         });
     }
 
@@ -301,7 +316,8 @@ class OrganizationStore {
             const current = this.load();
             if (!current) throw new Error('The library is not loaded yet.');
             if (current.revision !== expectedRevision) throw staleError('The library changed. Refresh and try again.');
-            const state = validateState(candidateState);
+            checkState(candidateState);
+            const state = shareRows(current.state, candidateState);
             enforceOrigin(current.state, state, origin);
             const next = { ...current, revision: current.revision + 1, state, undo: undo || current.state };
             delete next.lastDrop;
@@ -309,7 +325,7 @@ class OrganizationStore {
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
             delete next.undoTags;
             delete next.redo;
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
+            this.write(next); return next;
         });
     }
 
@@ -348,7 +364,7 @@ class OrganizationStore {
                     return this.recoverTags(pending);
                 });
             }
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
+            this.write(next); return next;
         });
     }
 
@@ -363,7 +379,7 @@ class OrganizationStore {
             delete next.redo;
             delete next.undoTags;
             delete next.lastDrop;
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
+            this.write(next); return next;
         });
     }
 }

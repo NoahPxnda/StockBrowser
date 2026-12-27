@@ -431,6 +431,20 @@ test('inProject reports which library files the project has', async () => {
     assert.deepEqual(await b.inProject(['C:\\Lib\\x.mp4', 'C:\\Lib\\y.mp4']), ['C:\\Lib\\x.mp4']);
 });
 
+test('after a refused connection badges do not wait for another attempt; the status check reconnects', async () => {
+    const f = fakeResolve({ clips: ['C:\\Lib\\x.mp4'] });
+    let attempts = 0, up = false;
+    const b = new ResolveBridge({ Initialize: async () => { attempts++; return up; }, GetResolve: () => f.wi.GetResolve() }, 'id');
+    assert.equal((await b.status()).connected, false);
+    assert.deepEqual(await b.inProject(['C:\\Lib\\x.mp4']), []);
+    assert.equal(attempts, 1);
+    up = true;
+    assert.equal((await b.status()).connected, true);
+    await b.inProject([]);
+    await b.walking;
+    assert.deepEqual(await b.inProject(['C:\\Lib\\x.mp4']), ['C:\\Lib\\x.mp4']);
+});
+
 test('uses Resolve\'s promise API when it has one, and connects only once', async () => {
     const f = fakeResolve();
     let inits = 0;

@@ -72,6 +72,39 @@ test('a commit does not re-read the document it just wrote', () => {
     assert.equal(new OrganizationStore(store.file).load().revision, 2);
 });
 
+// The store hands out its cached document, and the current state shares unchanged rows with the undo state.
+test('edits, undo and redo never change a stored state, and a used candidate stays separate', () => {
+    const f = fixture();
+    const store = new OrganizationStore(path.join(f.dir, 'organization.json'));
+    const initial = store.migrate(f.input);
+    const rename = (doc, value) => {
+        const state = structuredClone(doc.state);
+        state.groups[0].label = { value, origin: 'manual' };
+        const next = store.commit(doc.revision, state, 'manual');
+        state.groups[0].label.value = 'changed after the save';
+        state.placements.length = 0;
+        return next;
+    };
+    const onDisk = () => JSON.parse(fs.readFileSync(store.file, 'utf8'));
+    const kept = [];
+    const check = doc => {
+        assert.deepEqual(store.load(), onDisk());
+        kept.push([doc, JSON.stringify(doc)]);
+        for (const [old, text] of kept) assert.equal(JSON.stringify(old), text);
+        return doc;
+    };
+    let doc = check(rename(check(initial), 'First'));
+    doc = check(rename(doc, 'Second'));
+    assert.equal(doc.undo.groups[0].label.value, 'First');
+    doc = check(store.undo(doc.revision));
+    assert.equal(doc.state.groups[0].label.value, 'First');
+    doc = check(store.redo(doc.revision));
+    assert.equal(doc.state.groups[0].label.value, 'Second');
+    check(store.paint({ [doc.state.groups[0].id]: 3 }));
+    check(store.reconcile(f.input));
+    assert.deepEqual(new OrganizationStore(store.file).load(), onDisk());
+});
+
 test('validation, provenance, stale revision and durable undo are atomic', () => {
     const f = fixture();
     const store = new OrganizationStore(path.join(f.dir, 'organization.json'));

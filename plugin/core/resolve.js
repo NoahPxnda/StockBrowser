@@ -152,7 +152,7 @@ class ResolveBridge {
                     this.resolve = null;
                 }
                 return this.resolve;
-            })().finally(() => { this.connecting = null; });
+            })().then(r => { this.refused = !r; return r; }).finally(() => { this.connecting = null; });
         }
         return this.connecting;
     }
@@ -240,6 +240,7 @@ class ResolveBridge {
 
     // Which of these files are already in this project, from the cached map (never waits).
     async inProject(filePaths, opts) {
+        if (this.refused && !this.resolve) return []; // Resolve did not answer last time: the status poll retries, badges do not wait
         const map = await this.poolMap(opts).catch(() => null);
         if (!map) return [];
         return filePaths.filter(p => map.has(path.normalize(p).toLowerCase()));

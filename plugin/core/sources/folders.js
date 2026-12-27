@@ -142,7 +142,7 @@ class FolderIndex {
     // All files of the cached directory facts, newest first (like a scan with dates).
     flatten() {
         const out = [];
-        for (const cache of this.dirs.values()) out.push(...cache.files);
+        for (const cache of this.dirs.values()) for (const f of cache.files) out.push(f);
         if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
         return out;
     }
@@ -225,7 +225,7 @@ class FolderIndex {
                 cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
             }
             dirs.set(dir, cache);
-            out.push(...cache.files);
+            for (const f of cache.files) out.push(f);
             for (const e of live) {
                 if (full()) { this.capped = true; break; }
                 if (e.isDirectory() && !roots.has(normPath(path.join(dir, e.name)))) await walk(path.join(dir, e.name), root, top, depth + 1);
@@ -253,13 +253,18 @@ class FolderIndex {
         let changedDirs = 0, stats = 0, readdirs = 0;
         const started = Date.now();
         const full = () => out.length >= MAX_FILES;
+        // The folders known from last time are listed several at a time; the walk below still decides everything, in order.
+        const ahead = new Map(), list = dir => fs.promises.readdir(dir, { withFileTypes: true }).then(entries => ({ entries }), error => ({ error }));
+        const names = this.dirs.keys();
+        const pump = () => { const n = names.next(); if (n.done) return; const p = list(n.value); ahead.set(n.value, p); p.then(pump); };
+        for (let i = 0; i < 16; i++) pump();
         const walk = async (dir, root, top, depth = 0) => {
             if (full()) { this.capped = true; return; }
             if (depth > this.maxDepth) return;
             if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
-            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (err) {
+            try { const r = await (ahead.get(dir) || list(dir)); ahead.delete(dir); if (r.error) throw r.error; entries = r.entries; } catch (err) {
                 // An unplugged drive or a briefly busy folder: keep its cached facts (and its subfolders') and do not
                 // persist a smaller cache. A subfolder that is not found was really deleted.
                 if (depth === 0 || (err.code !== 'ENOENT' && err.code !== 'ENOTDIR')) {
@@ -268,7 +273,7 @@ class FolderIndex {
                         const at = normPath(d);
                         if (normPath(c.top) !== owner || (at !== base && !at.startsWith(base + path.sep))) continue;
                         next.set(d, c);
-                        out.push(...c.files);
+                        for (const f of c.files) out.push(f);
                     }
                 }
                 return;
@@ -280,7 +285,7 @@ class FolderIndex {
             // Same entries and same vantage point (root/top come with a nested folder): reuse facts.
             if (cached && cached.sig === sig && cached.root === root && cached.top === top) {
                 next.set(dir, cached);
-                out.push(...cached.files);
+                for (const f of cached.files) out.push(f);
             } else {
                 changed = true;
                 changedDirs += 1;
@@ -294,7 +299,7 @@ class FolderIndex {
                 }
                 if (this.withTimes) { await statFiles(cache.files); stats += cache.files.length; }
                 next.set(dir, cache);
-                out.push(...cache.files);
+                for (const f of cache.files) out.push(f);
             }
             for (const e of live) {
                 if (full()) { this.capped = true; break; }
@@ -773,7 +778,8 @@ let tagging = null;
 function readLooseTags(files, settings, readTags) {
     if (tagging || !readTags) return;
     const typeOf = typeFor(settings);
-    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && [path.dirname(f.path), f.path].some(p => path.resolve(p).toLowerCase() === path.resolve(f.top).toLowerCase())
+    const known = new Map(), norm = p => known.get(p) || known.set(p, path.resolve(p).toLowerCase()).get(p); // one entry per folder
+    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && (norm(path.dirname(f.path)) === norm(f.top) || f.path.length <= f.top.length + 1 && path.resolve(f.path).toLowerCase() === norm(f.top))
         && !(tagsReader && tagsReader(f.path)));
     if (!todo.length) return;
     tagging = (async () => {

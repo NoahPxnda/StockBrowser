@@ -262,3 +262,18 @@ test('a briefly unreadable subfolder keeps its known files; a deleted one does n
     assert.deepStrictEqual(sorted(await idx.get([top], null, [])), ['a.mp3', 'b.mp3', 'c.mp3', 'd.mp3', 'e.mp3']);
     for (const w of idx.watchers) w.close();
 });
+
+test('one folder with 150,000 files is listed and rechecked', async () => {
+    const root = tempDir();
+    const top = path.join(root, 'Lib');
+    fs.mkdirSync(path.join(top, 'New'), { recursive: true });
+    fs.writeFileSync(path.join(top, '1.mp4'), 'x');
+    const idx = new FolderIndex({ withTimes: false });
+    await idx.get([top], null, []);
+    const cache = [...idx.dirs.values()][0];
+    cache.files = Array(150000).fill(cache.files[0]);
+    assert.equal(idx.flatten().length, 150000);
+    fs.writeFileSync(path.join(top, 'New', '2.mp4'), 'x');
+    idx.dirty = true;
+    assert.equal((await idx.get([top], null, [])).length, 150001);
+});

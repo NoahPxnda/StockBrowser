@@ -23,6 +23,10 @@ if [ -e paperwork/.git ]; then
     )
 fi
 
+# The installed app follows its source: a change is built, tested and put into Resolve's menu in the background.
+SHIP=paperwork/prototypes/native-rust/ship.cjs
+[ -f "$SHIP" ] && { node "$SHIP" --later >/dev/null 2>&1 || say "ship could not start"; }
+
 # Code repo. Never in the middle of a merge, rebase or cherry-pick.
 for f in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD rebase-merge rebase-apply; do
     [ -e "$(git rev-parse --git-path "$f")" ] && { say "skipped: $f in progress"; exit 0; }
